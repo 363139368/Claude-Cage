@@ -410,10 +410,14 @@ func (s *Server) pollClaudeAccounts(list claudeAccountList) {
 	}
 	id := ""
 	var oldest time.Time
-	for _, a := range list.Accounts {
-		attempt := m.attempted[a.ID]
-		if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
-			id, oldest = a.ID, attempt
+	// A snapshot in manual mode must not schedule an unrelated account
+	// check. Still finish any login the user started.
+	if !list.Scheduling.ManualUsageOnly {
+		for _, a := range list.Accounts {
+			attempt := m.attempted[a.ID]
+			if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
+				id, oldest = a.ID, attempt
+			}
 		}
 	}
 	if pending := list.PendingLogin; pending != "" && !s.claudeLoginActive(pending) {
