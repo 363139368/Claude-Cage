@@ -57,19 +57,17 @@ jobs:
       - name: Install Intel runtime build dependencies
         run: bash scripts/ci-intel-macos-deps.sh
       # The runtime build is incremental inside _output/intel-runtime. The key
-      # names only what changes its compiled files: the build script (with its
-      # pinned source hashes), the Intel-only QEMU patches, the SDK, the
-      # compiler, Python's minor version, Meson and the Homebrew packages QEMU links
-      # or builds with. Runner image updates that touch nothing else keep the
-      # cache. The build script also stamps the source tree and build
-      # directory with the patch set, so a stale cache is rebuilt, not reused.
+      # includes the SDK, compiler, build tools, libraries and pinned sources.
+      # The cached Ninja files and QEMU venv can refer to absolute tool paths.
+      # A setup-python patch update can move both Python and Meson.
       - name: Describe the Intel runtime build inputs
         id: runtime-inputs
         run: |
           {
             xcrun --show-sdk-version
             xcrun clang --version | head -n 1
-            python3 -c 'import sys; print("python", *sys.version_info[:2])'
+            python3 -c 'import sys; print("python", sys.version.split()[0], sys.executable)'
+            command -v meson
             meson --version
             brew list --versions pixman libffi gettext pkgconf ninja
           } > "$RUNNER_TEMP/intel-runtime-inputs"
