@@ -252,6 +252,15 @@ func TestImportLocalRenamedExitIsVisibleAndConfirmable(t *testing.T) {
 	if status.Selected != old || last.ID != source.ID || !strings.Contains(last.Error, `"HK-Old"`) || !strings.Contains(last.Error, "原配置已保留") {
 		t.Fatalf("proxy.status does not report the rejected update on its source: %+v", status)
 	}
+	// A normal refresh has no trusted-window proof or content-bound handle.
+	if job := refreshProxyJob(t, s, proxyInput{ID: source.ID, ConfirmRefresh: rejected.ID}); job.Error == "" {
+		t.Fatal("ordinary refresh confirmed a local import")
+	}
+	write("HK-Later", "203.0.113.21")
+	if job := importLocal(`{"id":"` + localID() + `","confirm_refresh":"` + rejected.ID + `"}`); job.Error == "" {
+		t.Fatal("a different local snapshot confirmed the pending import")
+	}
+	write("HK-New", "203.0.113.20")
 	confirmed := importLocal(`{"id":"` + id + `","confirm_refresh":"` + rejected.ID + `"}`)
 	if confirmed.Error != "" {
 		t.Fatalf("confirmed local update was rejected: %s", confirmed.Error)

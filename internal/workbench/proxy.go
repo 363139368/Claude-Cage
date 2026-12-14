@@ -62,6 +62,7 @@ type proxyInput struct {
 // subscription can contain node credentials and must not be sent to the UI.
 type pendingProxyRefresh struct {
 	jobID, sourceID, sourceURL, revision string
+	localHandle                          string // Only import-local may confirm a snapshot read from the host.
 	updated                              time.Time
 	data                                 []byte
 	usage                                string
@@ -370,7 +371,9 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 		return err
 	}
 	ctx := s.operationContext()
+	var localHandle string
 	if action == "import-local" {
+		localHandle = in.ID
 		// Resolve the content-bound handle again inside the serialized job.
 		// Never accept a path, subscription URL, or raw node secrets from the UI.
 		confirm := in.ConfirmRefresh
@@ -523,7 +526,7 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			src := p.Sources[index]
 			if in.ConfirmRefresh != "" {
 				pending := s.pendingProxyRefresh
-				if pending == nil || pending.jobID != in.ConfirmRefresh || pending.sourceID != src.ID ||
+				if pending == nil || pending.localHandle != localHandle || pending.jobID != in.ConfirmRefresh || pending.sourceID != src.ID ||
 					pending.sourceURL != src.URL || !pending.updated.Equal(src.Updated) || pending.revision != p.Revision {
 					return errors.New("这次更新的确认已过期，请重新更新来源")
 				}
@@ -579,7 +582,7 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			if (action == "refresh" || action == "import-local") && index >= 0 && resumeVersion != nil && errors.As(err, &removed) {
 				src := p.Sources[index]
 				s.pendingProxyRefresh = &pendingProxyRefresh{
-					jobID: s.jobs.execution().id, sourceID: src.ID, sourceURL: src.URL,
+					localHandle: localHandle, jobID: s.jobs.execution().id, sourceID: src.ID, sourceURL: src.URL,
 					updated: src.Updated, revision: p.Revision, data: data, usage: usage,
 				}
 			}
