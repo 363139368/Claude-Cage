@@ -155,7 +155,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		}
 		if result.Error == "Browser is starting" {
 			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", route, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
-			return nil, usererror.Coded("browser.control.starting", browserOperation(path), "浏览器仍在启动", "请等待启动完成后再操作。", nil)
+			return nil, withAuditClass(usererror.Coded("browser.control.starting", browserOperation(path), "浏览器仍在启动", "请等待启动完成后再操作。", nil), stage, code)
 		}
 
 		known := map[string]string{
@@ -265,7 +265,7 @@ func knownAuditFields(stage, code string) (string, string) {
 		stage = ""
 	}
 	switch code {
-	case "cdp_timeout", "browser_busy", "not_ready", "unreachable", "incomplete", "internal", "invalid_timezone":
+	case "cdp_timeout", "browser_busy", "not_ready", "unreachable", "incomplete", "internal", "invalid_timezone", "invalid_request":
 	default:
 		code = ""
 	}
