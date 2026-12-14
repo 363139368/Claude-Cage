@@ -251,7 +251,7 @@ Windows 主机只选择带可用 IPv4 和默认路由的硬件网卡；VPN、TUN
 | `node.bind.address-unavailable` | 系统拒绝从绑定的网卡发出连接（Windows 上为 Winsock 错误 10049） | 该网卡是否有 IPv4 地址；本机其他代理软件的 TUN、虚拟网卡或过滤驱动是否接管了它；节点域名是否被本机 hosts 或 DNS 解析为 `0.0.0.0`。更换加密 DNS 端点没有帮助。 |
 | `node.bind.refused` | 系统不允许核心使用网卡 | 安全软件或防火墙是否拦截了 Cage 的代理核心。 |
 | `node.resolve.not-found` | 节点域名没有解析到地址 | 域名是否仍有效，先更新订阅；服务商指定了解析用的 DNS 时填写节点 DNS。 |
-| `node.resolve.unavailable` | 解析节点域名的 DNS 都没有应答 | 本机能否访问“节点域名解析”里的 DoH 地址。 |
+| `node.resolve.unavailable` | 代理核心解析节点域名时未收到 DNS 应答 | 检查“节点域名解析”里的 DoH 地址。如果本机能访问这些地址，请检查 VPN 或内容过滤器是否拦截了绑定物理网卡的连接。普通浏览器能访问同一地址时，走的可能是 VPN 隧道。 |
 | `node.connect.refused` | 节点端口没有开放 | 节点地址和端口，节点是否已下线。 |
 | `node.connect.timeout` | 节点端口没有应答 | 本机到节点的网络，节点是否已下线。节点服务器是域名时，提示会说明域名已解析成功、解析到的地址经本机网卡不可达，可在“节点域名解析”中改用能返回可达地址的 DoH。 |
 | `node.connect.unreachable` | 本机没有到节点的路由 | 本机网络；内网或 Tailscale 节点对应的网络是否接通。节点服务器是域名时同上。 |
