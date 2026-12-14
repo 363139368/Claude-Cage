@@ -122,6 +122,13 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		return nil, errors.New(browserOperation(path) + "失败：浏览器返回的数据超过 1 MiB，已停止读取。请关闭不再使用的标签页或扩展后再试；持续出现时导出诊断包。")
 	}
 	if response.StatusCode != http.StatusOK {
+		route, _, _ := strings.Cut(path, "?")
+		if response.StatusCode == http.StatusUnauthorized {
+			// The controller rejected the bearer token after SSH had already
+			// authenticated. Keep this distinct from an sshd handshake refusal.
+			diagnostics.Log("warn", "browser", "operation="+route+" stage=controller_auth http=401")
+			return nil, browserServiceStatusFailure(route, response.StatusCode)
+		}
 		var result struct {
 			Error string `json:"error"`
 			Code  string `json:"code"`
@@ -143,11 +150,11 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			}
 		}
 		if code == "cdp_timeout" || code == "browser_busy" {
-			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d stage=%s code=%s", path, response.StatusCode, stage, code))
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d stage=%s code=%s", route, response.StatusCode, stage, code))
 			return nil, withAuditClass(browserControlFailure(path, code), stage, code)
 		}
 		if result.Error == "Browser is starting" {
-			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", route, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
 			return nil, usererror.Coded("browser.control.starting", browserOperation(path), "浏览器仍在启动", "请等待启动完成后再操作。", nil)
 		}
 
@@ -189,10 +196,10 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"账号出口无效":                                                     "账号独立出口配置无效，请检查节点设置后重试。",
 		}
 		if reason := known[result.Error]; reason != "" {
-			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", route, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
 			return nil, withAuditClass(errors.New(browserOperation(path)+"失败："+reason), stage, code)
 		}
-		diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d%s", path, response.StatusCode, auditFieldSuffix(stage, code)))
+		diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d%s", route, response.StatusCode, auditFieldSuffix(stage, code)))
 		return nil, withAuditClass(browserServiceStatusFailure(path, response.StatusCode), stage, code)
 	}
 	return data, nil
