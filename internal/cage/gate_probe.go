@@ -413,8 +413,8 @@ func dialFailureError(failure *managedproxy.DialFailure, reported []string, clos
 			reason = node + "的域名没有解析到地址"
 			next = "请核对该节点的服务器域名是否仍然有效，订阅可能已更换地址，可先更新订阅；若该域名只能由服务商指定的 DNS 解析，请为该订阅填写节点 DNS。" + closed
 		} else {
-			reason = "用于解析" + node + "域名的 DNS 均没有应答"
-			next = "请确认本机网络已连接并能访问这些 DNS；Cage 不会改用系统 DNS。若服务商指定了节点 DNS，请核对其地址。" + closed
+			reason = "代理核心解析" + node + "域名时未收到 DNS 应答"
+			next = "请检查网络连接和节点 DNS 地址。若本机能访问这些 DNS，请检查 VPN 或内容过滤器是否拦截了绑定物理网卡的连接。Cage 不会改用系统 DNS。" + closed
 		}
 	case managedproxy.DialStageConnect:
 		action, cause = "连接代理节点", ErrProxyConnectFailed
