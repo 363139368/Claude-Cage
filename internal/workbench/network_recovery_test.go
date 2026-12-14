@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
@@ -747,4 +748,28 @@ func TestSupersededRecheckCannotAdoptAnotherClosure(t *testing.T) {
 	if !errors.Is(err, cage.ErrObservationSuperseded) || s.recovery.RunID != "" || g.Status().Reason != "new policy failure" {
 		t.Fatal("obsolete check scheduled recovery for another closure", err)
 	}
+}
+
+// #1410: the failed probe's retry delay and the memory-pressure wait overlap.
+// Otherwise an already backed-off client can spend ten minutes without a check.
+func TestNetworkRecoveryPressureIncludesFailedAttemptBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Server{profile: t.TempDir(), ready: true}
+		s.recovery = networkRecovery{RunID: "pressure", Attempts: 5}
+		writeResourcePressure(t, s, true, false)
+		_ = s.finishNetworkRecovery(s.recovery, errors.New("browser unavailable"))
+		s.op.Lock()
+		defer func() { s.jobs.cancelRunning(); s.op.Unlock(); s.jobs.close() }()
+		time.Sleep(networkRecoveryPressureLimit - time.Second)
+		writeResourcePressure(t, s, true, false)
+		s.recoverNetwork()
+		if s.jobs.snapshot().Running {
+			t.Fatal("retried during the normal failure backoff")
+		}
+		time.Sleep(time.Second)
+		s.recoverNetwork()
+		if job := s.jobs.snapshot(); !job.Running || job.Kind != "network-recovery" {
+			t.Fatalf("no recheck after %v under continuous guest memory pressure", networkRecoveryPressureLimit)
+		}
+	})
 }
