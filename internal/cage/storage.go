@@ -23,7 +23,7 @@ type StorageLocation struct {
 	Custom         bool   `json:"custom"`
 	HasEnvironment bool   `json:"has_environment"`
 	Backup         string `json:"backup,omitempty"`
-	// Missing marks a custom directory deleted while its parent remains; the
+	// Missing marks a custom directory deleted on a reachable volume. The
 	// location is then returned together with ErrStorageMissing.
 	Missing bool `json:"missing,omitempty"`
 }
@@ -263,13 +263,28 @@ func getStorageLocation(profile string) (StorageLocation, error) {
 }
 
 // storageDeleted requires the anchor to be only a link (or absent) and the
-// directory's parent to still exist, so an unplugged volume is not mistaken
-// for deleted data and nothing real is left behind the anchor.
+// directory's parent to still exist. If the parent too is gone, require
+// its direct parent to be a mounted local volume root (#1649). An ordinary
+// ancestor can still be populated after a disk was unplugged.
 func storageDeleted(anchor, directory string) bool {
 	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	if parent, err := os.Stat(filepath.Dir(directory)); err != nil || !parent.IsDir() {
+	parent := filepath.Dir(directory)
+	if info, err := os.Stat(parent); err == nil {
+		return info.IsDir() && storageAnchorDetached(anchor)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	// A dangling link may point to another volume.
+	if _, err := os.Lstat(parent); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	root := filepath.Dir(parent)
+	if mounted, err := storageMountRoot(root); err != nil || !mounted || localStorageVolume(root) != nil {
+		return false
+	}
+	if _, err := os.Stat(anchor); !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
 	return storageAnchorDetached(anchor)
