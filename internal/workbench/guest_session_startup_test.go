@@ -67,6 +67,10 @@ func TestGuestSessionStartupPeer(t *testing.T) {
 func startupPeer(t *testing.T) (*guestSession, func(context.Context) *exec.Cmd, <-chan *exec.Cmd, func(), *atomic.Int32) {
 	t.Helper()
 	dir := t.TempDir()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	starts := &atomic.Int32{}
 	started := make(chan *exec.Cmd, 1)
 	session := &guestSession{}
@@ -78,7 +82,7 @@ func startupPeer(t *testing.T) (*guestSession, func(context.Context) *exec.Cmd, 
 	t.Cleanup(session.close)
 	t.Cleanup(release)
 	command := func(ctx context.Context) *exec.Cmd {
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGuestSessionStartupPeer$")
+		cmd := exec.CommandContext(ctx, self, "-test.run=^TestGuestSessionStartupPeer$")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "TEST_GUEST_SESSION_PEER=1")
 		if starts.Add(1) == 1 {
