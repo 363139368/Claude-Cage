@@ -28,7 +28,10 @@ var patterns = []struct {
 	{regexp.MustCompile(`\b(?:[a-fA-F0-9]{24,}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\b`), "[redacted id]"},
 	// Lima formats socket paths with Go's %#q, usually as backtick strings.
 	{regexp.MustCompile("(?i)`(?:[a-z]:[\\\\/]|/|\\\\\\\\)[^`\\r\\n]+`"), "`[home path]`"},
-	{regexp.MustCompile("(?i)[a-z]:[\\\\/][^\\r\\n\"'<>:`]+"), "[home path]"},
+	// Consecutive drive paths can share one unquoted command line. Consume
+	// the next drive separator too, but retain a trailing ": error". Older
+	// records may have lost the drive letter just after a masked path.
+	{regexp.MustCompile("(?i)(?:[a-z]|\\[home path\\]):[\\\\/](?:[^\\r\\n\"'<>:`]|:[\\\\/])+"), "[home path]"},
 	{regexp.MustCompile("(?i)/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/[^\\r\\n\"'<>:`]+"), "[home path]"},
 	{regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), "[email]"},
 	// IPv6 must precede IPv4 so mapped addresses are removed as a whole. These
