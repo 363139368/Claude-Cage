@@ -123,17 +123,17 @@ func reserveMixedUDP(tcp net.Listener) (int, func(), error) {
 }
 
 // StartPreflight starts an isolated Mihomo instance for s's route with
-// candidate DNS resolvers, a fresh loopback port, and one-time credentials.
+// candidate DNS resolvers and NIC, a fresh loopback port, and one-time credentials.
 // The active profile's proxy configuration, control socket, and running core
 // are never modified.
-func StartPreflight(ctx context.Context, profile string, s Store) (*PreflightProxy, error) {
+func StartPreflight(ctx context.Context, profile string, s Store, selected string) (*PreflightProxy, error) {
 	if _, err := s.Route(); err != nil {
 		return nil, err
 	}
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && runtime.GOOS != "linux" {
 		return nil, errors.New("内置代理不支持当前系统")
 	}
-	iface, err := preflightPhysicalInterface(ctx)
+	iface, err := ChooseEgressInterface(ctx, selected, preflightPhysicalInterface)
 	if err != nil {
 		return nil, err
 	}

@@ -128,6 +128,10 @@ test("localizeBackendMessage translates ErrLocalProxyNode and dynamic backend er
     "未找到官方 Claude Code CLI，请先在环境中安装后重试",
     // #1490: the recovery notice after an interrupted background self-update.
     "未找到官方 Claude Code CLI，可能是后台自动更新中断。请在“版本与组件”中点击“更新环境工具”重新安装；会话历史已保留",
+    "所选出口网卡（Ethernet）不存在，外网保持关闭。请在设置中重新选择或改回自动；Cage 不会改用其他网卡",
+    "所选出口网卡（Wi-Fi 2）未启用，外网保持关闭。请启用该网卡，或在设置中重新选择或改回自动；Cage 不会改用其他网卡",
+    "所选出口网卡（Ethernet）没有可用的 IPv4 地址，外网保持关闭。请为该网卡配置 IPv4，或在设置中重新选择或改回自动；Cage 不会改用其他网卡",
+    "设置已保存，但代理核心未能按所选出口网卡重新绑定，外网保持关闭：所选出口网卡（Ethernet）不存在，外网保持关闭。请在设置中重新选择或改回自动；Cage 不会改用其他网卡",
   ];
 
   for (const { id } of languages) {

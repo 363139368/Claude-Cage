@@ -505,7 +505,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 		if p.Selected == "" || p.Endpoint() != cfg.ProxyURL || p.Revision != cfg.ProxyRevision {
 			return errors.New("内置代理配置未应用，请重新选择节点")
 		}
-		name, e := physicalProxyInterface(s.operationContext())
+		name, e := s.proxyEgressInterface(s.operationContext())
 		if e != nil {
 			_ = s.closeProxyGate(e.Error())
 			return e
@@ -733,16 +733,25 @@ var (
 	proxyCoreRunning    = managedproxy.Running
 )
 
-func needsBootstrapPreflight(old, candidate cage.Config, p managedproxy.Store) bool {
-	return !slices.Equal(old.BootstrapEndpoints(), candidate.BootstrapEndpoints()) ||
+func (s *Server) egressChanged(prefs Preferences) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return prefs.EgressInterface != s.preferences.EgressInterface
+}
+
+func (s *Server) needsProxyPreflight(old, candidate cage.Config, p managedproxy.Store, prefs Preferences) bool {
+	return s.egressChanged(prefs) || !slices.Equal(old.BootstrapEndpoints(), candidate.BootstrapEndpoints()) ||
 		(p.Selected != "" && !slices.Equal(p.NodeResolvers(), candidate.BootstrapEndpoints()))
 }
 
-// probeCandidateLocation probes exit IP and location for candidate settings.
-// When the effective node bootstrap DNS differs from the saved config or the
-// active core's resolvers, it validates through an isolated temporary core so
-// replacing a failing bootstrap resolver can recover without touching the
-// active proxy or guest gate (#748).
+// A changed uplink or resolver must be checked through the draft, even when
+// the previous core is unreachable. Keep the active core and its gate intact.
+func (s *Server) startCandidateProxy(ctx context.Context, p managedproxy.Store, candidate cage.Config, prefs Preferences) (*managedproxy.PreflightProxy, error) {
+	p.GuestDNS = candidate.DNSEndpoints()
+	p.BootstrapDNS = candidate.BootstrapEndpoints()
+	return startPreflightProxy(ctx, s.profile, p, prefs.EgressInterface)
+}
+
 func (s *Server) probeCandidateLocation(ctx context.Context, old, candidate cage.Config, prefs Preferences) (Location, *cage.GateStatus, error) {
 	p, err := managedproxy.Load(s.profile)
 	if err != nil {
@@ -750,10 +759,8 @@ func (s *Server) probeCandidateLocation(ctx context.Context, old, candidate cage
 	}
 	probeCfg := candidate
 	var observed *cage.GateStatus
-	if needsBootstrapPreflight(old, candidate, p) {
-		p.GuestDNS = candidate.DNSEndpoints()
-		p.BootstrapDNS = candidate.BootstrapEndpoints()
-		preflight, err := startPreflightProxy(ctx, s.profile, p)
+	if s.needsProxyPreflight(old, candidate, p, prefs) {
+		preflight, err := s.startCandidateProxy(ctx, p, candidate, prefs)
 		if err != nil {
 			return Location{}, nil, err
 		}
@@ -799,6 +806,17 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 	wasReady := vmAlive(s.profile, s.environmentDir())
 	s.mu.Unlock()
 	changed := old != v.Config || oldPrefs.AutoTimezone != v.Preferences.AutoTimezone || oldPrefs.AutoLanguage != v.Preferences.AutoLanguage
+	oldEgress := oldPrefs.EgressInterface
+	newEgress := v.Preferences.EgressInterface
+	if newEgress != "" && newEgress != oldEgress {
+		canonical, egressErr := managedproxy.ChooseEgressInterface(s.operationContext(), newEgress, physicalProxyInterface)
+		if egressErr != nil {
+			return egressErr
+		}
+		newEgress = canonical
+		v.Preferences.EgressInterface = canonical
+	}
+	egressChanged := oldEgress != newEgress
 	var pendingStaticDraftErr error
 	if changed && validate && old.RequireManagedProxy(s.profile) == nil {
 		s.setMessage("正在验证新出口，现有环境保持运行…")
@@ -891,6 +909,19 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 			}
 		}()
 	}
+	if egressChanged {
+		// Revoke before committing the preference, even if the new core
+		// subsequently fails validation or the saved draft stays offline.
+		if err := s.closeProxyGate("代理节点切换中，旧连接及检测授权已关闭"); err != nil {
+			return err
+		}
+		s.invalidateProxyBindingCheck()
+		if pendingStaticDraftErr != nil {
+			if err := stopProxyCore(s.profile); err != nil {
+				return err
+			}
+		}
+	}
 	if v.Config.RequireManagedProxy(s.profile) == nil {
 		err = s.saveExitPolicyConfig(v.Config)
 	} else {
@@ -917,13 +948,6 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 	token, ready := s.credentials.Token, s.ready
 	s.mu.Unlock()
 	s.jobs.execution().settingsSaved()
-	if !changed && ready && browserHomeURL(oldPrefs) != browserHomeURL(v.Preferences) {
-		ctx, cancel := s.controlContext()
-		defer cancel()
-		if err = s.setBrowserHome(ctx, token, browserHomeURL(v.Preferences)); err != nil {
-			return fmt.Errorf("设置已保存，但浏览器暂时未能应用默认网站，请恢复连接后重试：%w", err)
-		}
-	}
 	if changed && wasReady {
 		s.setMessage("正在重新连接客机…")
 		if err = s.startEnvironment(false); err != nil {
@@ -933,12 +957,31 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 			}
 			return fmt.Errorf("设置已保存，环境尚未恢复就绪。请核对客机状态后重试启动：%w", err)
 		}
+	} else if egressChanged && pendingStaticDraftErr == nil {
+		// A user change reuses the applied route and does not consume an
+		// automatic recovery attempt. Setup may not have a route yet.
+		p, err := managedproxy.Load(s.profile)
+		if err != nil {
+			return err
+		}
+		if p.Selected != "" && p.Endpoint() == v.Config.ProxyURL && p.Revision == v.Config.ProxyRevision {
+			if err := s.activateProxy(p, v.Config); err != nil {
+				return fmt.Errorf("设置已保存，但代理核心未能按所选出口网卡重新绑定，外网保持关闭：%w", err)
+			}
+		}
 	} else if changed && pendingStaticDraftErr == nil && v.Config.RequireManagedProxy(s.profile) == nil {
 		if p, loadErr := managedproxy.Load(s.profile); loadErr == nil && p.Selected != "" && p.Endpoint() == v.Config.ProxyURL && p.Revision == v.Config.ProxyRevision && proxyDNSOutdated(p, v.Config) && proxyCoreRunning(s.operationContext(), s.profile, p) {
 			s.setMessage("正在应用内置代理节点…")
 			if err = s.activateProxy(p, v.Config); err != nil {
 				return fmt.Errorf("设置已保存，但重启内置代理核心失败：%w", err)
 			}
+		}
+	}
+	if !changed && ready && browserHomeURL(oldPrefs) != browserHomeURL(v.Preferences) {
+		ctx, cancel := s.controlContext()
+		defer cancel()
+		if err = s.setBrowserHome(ctx, token, browserHomeURL(v.Preferences)); err != nil {
+			return fmt.Errorf("设置已保存，但浏览器暂时未能应用默认网站，请恢复连接后重试：%w", err)
 		}
 	}
 	if pendingStaticDraftErr != nil {
