@@ -369,7 +369,11 @@ func (s *Server) runCage(args ...string) error {
 		// "Failed to start base VM" footer. Surface that reason in job.error.
 		output := s.jobs.snapshot().Log
 		if strings.Contains(output, cage.WindowsStartupMemoryLow) {
-			return usererror.New(action, cage.WindowsStartupMemoryLow, "请关闭占用内存的应用，释放内存后重试。", err)
+			hint := "请关闭占用内存的应用，释放内存后重试。"
+			if strings.Contains(output, cage.WindowsManualMemoryHint) {
+				hint = cage.WindowsManualMemoryHint
+			}
+			return usererror.New(action, cage.WindowsStartupMemoryLow, hint, err)
 		}
 		if strings.Contains(output, cage.WindowsCommitLow) {
 			return usererror.New(action, cage.WindowsCommitLow, windowsCommitLowHint, err)
