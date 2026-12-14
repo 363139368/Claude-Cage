@@ -457,3 +457,24 @@ func TestSSHHostKeyMismatchSurvivesFallbackAndRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestResetAfterResolvingSingleNodeDoesNotBlameDNS(t *testing.T) {
+	for _, tc := range []struct {
+		domain   bool
+		hop      string
+		resolved bool
+	}{
+		{true, managedproxy.RouteHopSingle, true},
+		{false, managedproxy.RouteHopSingle, false},
+		{true, "", false},
+		{true, managedproxy.RouteHopExit, false},
+	} {
+		failure := &managedproxy.DialFailure{Stage: managedproxy.DialStageConnect, Cause: "reset", DomainServer: tc.domain, Hop: tc.hop}
+		err := dialFailureError(failure, nil, "外网保持关闭。", false)
+		if !errors.Is(err, ErrProxyConnectFailed) || usererror.Code(err) != "node.connect.reset" ||
+			strings.Contains(err.Error(), "节点域名已解析成功") != tc.resolved || strings.Contains(err.Error(), "不可达") ||
+			!strings.Contains(err.Error(), "连接被重置") || !strings.Contains(err.Error(), "外网保持关闭") {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

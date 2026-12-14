@@ -428,6 +428,10 @@ func dialFailureError(failure *managedproxy.DialFailure, reported []string, clos
 		case "reset":
 			reason = "到" + node + "的连接被重置"
 			next = "连接被对方或途中的网络设备中断，请稍后重试或切换节点。" + closed
+			if failure.DomainServer && failure.Hop == managedproxy.RouteHopSingle {
+				reason = "节点域名已解析成功，随后" + reason
+				next = "若其他客户端可用，请核对节点 DNS 返回的地址是否一致，或向服务商确认可用的节点地址。" + next
+			}
 		default:
 			reason = "连接" + node + "超时，它的端口没有应答"
 			next = "本机到该节点的网络不通，或节点已下线；请检查本机网络以及该节点的地址和端口，或切换节点。" + closed
