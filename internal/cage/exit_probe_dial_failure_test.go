@@ -184,6 +184,8 @@ func TestExitProbeReportsTheStepTheCoreStoppedAt(t *testing.T) {
 			[]string{"拒绝了认证", "密码、UUID"}, []string{"client-fingerprint", "TLS"}},
 		{managedproxy.DialStageHandshake, "timeout", ErrProxyHandshakeFailed, "node.handshake.timeout",
 			[]string{"没有等到应答", "UDP", "client-fingerprint: safari"}, []string{"分段传输"}},
+		{managedproxy.DialStageHandshake, "session-closed", ErrProxyHandshakeFailed, "proxy_handshake",
+			[]string{"创建代理会话时连接已关闭", "中转节点", "最终出口"}, []string{"密码", "UUID", "拒绝了认证"}},
 		{managedproxy.DialStageHandshake, "closed", ErrProxyHandshakeFailed, "proxy_handshake",
 			[]string{"在握手完成前关闭了连接"}, []string{"client-fingerprint"}},
 	} {
