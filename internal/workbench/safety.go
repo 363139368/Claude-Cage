@@ -128,8 +128,7 @@ func (s *Server) publishGateWithWait(state cage.GateStatus, wait string) {
 			s.safety.Error = ""
 			s.safety.monitorError = ""
 			s.exitProbeError = ""
-			s.proxyNetworkLost = false
-			s.proxyNetworkRetry = time.Time{}
+			s.clearProxyOutageLocked()
 			// A fresh grant supersedes any recovery promise queued for the
 			// previous closure. Leaving it behind makes a later sleep/wake
 			// lease expiry think a recovery is already scheduled and skip it.

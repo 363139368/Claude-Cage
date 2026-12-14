@@ -21,8 +21,14 @@ download_to() (
     fi
     partial=$(mktemp "$dest_dir/.$name.XXXXXXXX") || return 1
     trap 'rm -f "$partial"' EXIT
-    curl --disable -fLsS --proto '=https' --proto-redir '=https' \
-        --connect-timeout 20 --max-time 300 --retry 2 --retry-all-errors "$url" -o "$partial" || return 1
+    # GNU's redirector may repeatedly send this runner to a dead mirror.
+    # Retry the same path at the origin only on transfer failure.
+    local -a options=(--disable -fLsS --proto '=https' --proto-redir '=https'
+        --connect-timeout 20 --max-time 300 --retry 2 --retry-all-errors)
+    if ! curl "${options[@]}" "$url" -o "$partial"; then
+        [[ $url == https://ftpmirror.gnu.org/gnu/* ]] || return 1
+        curl "${options[@]}" "https://ftp.gnu.org/${url#https://ftpmirror.gnu.org/}" -o "$partial" || return 1
+    fi
     if [[ $(shasum -a 256 "$partial" | cut -d' ' -f1) != "$expected" ]]; then
         printf 'SHA-256 mismatch for %s.\n' "$name" >&2
         return 1

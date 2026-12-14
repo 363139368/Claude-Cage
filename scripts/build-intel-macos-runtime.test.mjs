@@ -643,3 +643,37 @@ test(
     assert.match(check().stderr, /not prepared by build-intel-macos-runtime\.sh/);
   },
 );
+
+test("GNU source mirrors can time out without losing license sources or accepting a bad hash", { skip: process.platform === "win32" }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "cage-gnu-source-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const curl = path.join(dir, "curl");
+  await writeFile(curl, `#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    https://*) url=$1 ;;
+    -o) shift; dest=$1 ;;
+  esac
+  shift
+done
+echo "$url" >> "$REQUESTS"
+case "$url" in
+  https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz) printf 'source' > "$dest" ;;
+  *) printf 'partial' > "$dest"; exit 28 ;;
+esac
+`, { mode: 0o755 });
+  const url = "https://ftpmirror.gnu.org/gnu/gettext/gettext-1.0.tar.gz";
+  const requests = path.join(dir, "requests");
+  const download = hash => spawnSync(bashPath, ["-c", 'source "$1"; download_to "$2" src.tar.gz "$3" "$4"', "gnu", runtimeScript, dir, url, hash], {
+    encoding: "utf8", env: { ...process.env, PATH: dir + ":" + process.env.PATH, REQUESTS: requests },
+  });
+  const archive = path.join(dir, "src.tar.gz");
+  const corrupt = download("0".repeat(64));
+  assert.notEqual(corrupt.status, 0);
+  assert.match(corrupt.stderr, /SHA-256 mismatch/);
+  assert.equal(existsSync(archive), false);
+  const verified = download(createHash("sha256").update("source").digest("hex"));
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.equal(await readFile(archive, "utf8"), "source");
+  assert.deepEqual((await readFile(requests, "utf8")).trim().split("\n"), [url, url.replace("ftpmirror.", "ftp."), url, url.replace("ftpmirror.", "ftp.")]);
+});

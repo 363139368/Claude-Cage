@@ -64,7 +64,7 @@ const diagnosticCode = `node\.(?:` +
 	`bind\.(?:interface-missing|address-unavailable|refused)|` +
 	`resolve\.(?:not-found|unavailable)|` +
 	`connect\.(?:refused|timeout|unreachable|reset)|` +
-	`handshake\.(?:reality|ech|host-key|certificate|not-tls|rejected|timeout|closed|tls)|` +
+	`handshake\.(?:reality|ech|host-key|session-closed|certificate|not-tls|rejected|timeout|closed|tls)|` +
 	`forward\.closed)`
 
 var hostInMessage = regexp.MustCompile(`(\b(?:` + operationLead + `|` + localeLead + `|` + fileLead + `|` + sourceLead + `)|` + diagnosticLead + `|\b)(` + bareHost + `)`)

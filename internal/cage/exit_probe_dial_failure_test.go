@@ -167,9 +167,9 @@ func TestExitProbeReportsTheStepTheCoreStoppedAt(t *testing.T) {
 		{managedproxy.DialStageBind, "interface-missing", ErrProxyBindFailed, "proxy_bind",
 			[]string{"网卡已不存在", "自动重新绑定"}, []string{"TLS 握手", "client-fingerprint"}},
 		{managedproxy.DialStageResolve, "not-found", ErrProxyResolveFailed, "proxy_resolve",
-			[]string{"解析代理节点地址失败", "所选代理节点的域名没有解析到地址", "节点 DNS"}, []string{"TLS", "client-fingerprint"}},
+			[]string{"解析代理节点地址失败", "所选代理节点的域名没有解析到地址", "节点 DNS"}, []string{"TLS", "client-fingerprint", "VPN"}},
 		{managedproxy.DialStageResolve, "unavailable", ErrProxyResolveFailed, "proxy_resolve",
-			[]string{"DNS 均没有应答", "不会改用系统 DNS"}, []string{"TLS", "client-fingerprint"}},
+			[]string{"未收到", "DNS 应答", "不会改用系统 DNS", "VPN", "绑定物理网卡"}, []string{"TLS", "client-fingerprint"}},
 		{managedproxy.DialStageConnect, "refused", ErrProxyConnectFailed, "proxy_connect",
 			[]string{"连接代理节点失败", "所选代理节点拒绝了连接", "端口"}, []string{"TLS", "client-fingerprint"}},
 		{managedproxy.DialStageConnect, "timeout", ErrProxyConnectFailed, "node.connect.timeout",
@@ -184,6 +184,8 @@ func TestExitProbeReportsTheStepTheCoreStoppedAt(t *testing.T) {
 			[]string{"拒绝了认证", "密码、UUID"}, []string{"client-fingerprint", "TLS"}},
 		{managedproxy.DialStageHandshake, "timeout", ErrProxyHandshakeFailed, "node.handshake.timeout",
 			[]string{"没有等到应答", "UDP", "client-fingerprint: safari"}, []string{"分段传输"}},
+		{managedproxy.DialStageHandshake, "session-closed", ErrProxyHandshakeFailed, "proxy_handshake",
+			[]string{"创建代理会话时连接已关闭", "中转节点", "最终出口"}, []string{"密码", "UUID", "拒绝了认证"}},
 		{managedproxy.DialStageHandshake, "closed", ErrProxyHandshakeFailed, "proxy_handshake",
 			[]string{"在握手完成前关闭了连接"}, []string{"client-fingerprint"}},
 	} {
@@ -452,6 +454,27 @@ func TestSSHHostKeyMismatchSurvivesFallbackAndRedaction(t *testing.T) {
 	for _, e := range events {
 		if strings.Contains(e.Message, key) {
 			t.Fatal("server key appeared in diagnostics")
+		}
+	}
+}
+
+func TestResetAfterResolvingSingleNodeDoesNotBlameDNS(t *testing.T) {
+	for _, tc := range []struct {
+		domain   bool
+		hop      string
+		resolved bool
+	}{
+		{true, managedproxy.RouteHopSingle, true},
+		{false, managedproxy.RouteHopSingle, false},
+		{true, "", false},
+		{true, managedproxy.RouteHopExit, false},
+	} {
+		failure := &managedproxy.DialFailure{Stage: managedproxy.DialStageConnect, Cause: "reset", DomainServer: tc.domain, Hop: tc.hop}
+		err := dialFailureError(failure, nil, "外网保持关闭。", false)
+		if !errors.Is(err, ErrProxyConnectFailed) || usererror.Code(err) != "node.connect.reset" ||
+			strings.Contains(err.Error(), "节点域名已解析成功") != tc.resolved || strings.Contains(err.Error(), "不可达") ||
+			!strings.Contains(err.Error(), "连接被重置") || !strings.Contains(err.Error(), "外网保持关闭") {
+			t.Errorf("%+v: %v", tc, err)
 		}
 	}
 }

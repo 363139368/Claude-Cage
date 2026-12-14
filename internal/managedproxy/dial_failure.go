@@ -138,6 +138,9 @@ var dialFailureRules = []struct {
 	// The port answered, or the protocol has no connection to open first, and
 	// the handshake then got no reply in time.
 	{regexp.MustCompile(`(?i)context deadline exceeded`), DialStageHandshake, "timeout"},
+	// The core may report a session failure without naming a hop. This
+	// alone cannot distinguish authentication from a broken relay path.
+	{regexp.MustCompile(`(?i)failed to create session: (?:use of closed network connection|EOF|write tcp .*: broken pipe)\b`), DialStageHandshake, "session-closed"},
 	{regexp.MustCompile(`\bEOF\b`), DialStageHandshake, "closed"},
 }
 
@@ -148,15 +151,16 @@ func ClassifyDialFailure(line string) (DialFailure, bool) {
 }
 
 // The stream uses the route that was applied when its core was started.
-// The only extra context needed for unwrapped DNS errors is the peer of
-// a direct Hysteria2 TCP outbound.
+// Some protocols log a failed peer operation without its endpoint.
 type dialRoute struct {
-	hops        [][]string
-	hysteriaTCP map[string]string
+	hops         [][]string
+	hysteriaTCP  map[string]string
+	directAnyTLS string
 }
 
 func (route dialRoute) classify(line string) (DialFailure, bool) {
 	cause, endpoint, tcpPeer := line, "", ""
+	readingSession := false
 	if match := dialFailureLine.FindStringSubmatch(line); match != nil {
 		cause = match[3]
 		for {
@@ -171,6 +175,10 @@ func (route dialRoute) classify(line string) (DialFailure, bool) {
 		// name to the server. A UDP lookup can also be for the target.
 		if match[1] == "TCP" {
 			tcpPeer = route.hysteriaTCP[match[2]]
+			// A TCP read while creating an AnyTLS session is from the
+			// peer, before the target request. With a relay we cannot
+			// attribute it to a particular hop.
+			readingSession = endpoint == "" && match[2] == Group && strings.HasPrefix(cause, "failed to create session: read tcp ")
 		}
 	} else if !realityFailureLine.MatchString(line) {
 		// A REALITY failure is also recognized on its own, as older cores and
@@ -181,6 +189,9 @@ func (route dialRoute) classify(line string) (DialFailure, bool) {
 		if rule.pattern.MatchString(cause) {
 			if rule.stage == DialStageResolve && endpoint == "" {
 				endpoint = tcpPeer
+			}
+			if readingSession && rule.stage == DialStageConnect && rule.cause == "reset" {
+				endpoint = route.directAnyTLS
 			}
 			failure := DialFailure{Stage: rule.stage, Cause: rule.cause, DomainServer: domainEndpoint(endpoint)}
 			if rule.stage == DialStageResolve && peerLookup.MatchString(cause) {
@@ -279,6 +290,7 @@ func readDialRoute(path string) dialRoute {
 	type proxyInfo struct {
 		endpoint string
 		dialer   string
+		anyTLS   bool
 	}
 	proxies := make(map[string]proxyInfo, len(config.Proxies))
 	direct := make(map[string]string)
@@ -286,6 +298,7 @@ func readDialRoute(path string) dialRoute {
 		proxies[p.Name] = proxyInfo{
 			endpoint: net.JoinHostPort(strings.Trim(p.Server, "[]"), fmt.Sprint(p.Port)),
 			dialer:   p.Dialer,
+			anyTLS:   p.Type == "anytls",
 		}
 		if p.Type == "hysteria2" && p.Dialer == "" {
 			direct[p.Name] = proxies[p.Name].endpoint
@@ -344,5 +357,9 @@ func readDialRoute(path string) dialRoute {
 	for i, candidates := range reversed {
 		hops[len(reversed)-1-i] = candidates
 	}
-	return dialRoute{hops: hops, hysteriaTCP: direct}
+	route := dialRoute{hops: hops, hysteriaTCP: direct}
+	if p := proxies[selected]; p.anyTLS && p.dialer == "" {
+		route.directAnyTLS = p.endpoint
+	}
+	return route
 }

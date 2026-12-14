@@ -263,6 +263,27 @@ func TestWindowsStartMemoryAt16VCPUs(t *testing.T) {
 	}
 }
 
+// #1737: a manual retry may use the host reserve, but it must never
+// be offered when the guest itself won't fit or commit headroom is uncertain.
+func TestWindowsManualMemorySuggestion(t *testing.T) {
+	for _, tc := range []struct {
+		physical, commit uint64
+		known, suggest   bool
+	}{
+		{2 << 30, 3 << 30, true, true},
+		{3<<30 - 1, 20 << 30, true, true},
+		{2<<30 - 1, 20 << 30, true, false},
+		{2 << 30, 3<<30 - 1, true, false},
+		{2 << 30, 20 << 30, false, false},
+	} {
+		m := HostMemory{Physical: tc.physical, Commit: tc.commit, CommitKnown: tc.known}
+		err := m.StartupShortfall()
+		if err == nil || !strings.HasPrefix(err.Error(), WindowsStartupMemoryLow) || strings.Contains(err.Error(), "手动") != tc.suggest {
+			t.Errorf("wrong automatic startup advice for %+v: %v", m, err)
+		}
+	}
+}
+
 // Issue #1395: 31.78 GiB host, 17.83 GiB physical available but only about
 // 2.1 GiB commit headroom; the automatic 8 GiB guest failed in QEMU.
 func TestWindowsStartMemoryFollowsCommitHeadroom(t *testing.T) {

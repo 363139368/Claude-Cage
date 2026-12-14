@@ -99,10 +99,13 @@ export const backendMessageKeys = [
   "登录身份与账号浏览器不匹配，请使用对应账号重新授权。",
   "启动 Linux 基础环境",
   "准备 Linux 环境",
+  "准备 Debian 12 镜像",
+  "准备 Debian 13 镜像",
   "虚拟机内存分配失败",
   "请关闭占用内存的应用，或在“计算资源”中调低内存上限后重试。",
   "Windows 可用物理内存不足 3 GiB",
   "请关闭占用内存的应用，释放内存后重试。",
+  "自动模式为 Windows 和虚拟机进程预留 1 GiB。请先关闭占用内存的应用。也可在“计算资源”中手动重新输入内存上限 2 GiB 并保存，但电脑可能会卡顿。",
   "Windows 系统提交余量不足 3 GiB",
   memorySnapshot,
   "提交余量是系统提交上限减已提交量的瞬时采样，与可用物理内存分开计算，本次数值见操作详情。请关闭占用内存的应用以释放提交额度，或使用系统管理大小的页面文件后重试。",
@@ -278,6 +281,7 @@ export const backendMessageKeys = [
   "自动切换中转组不能包含最终出口或其他固定跳节点",
   "订阅更新移除了当前自动切换中转组中的全部可用节点；原配置已保留，请先调整代理链再更新",
   "订阅更新后当前自动切换中转组无可用节点；原配置已保留，请先调整代理链再更新",
+  "已导入 {0} 个节点，跳过 {1} 个",
   "已更新订阅，并从中转组自动移除 {0} 个已下线候选节点",
   "node_ids 与 hops 只能填写一个",
   "订阅节点会在更新订阅时被覆盖，请在服务商处修改；只能编辑本地导入的节点",
@@ -412,6 +416,7 @@ export const backendMessageKeys = [
   "打开“操作详情”查看失败记录；仍无法处理时，请在设置中导出诊断包。",
   "请重新检测；仍失败时导出诊断包。",
   "连接恢复后会自动重试，也可手动重新检测。",
+  "自动重试已停止，请手动重新检测或切换节点。",
   // Common workbench HTTP & native errors
   "本地账户尚未初始化",
   "请先解锁 Cage",
@@ -471,10 +476,16 @@ export function localizeBackendMessage(message, localize = translate) {
     if (trimmed.startsWith(prefix)) return translateTemplate(localize, key, trimmed.slice(prefix.length)) ?? trimmed;
   }
 
+  const retryStopped = "自动重试已停止，请手动重新检测或切换节点。";
+  if (trimmed.endsWith(" " + retryStopped)) {
+    const reason = trimmed.slice(0, -retryStopped.length).trimEnd();
+    return localizeBackendMessage(reason, localize) + " " + localize(retryStopped);
+  }
   let m;
-  if ((m = trimmed.match(/^(Windows (?:可用物理内存|系统提交余量)不足 3 GiB)（本次瞬时采样：可用物理内存 ([\d.]+ GiB|未知)，系统提交余量（提交上限减已提交量）([\d.]+ GiB|未知)）$/))) {
+  if ((m = trimmed.match(/^(Windows (?:可用物理内存|系统提交余量)不足 3 GiB)（本次瞬时采样：可用物理内存 ([\d.]+ GiB|未知)，系统提交余量（提交上限减已提交量）([\d.]+ GiB|未知)）(?:。(.+))?$/))) {
     const detail = translateTemplate(localize, memorySnapshot, localize(m[2]), localize(m[3]));
-    return detail ? `${localize(m[1])} (${detail})` : trimmed;
+    const hint = m[4] ? " " + localize(m[4]) : "";
+    return detail ? `${localize(m[1])} (${detail})${hint}` : trimmed;
   }
   // A failure that carries a code is translated as a whole under that code;
   // the code stays visible, as it names the failure in any language.
@@ -523,6 +534,9 @@ export function localizeBackendMessage(message, localize = translate) {
   }
   if ((m = trimmed.match(/^自动切换中转组最多包含 (\d+) 个候选节点；请改用自选节点缩小范围$/))) {
     return translateTemplate(localize, "自动切换中转组最多包含 {0} 个候选节点；请改用自选节点缩小范围", m[1]) ?? trimmed;
+  }
+  if ((m = trimmed.match(/^已导入 (\d+) 个节点，跳过 (\d+) 个$/))) {
+    return translateTemplate(localize, "已导入 {0} 个节点，跳过 {1} 个", m[1], m[2]) ?? trimmed;
   }
   if ((m = trimmed.match(/^已更新订阅，并从中转组自动移除 (\d+) 个已下线候选节点$/))) {
     return translateTemplate(localize, "已更新订阅，并从中转组自动移除 {0} 个已下线候选节点", m[1]) ?? trimmed;
