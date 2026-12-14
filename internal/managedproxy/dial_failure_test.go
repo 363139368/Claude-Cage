@@ -46,6 +46,8 @@ func TestClassifyDialFailure(t *testing.T) {
 		{"macOS timeout", dial + `203.0.113.5:443 connect error: dial tcp 203.0.113.5:443: connect: operation timed out"`, DialStageConnect, "timeout"},
 		{"macOS no route", dial + `203.0.113.5:443 connect error: dial tcp 203.0.113.5:443: connect: no route to host"`, DialStageConnect, "unreachable"},
 		{"reset", dial + `203.0.113.5:443 connect error: read tcp 192.0.2.4:50000->203.0.113.5:443: read: connection reset by peer"`, DialStageConnect, "reset"},
+		{"SSH host key algorithms", dial + "ssh: handshake failed: ssh: no common algorithm for host key", DialStageHandshake, "host-key"},
+		{"SSH verification", dial + "ssh: handshake failed: host key verification failed", DialStageHandshake, "host-key"},
 		{"REALITY", dial + `203.0.113.5:443 connect error: REALITY authentication failed"`, DialStageHandshake, "reality"},
 		// Issue 1184, as Go's TLS words it.
 		{"ECH without usable config", dial + `example.com:443 connect error: tls: EncryptedClientHelloConfigList contains no valid configs"`, DialStageHandshake, "ech"},

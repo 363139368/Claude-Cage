@@ -358,6 +358,12 @@ func coreDialFailure(since time.Time) (failure *managedproxy.DialFailure, onlyTi
 			most = k
 		}
 	}
+	// A refused fallback address cannot explain a confirmed identity failure
+	// on the address where SSH already reached the server.
+	hostKey := kind{managedproxy.DialStageHandshake, "host-key"}
+	if most.stage == managedproxy.DialStageConnect && counts[hostKey] > 0 {
+		most = hostKey
+	}
 	if counts[most] == 0 {
 		return nil, false
 	}
@@ -435,6 +441,9 @@ func dialFailureError(failure *managedproxy.DialFailure, reported []string, clos
 	default:
 		action, cause = "与代理节点握手", ErrProxyHandshakeFailed
 		switch failure.Cause {
+		case "host-key":
+			reason = node + "的 SSH 主机密钥校验失败或算法不匹配，隧道未建立"
+			next = "请通过可信渠道核对服务器公钥和算法，再检查节点的 host-key 和 host-key-algorithms 设置。请勿直接信任报错中返回的密钥。" + closed
 		case "reality":
 			action, cause = "代理节点 REALITY 认证", errors.Join(ErrProxyHandshakeFailed, ErrRealityAuthFailed)
 			reason = "代理核心与" + node + "握手时 REALITY 认证未通过（核心日志：REALITY authentication failed），隧道未建立，检测请求没有到达目标网站"

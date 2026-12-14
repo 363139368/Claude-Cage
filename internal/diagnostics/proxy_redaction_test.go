@@ -115,8 +115,8 @@ func documentedDialFailureCodes(t *testing.T) []string {
 		rest = rest[:next]
 	}
 	found := regexp.MustCompile("(?m)^\\| `(node\\.[a-z0-9.-]+)` \\|").FindAllStringSubmatch(rest, -1)
-	if len(found) != 18 {
-		t.Fatalf("docs/guide/network.md lists %d dial-failure codes, want 18", len(found))
+	if len(found) != 19 {
+		t.Fatalf("docs/guide/network.md lists %d dial-failure codes, want 19", len(found))
 	}
 	codes := make([]string, len(found))
 	for i, match := range found {
