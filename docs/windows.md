@@ -101,7 +101,15 @@ Get-Content .\third_party\lima\pkg\cidata\cloud-config.yaml -TotalCount 1
 
 最后一条命令应输出 `#cloud-config`。若输出 `cidata.TEMPLATE.d/user-data`，说明 Git 将链接检出为只含目标路径的文本文件。用 Windows 自带的 `tar.exe` 解压 GitHub 的 **Code → Download ZIP** 也可能因无法创建链接而报错，即使其他文件已解压，源码仍不完整。遇到这两种情况时，确认链接权限后，在新的目录按上述命令重新克隆。
 
-把 MSYS2 安装到简短、只含 ASCII 且无空格的本地路径，例如 `C:\msys64`。打开 **MSYS2 UCRT64**，运行 `pacman -Syu` 更新。国内网络下若默认镜像 `mirror.msys2.org` 频繁返回 503 或超时，可将 `/etc/pacman.d/mirrorlist.*` 切换至国内镜像站（如 USTC 或 TUNA），并注意 `pacman.conf` 中各 MinGW 仓库共用 `mirrorlist.mingw`（含 `$repo` 变量）。若更新时终端关闭，重新打开 UCRT64 再运行一次。若 `pacman` 长时间没有进度，日志反复出现 `gpg: waiting for lock` 或 `starting migration from earlier GnuPG versions`，可能是 gpg-agent 无法建立本机套接字（目前见于部分 Windows 11 预览版本）。结束 MSYS2 中残留的 `gpg`、`gpg-agent`、`dirmngr` 和 `pacman` 进程，删除 `/etc/pacman.d/gnupg/` 下的 `.#lk*`、`*.lock` 和 `S.gpg-agent*` 后重试；仍然卡住时先排查 Windows 更新或安全软件对 AF_UNIX 套接字的影响，不建议关闭软件包签名校验。
+把 MSYS2 安装到简短、只含 ASCII 且无空格的本地路径，例如 `C:\msys64`。打开 **MSYS2 UCRT64**，运行 `pacman -Syu` 更新。若更新时终端关闭，重新打开 UCRT64 再运行一次。
+
+更新或安装依赖时，若 `pacman` 反复报告 `SSL routines::unexpected eof while reading`，说明 TLS 连接提前中断。使用 TUN 或代理时也可能遇到这种情况，仅凭这条报错无法判断原因。若默认镜像 `mirror.msys2.org` 持续出现这类错误、HTTP 503 或超时，可按以下步骤切换镜像。
+
+1. 备份 `/etc/pacman.d/mirrorlist.msys` 和 `/etc/pacman.d/mirrorlist.mingw`。前者用于 MSYS，后者供 UCRT64 等 MinGW 仓库共用。
+2. 分别将可用镜像站（如 USTC 或 TUNA）对应的 HTTPS `Server` 行移到列表首位。列表中没有该站点时，按镜像站的 MSYS2 使用说明添加相应条目。保留各自原有的路径和变量，包括 `mirrorlist.mingw` 中的 `$repo`。保持 TLS 证书和软件包签名校验开启。
+3. 在 UCRT64 里重新运行 `pacman -Syu`，更新成功后再执行下方的依赖安装命令。如果仍然失败，检查代理到镜像站的连接。需要恢复时用备份还原两份列表。
+
+若 `pacman` 长时间没有进度，日志反复出现 `gpg: waiting for lock` 或 `starting migration from earlier GnuPG versions`，可能是 gpg-agent 无法建立本机套接字（目前见于部分 Windows 11 预览版本）。结束 MSYS2 中残留的 `gpg`、`gpg-agent`、`dirmngr` 和 `pacman` 进程，删除 `/etc/pacman.d/gnupg/` 下的 `.#lk*`、`*.lock` 和 `S.gpg-agent*` 后重试；仍然卡住时先排查 Windows 更新或安全软件对 AF_UNIX 套接字的影响，不建议关闭软件包签名校验。
 
 较早的 MSYS2 安装包（含官方 base 包）早于 `gcc-libs` 拆分为 `libgcc` 与 `cc-libs`，`pacman -Syu` 可能提示 `mingw-w64-ucrt-x86_64-libgcc` 与 `mingw-w64-ucrt-x86_64-gcc-libs` 冲突后失败，随后安装依赖时报无法满足 `mingw-w64-ucrt-x86_64-cc-libs`。下面的命令会跳过依赖检查并允许降级，仅适用于刚解压的独立构建环境。已有开发环境请保留原目录，在新的空目录中准备 MSYS2。确认使用的是新环境后，移除冲突包并完成升级。
 
