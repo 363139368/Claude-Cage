@@ -422,3 +422,36 @@ func TestExitProbeSaysAResolvedNodeAddressIsUnreachable(t *testing.T) {
 		})
 	}
 }
+
+func TestSSHHostKeyMismatchSurvivesFallbackAndRedaction(t *testing.T) {
+	store := useDiagnosticStore(t)
+	stream := managedproxy.CoreLogStream(store, t.TempDir(), "warn")
+	const dial = "[TCP] dial CAGE --> site.example:443 error: ssh.example:22 connect error: "
+	const key = "AAAAbcd/ECH+XXX/EOF+1234"
+	for _, cause := range []string{"connection refused", "ssh: handshake failed: host key mismatch, server send: ssh-ed25519 " + key} {
+		if _, err := stream.Write([]byte(dial + cause + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-time.Minute)
+	f, onlyTimeouts := coreDialFailure(since)
+	if f == nil || onlyTimeouts {
+		t.Fatalf("missing SSH diagnosis: %v", f)
+	}
+	err := dialFailureError(f, nil, "", onlyTimeouts)
+	if usererror.Code(err) != "node.handshake.host-key" || !errors.Is(err, ErrProxyHandshakeFailed) || ExitProbeTransient(err) || !strings.Contains(err.Error(), "host-key-algorithms") {
+		t.Fatalf("unexpected SSH diagnosis: %v", err)
+	}
+	events, err := store.EventsSince(since, "proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if strings.Contains(e.Message, key) {
+			t.Fatal("server key appeared in diagnostics")
+		}
+	}
+}
