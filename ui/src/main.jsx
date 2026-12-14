@@ -41,6 +41,7 @@ import { TailscalePanel } from "./tailscale";
 import { HostPluginsPanel, pluginPages, pluginPageTitle, useHostPlugins } from "./host-plugins";
 import { HostApprovalOverlay } from "./host-approval-modal";
 import { PluginView, FloatingPluginView } from "./plugin-view";
+import { pluginNavigation } from "./plugin-desktop-app-state.mjs";
 import { PluginDesktopApp, desktopAppPath } from "./plugin-desktop-app";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, desktopSessionRequest, sessionsChanged } from "./cli-sessions";
@@ -88,7 +89,7 @@ import {
 } from "./workspace-state.mjs";
 import { SafetyPanel, interruptionReason } from "./safety";
 import { SafetyChecklistContext, SafetyMessage } from "./safety-message";
-import { networkState, isGuestLocalURL } from "./safety-state.mjs";
+import { networkState, isGuestLocalURL, exitStatusLabel } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { NetworkSpeed } from "./network-speed";
@@ -379,8 +380,7 @@ function App() {
   const pluginsAvailable = Boolean(status?.local_vm_storage) || remotePluginsSupported;
   // The plugin list stays current, slowly, so plugin pages can sit in the main sidebar.
   const hostPlugins = useHostPlugins(pluginsAvailable && (pluginSidebar || managementPage === "plugins" ? true : "light"));
-  const pages = pluginPages(hostPlugins);
-  const openPage = pages.find(page => page.key === pluginView);
+  const { pages, openPage, desktopAppPages } = pluginNavigation(pluginPages(hostPlugins), pluginView, status);
   const pluginDesktopOpen = managementPage === "plugin-view" && openPage?.kind === "desktop-app";
   const floatingPages = floatingPluginViews
     .map(key => pages.find(page => page.key === key && page.floating))
@@ -485,7 +485,6 @@ function App() {
       setPluginDesktopStopped((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
     }
   }, []);
-  const desktopAppPages = pages.filter((page) => page.kind === "desktop-app");
   const desktopAppKeys = desktopAppPages.map((page) => page.key).join("\n");
   useEffect(() => {
     if (!running || !status?.ready || !desktopAppKeys) return;
@@ -564,6 +563,7 @@ function App() {
   const network = connectionError
     ? { mode: "unknown", label: "外网状态待确认" }
     : networkState(status);
+  const networkWait = exitStatusLabel(status);
   const runtimeLabel = tr(connectionError
     ? "连接中断"
     : busy
@@ -2275,6 +2275,7 @@ function App() {
                   keyboard={status.keyboard} systemClipboard={browser.capabilities?.systemClipboard !== false}
                   onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
+                : managementPage === "plugin-view" && pluginView.startsWith("app:") ? <p>{tr("此环境不支持")}</p>
                 : managementPage === "plugin-view" ? <PluginView key={`${currentClient.connection_id || "local"}:${pluginView}`} plugin={openPage?.plugin || pluginView.split("/")[0]} view={openPage?.view || { id: pluginView.split("/")[1] || "" }}
                   onConfirm={confirm} onNotify={notify} onOpenUrl={async url => Boolean(await openBrowserPage(url, false))} />
                 : managementPage === "plugins" ? pluginPage && <HostPluginsPanel model={hostPlugins} page={pluginPage} onPage={openPluginPage} status={status} onConfirm={confirm} /> : managementPage === "tailscale" ? <TailscalePanel status={status}
@@ -2631,8 +2632,10 @@ function App() {
             <span className="status-divider" />
             <button onClick={() => openSettings("network")}>
               <MapPin size={12} />
-              <span className={!status.network_error && (status.location || status.safety?.exit_ip) ? "status-network-value" : undefined}>
-                {status.network_error
+              <span className={!networkWait && !status.network_error && (status.location || status.safety?.exit_ip) ? "status-network-value" : undefined}>
+                {networkWait
+                  ? localizeBackendMessage(networkWait, tr)
+                  : status.network_error
                   ? tr("出口待确认")
                   : status.location || status.safety?.exit_ip
                     ? [
@@ -2887,8 +2890,9 @@ function App() {
               <button
                 className="primary"
                 onClick={() => {
-                  (desktopOpen ? accountDesktopControl.current : remote.current)?.pasteText(transfer.text);
-                  setTransfer(null);
+                  const controller = desktopOpen ? accountDesktopControl.current : remote.current;
+                  if (controller?.pasteText(transfer.text)) setTransfer(null);
+                  else if (!desktopOpen || !controller) notify(tr("粘贴连接未就绪，请重新连接画面后重试"));
                 }}
               >
                 {tr("粘贴到 Cage")}

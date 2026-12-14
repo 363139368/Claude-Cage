@@ -72,6 +72,8 @@ export const browserControlFailureCodes = [
 export const backendMessageKeys = [
   ...browserSSHFailureCodes,
   ...browserControlFailureCodes,
+  // A running VM whose base share unmounted. Restart is not implied.
+  "share.unmounted",
   "客机磁盘空间不足，无法保存浏览器主页。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重新检测。",
   "无法读取客机磁盘用量",
   "安装包缓存未能清理，请确认 APT 空闲后重新盘点",
@@ -81,6 +83,14 @@ export const backendMessageKeys = [
   "自动重检正在等待环境就绪",
   "自动重检正在等待内置代理就绪",
   "自动重检正在等待内存压力缓解",
+  "自动重检正在等待客机内存压力缓解，缓解后会继续检查",
+  "自动重检正在等待主机内存压力缓解，缓解后会继续检查",
+  "自动重检正在等待客机和主机内存压力缓解，缓解后会继续检查",
+  "等待客机内存缓解",
+  "等待主机内存缓解",
+  "等待客机和主机内存缓解",
+  "等待内存缓解",
+  "浏览器检查未通过",
   "自动重检正在等待后台调度",
   "账号出口不可用，请检查节点或确认切换出口。",
   "账号浏览器未能打开，请检查 Chromium 和账号出口。",
@@ -417,6 +427,7 @@ export const backendMessageKeys = [
   "Claude Desktop 尚未启动",
   "Claude Code 正在安装或更新，请等待完成后重试",
   "未找到官方 Claude Code CLI，请先在环境中安装后重试",
+  "未找到官方 Claude Code CLI，可能是后台自动更新中断。请在“版本与组件”中点击“更新环境工具”重新安装；会话历史已保留",
   "至少保留一个 Desktop 实例，不能删除最后一个",
   "默认 Desktop 已删除，请从实例列表打开其他 Desktop",
 ];

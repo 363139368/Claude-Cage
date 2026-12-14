@@ -887,6 +887,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	running := s.vmRunning()
+	untrackedBuild := untrackedBaseBuild(s.profile)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, e := os.Stat(filepath.Join(s.profile, "previous-profile.json"))
@@ -914,6 +915,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	if outage := s.interruptionStatusLocked(time.Now()); outage != nil {
 		view["network_interruption"] = outage
+	}
+	if untrackedBuild != nil {
+		view["untracked_base_build"] = untrackedBuild
 	}
 	if time.Now().Before(s.hostCLIBrowser.until) {
 		view["host_cli_browser"] = s.hostCLIBrowser
@@ -1054,6 +1058,13 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 				}
 				err = usererror.New("验证代理出口", reason, transientExitProbeMessage, err)
 			}
+		}
+		// Keep the observed address out of errors, logs and diagnostics. Only
+		// the agent probe receives structured evidence on a failed lookup.
+		var lookup *exitpolicy.LocationLookupError
+		if requestInitiator(r) == jobInitiatorAgent && loc.IP != "" && errors.As(err, &lookup) {
+			w.Header().Set(measuredIPHeader, loc.IP)
+			w.Header().Set(locationErrorHeader, lookup.Code)
 		}
 		requestError(w, err)
 		return
@@ -1252,7 +1263,7 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 		return
 	}
 	initiator := requestInitiator(r)
-	for _, name := range []string{cage.InstanceName(s.profile, s.environmentDir()), "base-building"} {
+	for _, name := range []string{cage.InstanceName(s.profile, s.environmentDir()), vmname.Building} {
 		if owner := cage.InstanceJobID(filepath.Join(s.profile, "state"), name); owner != "" {
 			_ = cage.RequestJobStop(s.profile, owner)
 		}

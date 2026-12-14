@@ -58,7 +58,40 @@ func dialFailureRecord(stage, cause, hop string) string {
 	if hop != "" {
 		record += " hop=" + hop
 	}
+	if stage == managedproxy.DialStageResolve {
+		record += " server=domain"
+	}
 	return record
+}
+
+func TestTargetDNSDoesNotOutvoteHandshakeTimeout(t *testing.T) {
+	store := useDiagnosticStore(t)
+	stream := managedproxy.CoreLogStream(store, t.TempDir(), "warn")
+	const dial = "[TCP] dial CAGE (match InUser/cage) 127.0.0.1:5000 --> site.example:443 error: "
+	for _, reason := range []string{
+		"dns resolve failed: context deadline exceeded",
+		"context deadline exceeded",
+		"dns resolve failed: context deadline exceeded",
+	} {
+		if _, err := stream.Write([]byte(dial + reason + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Older cores could have left a marker without any node-domain evidence.
+	if err := store.Record("warn", "proxy", "cage-dial-failure=resolve/unavailable"); err != nil {
+		t.Fatal(err)
+	}
+	failure, onlyTimeouts := coreDialFailure(time.Now().Add(-time.Minute))
+	if failure == nil || !onlyTimeouts || failure.Stage != managedproxy.DialStageHandshake || failure.Cause != "timeout" {
+		t.Fatalf("expected only a handshake timeout, got %+v, timeouts=%v", failure, onlyTimeouts)
+	}
+	err := dialFailureError(failure, nil, "", onlyTimeouts)
+	if usererror.Code(err) != "node.handshake.timeout" || !ExitProbeTransient(err) || !strings.Contains(err.Error(), "UDP") {
+		t.Fatalf("unexpected diagnosis or retry policy: %v", err)
+	}
 }
 
 func TestExitProbeReportsCoreRealityAuthFailure(t *testing.T) {
@@ -387,5 +420,38 @@ func TestExitProbeSaysAResolvedNodeAddressIsUnreachable(t *testing.T) {
 				t.Fatalf("resolved-address advice = %t, want %t: %v", got, tc.want, err)
 			}
 		})
+	}
+}
+
+func TestSSHHostKeyMismatchSurvivesFallbackAndRedaction(t *testing.T) {
+	store := useDiagnosticStore(t)
+	stream := managedproxy.CoreLogStream(store, t.TempDir(), "warn")
+	const dial = "[TCP] dial CAGE --> site.example:443 error: ssh.example:22 connect error: "
+	const key = "AAAAbcd/ECH+XXX/EOF+1234"
+	for _, cause := range []string{"connection refused", "ssh: handshake failed: host key mismatch, server send: ssh-ed25519 " + key} {
+		if _, err := stream.Write([]byte(dial + cause + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Now().Add(-time.Minute)
+	f, onlyTimeouts := coreDialFailure(since)
+	if f == nil || onlyTimeouts {
+		t.Fatalf("missing SSH diagnosis: %v", f)
+	}
+	err := dialFailureError(f, nil, "", onlyTimeouts)
+	if usererror.Code(err) != "node.handshake.host-key" || !errors.Is(err, ErrProxyHandshakeFailed) || ExitProbeTransient(err) || !strings.Contains(err.Error(), "host-key-algorithms") {
+		t.Fatalf("unexpected SSH diagnosis: %v", err)
+	}
+	events, err := store.EventsSince(since, "proxy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		if strings.Contains(e.Message, key) {
+			t.Fatal("server key appeared in diagnostics")
+		}
 	}
 }
