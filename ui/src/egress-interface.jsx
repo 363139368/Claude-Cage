@@ -14,17 +14,20 @@ export function EgressInterfaceRow({ value = "", onChange, disabled, apiClient =
   const tr = useTranslation();
   const [interfaces, setInterfaces] = useState(null);
   const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     apiClient("/host/interfaces", undefined, "GET", {}, { signal: controller.signal })
       .then((result) => {
-        if (!controller.signal.aborted) setInterfaces(result.interfaces);
+        if (controller.signal.aborted) return;
+        setError("");
+        setInterfaces(result.interfaces);
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message);
       });
     return () => controller.abort();
-  }, [apiClient]);
+  }, [apiClient, revision]);
   const missing = value && interfaces && !interfaces.some((nic) => nic.name === value);
   const options = missing ? [{ name: value, missing: true }, ...interfaces] : interfaces || [];
 
@@ -42,6 +45,7 @@ export function EgressInterfaceRow({ value = "", onChange, disabled, apiClient =
           aria-label={tr("出口网卡")}
           value={value}
           onValueChange={onChange}
+          onOpen={() => setRevision(r => r + 1)}
           disabled={disabled || (!interfaces && !error)}
         >
           <option value="">{tr("自动")}</option>
