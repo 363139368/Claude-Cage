@@ -109,6 +109,8 @@ var dialFailureRules = []struct {
 	pattern      *regexp.Regexp
 	stage, cause string
 }{
+	// HTTP CONNECT and wrapped outbounds report redirects differently.
+	{regexp.MustCompile(`(?i)^(?:can not connect remote err code|unexpected status): 302\b`), DialStageHandshake, "http-302"},
 	// A returned host key can contain ECH or EOF as part of its Base64.
 	{regexp.MustCompile(`(?i)\b(?:host key mismatch|host key verification failed|no common algorithm for host key)\b`), DialStageHandshake, "host-key"},
 	{realityFailureLine, DialStageHandshake, "reality"},
@@ -272,14 +274,8 @@ func readDialRoute(path string) dialRoute {
 		return dialRoute{}
 	}
 	var config struct {
-		Proxies []struct {
-			Name   string `yaml:"name"`
-			Type   string `yaml:"type"`
-			Server string `yaml:"server"`
-			Port   any    `yaml:"port"`
-			Dialer string `yaml:"dialer-proxy"`
-		} `yaml:"proxies"`
-		Groups []struct {
+		Proxies []map[string]any `yaml:"proxies"`
+		Groups  []struct {
 			Name    string   `yaml:"name"`
 			Proxies []string `yaml:"proxies"`
 		} `yaml:"proxy-groups"`
@@ -288,20 +284,26 @@ func readDialRoute(path string) dialRoute {
 		return dialRoute{}
 	}
 	type proxyInfo struct {
-		endpoint string
-		dialer   string
-		anyTLS   bool
+		endpoints []string
+		dialer    string
+		anyTLS    bool
 	}
 	proxies := make(map[string]proxyInfo, len(config.Proxies))
 	direct := make(map[string]string)
 	for _, p := range config.Proxies {
-		proxies[p.Name] = proxyInfo{
-			endpoint: net.JoinHostPort(strings.Trim(p.Server, "[]"), fmt.Sprint(p.Port)),
-			dialer:   p.Dialer,
-			anyTLS:   p.Type == "anytls",
+		name, _ := p["name"].(string)
+		typ, _ := p["type"].(string)
+		dialer, _ := p["dialer-proxy"].(string)
+		var endpoints []string
+		for _, entry := range dialEndpoints(p) {
+			host, _ := endpointOption(entry, "server").(string)
+			if host = strings.TrimSpace(host); host != "" {
+				endpoints = append(endpoints, net.JoinHostPort(strings.Trim(host, "[]"), fmt.Sprint(endpointOption(entry, "port"))))
+			}
 		}
-		if p.Type == "hysteria2" && p.Dialer == "" {
-			direct[p.Name] = proxies[p.Name].endpoint
+		proxies[name] = proxyInfo{endpoints: endpoints, dialer: dialer, anyTLS: typ == "anytls"}
+		if typ == "hysteria2" && dialer == "" && len(endpoints) > 0 {
+			direct[name] = endpoints[0]
 		}
 	}
 	groups := make(map[string][]string, len(config.Groups))
@@ -320,7 +322,9 @@ func readDialRoute(path string) dialRoute {
 	for name := selected; name != "" && !seen[name]; {
 		seen[name] = true
 		if p, ok := proxies[name]; ok {
-			reversed = append(reversed, []string{p.endpoint})
+			if len(p.endpoints) > 0 {
+				reversed = append(reversed, p.endpoints)
+			}
 			name = p.dialer
 			continue
 		}
@@ -336,7 +340,7 @@ func readDialRoute(path string) dialRoute {
 			if !ok {
 				continue
 			}
-			hopEndpoints = append(hopEndpoints, p.endpoint)
+			hopEndpoints = append(hopEndpoints, p.endpoints...)
 			if !haveNext {
 				next, haveNext = p.dialer, true
 			} else if p.dialer != next {
@@ -358,8 +362,8 @@ func readDialRoute(path string) dialRoute {
 		hops[len(reversed)-1-i] = candidates
 	}
 	route := dialRoute{hops: hops, hysteriaTCP: direct}
-	if p := proxies[selected]; p.anyTLS && p.dialer == "" {
-		route.directAnyTLS = p.endpoint
+	if p := proxies[selected]; p.anyTLS && p.dialer == "" && len(p.endpoints) > 0 {
+		route.directAnyTLS = p.endpoints[0]
 	}
 	return route
 }

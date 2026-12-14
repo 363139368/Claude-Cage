@@ -20,7 +20,8 @@ type networkRecovery struct {
 	coreUnavailable      bool
 	coreRecoveryAdvanced bool
 	pressureLogged       bool
-	// pressureSince is when memory pressure first postponed this attempt.
+	// pressureSince includes time already spent backing off after a failed
+	// check under pressure. Do not add two full waits for the same failure.
 	pressureSince time.Time
 	// pressureGuest and pressureHost say which side the wait message names.
 	pressureGuest bool
@@ -278,10 +279,14 @@ func (s *Server) finishNetworkRecovery(expected networkRecovery, err error) erro
 	}
 	s.recovery.Attempts++
 	delay := time.Duration(min(300, 15<<min(s.recovery.Attempts, 5))) * time.Second
-	s.recovery.Next = time.Now().Add(delay)
+	now := time.Now()
+	s.recovery.Next = now.Add(delay)
 	s.recovery.pressureLogged = false
 	s.recovery.pressureSince = time.Time{}
 	s.recovery.pressureBackoff = guestPressure || hostPressure
+	if s.recovery.pressureBackoff {
+		s.recovery.pressureSince = now
+	}
 	s.recovery.pressureGuest = guestPressure
 	s.recovery.pressureHost = hostPressure
 	// Show the latest full-check failure rather than the initial monitoring

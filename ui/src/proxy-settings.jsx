@@ -1593,7 +1593,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
                             )
                             : tr("链路测速失败")
                           : active
-                            ? tr("当前配置已应用")
+                            ? tr(proxy.state === "stopped" ? "代理已停止" : "当前配置已应用")
                             : tr("选择完成后应用代理")}
                 </span>
                 <div>
@@ -1646,7 +1646,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
                   <SafetyMessage message={activeRouteTest.error} />
                 </p>
               )}
-              {proxy.route_error && !needsMigration && (
+              {proxy.route_error && proxy.route_error !== error && !needsMigration && (
                 <p role="alert" className="proxy-source-error">
                   <SafetyMessage message={proxy.route_error} />
                 </p>
@@ -2003,7 +2003,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
                       interval_hours: s.interval_hours,
                       remote: s.remote,
                     });
-                    const first = !s.remote && s.nodes[0];
+                    const first = !s.remote && s.nodes.find((node) => !node.multiple_endpoints);
                     setNodeEdit(first ? { id: first.id, server: String(first.server ?? ""), port: String(first.port ?? "") } : { id: "", server: "", port: "" });
                     setMode("url");
                   }}
@@ -2147,10 +2147,10 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
               )}
               {form.id && !form.remote && (() => {
                 const source = proxy.sources.find((src) => src.id === form.id);
-                const nodesOfSource = source?.nodes ?? [];
+                const nodesOfSource = source?.nodes.filter((node) => !node.multiple_endpoints) ?? [];
                 return (
                   <>
-                    <div className="proxy-node-edit">
+                    {nodesOfSource.length > 0 && <div className="proxy-node-edit">
                       <strong>{tr("修改节点地址")}</strong>
                       <div className="field-row">
                         <label>
@@ -2182,7 +2182,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
                       <button type="button" disabled={busy || !nodeEdit.id || !nodeEdit.server.trim() || !nodeEdit.port} onClick={editNodeAddress}>
                         {tr("保存地址")}
                       </button>
-                    </div>
+                    </div>}
                     <p className="field-help">{tr("可粘贴或选择新的 YAML 更新此来源；名称不变的节点保留选择与出口规则。留空则只修改名称。")}</p>
                     <ProxyYAMLInput
                       content={form.content}

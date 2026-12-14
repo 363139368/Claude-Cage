@@ -163,7 +163,9 @@ macOS 主机只从 `networksetup` 报告的硬件端口中选择具有可用 IPv
 
 Windows 主机只选择带可用 IPv4 和默认路由的硬件网卡；VPN、TUN、虚拟机 NAT 等虚拟网卡不会被选中。物理网卡桥接到 Hyper-V 外部虚拟交换机时，物理网卡本身没有 IPv4，Cage 改用与它 MAC 地址相同、带 IPv4 默认路由的管理用 `vEthernet` 网卡。若主机没有可用的硬件 IPv4 网卡或同 MAC 孪生网卡（例如物理口直通或独享给 Hyper-V 软路由虚拟机），Cage 会回退接受带有效单播 MAC、首选 IPv4 与默认路由的宿主 Hyper-V 虚拟以太网适配器（`Hyper-V Virtual Ethernet Adapter`）；未配置默认路由的 `Default Switch` 以及 TUN、VPN、TAP 等其他虚拟网卡仍会被排除。
 
-如果直连节点使用 Tailscale 私网地址（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`）或主机另一张网卡直连私网网段中的地址，Cage 会仅将该节点绑定到主机路由所指向的对应网卡（例如 Windows 的 `Tailscale`、macOS 的 `utun*`、Linux 的 `tailscale0`），同时保持 DNS 和公网代理节点继续绑定在物理网卡上。通过 `dialer-proxy` 中转的后跳节点不会改绑本机网卡。
+如果直连节点使用 Tailscale 私网地址（`100.64.0.0/10`、`fd7a:115c:a1e0::/48`）或主机另一张网卡直连私网网段中的地址，Cage 会仅将该节点绑定到主机路由所指向的对应网卡（例如 Windows 的 `Tailscale`、macOS 的 `utun*`、Linux 的 `tailscale0`），同时保持 DNS 和公网代理节点继续绑定在出口网卡上。通过 `dialer-proxy` 中转的后跳节点不会改绑本机网卡。
+
+首次安装的代理配置页和「设置 → 网络与代理」都可以选择出口网卡。默认的「自动」沿用上述各平台的路由规则。多张网卡同时联网时，可以手动指定一张有可用 IPv4 地址的物理网卡。保存后代理核心重新绑定，单独切换网卡无需重启环境。若所选网卡消失、停用或失去 IPv4 地址，外网保持关闭，直到该网卡恢复、改选其他网卡或改回「自动」，并通过联网检查。
 
 出口检测通过所选代理读取公网 IPv4 地址，按顺序覆盖多家独立网络与运营商服务：`https://ipv4.icanhazip.com/`、`https://checkip.amazonaws.com/`、`https://whatismyip.akamai.com/`、`https://1.1.1.1/cdn-cgi/trace`（只读取响应中的 `ip=` 行）、`https://api.ipify.org/` 和 `https://ipv4.geojs.io/v1/ip`。前一个服务失败时立即改用下一个；前一个服务 1 秒内没有结果时，下一个服务同时开始，取第一个有效的公网 IPv4。所有请求都只经所选代理发出，只带 Go 默认的 User-Agent，不附加 Cookie、凭据或其他自定义头。双栈节点使用其 IPv4 出口完成检查；当前所选链路（含前置节点）中有节点的服务器为纯 IPv6 字面量地址时，内置代理核心才在顶层开启 IPv6，以便经主机 IPv6 连接该代理服务器；这一开关作用于整个核心，开启期间域名形式的节点服务器也可能解析到 IPv6 地址并经主机 IPv6 连接。未选用的节点（包括仅供账号专用节点使用的节点）不会开启它，因此纯 IPv6 字面量节点只能在被选为环境出口或位于所选链路上时连接。核心 `dns.ipv6` 始终为 `false`，客机 IPv6 阻断与 IPv4 出口规则不变。宿主、环境终端和浏览器使用相同的检测方式。启动检查无法取得有效地址时，业务外网保持关闭，可稍后重试或检查节点。所有检测服务都超时时，Cage 会再经同一代理请求一次节点延迟测试所用的 `https://www.gstatic.com/generate_204`，只用于区分原因：返回 204 时提示节点出口可能按域名屏蔽了检测服务，可更换节点或请代理服务商放行上述任一检测地址；同样超时时提示节点可能无法连通，需检查节点地址、端口、账号密码和本机到节点的网络。这次请求的结果不会当作出口地址，也不会放开外网。
 
@@ -262,6 +264,7 @@ Windows 主机只选择带可用 IPv4 和默认路由的硬件网卡；VPN、TUN
 | `node.handshake.certificate` | 节点证书没有通过验证 | `servername`、自签证书的 `skip-cert-verify`、REALITY 的 `public-key`。 |
 | `node.handshake.not-tls` | 节点端口没有按 TLS 应答 | 端口、协议和 `tls` 设置是否与服务端一致。 |
 | `node.handshake.rejected` | 节点拒绝了认证 | 密码、UUID 或用户名；订阅是否到期。 |
+| `node.handshake.http-302` | 与代理节点握手时收到 HTTP 302 重定向，隧道未建立 | 核对节点协议和端口。使用代理链时，只有日志能唯一定位到某一跳，提示才会指明中转节点或最终出口。若最终出口返回重定向，请向服务商确认是否允许从中转节点接入。 |
 | `node.handshake.timeout` | 握手发出后没有应答 | Hysteria2、TUIC 需要 UDP 可达；TLS 或 gRPC 节点见下文“TLS 节点无 client-fingerprint 时握手超时”。 |
 | `node.handshake.session-closed` | 创建代理会话时连接已关闭，无法仅凭此信息判断哪一跳失败 | 分别测试中转节点和最终出口，再检查中转节点能否访问下一跳的地址和端口。 |
 | `node.handshake.closed` | 节点在握手完成前关闭了连接 | 协议、传输方式（ws 或 gRPC 的路径）、密码或 UUID；代理链中则可能是中转到不了这个节点。 |

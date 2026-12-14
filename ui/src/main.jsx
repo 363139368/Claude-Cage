@@ -28,6 +28,11 @@ import {
   X,
 } from "lucide-react";
 import { useWorkbenchReady } from "./use-workbench-ready";
+import {
+  resolveDesktopEditTarget,
+  resolveTextTransferTarget,
+  supersedeDialog,
+} from "./workbench-dialog-state.mjs";
 import { api, normalizeURL, native, nativeAvailable } from "./api";
 import { clientKeyboard, clientStorageKey, getClientContext, isRemoteClient, runtimeURL, runtimeSocketURL } from "./client-context.mjs";
 import { shareClipboard } from "./shared-clipboard.mjs";
@@ -264,6 +269,11 @@ function App() {
   const workspaceBox = useRef(null);
   const [dropTarget, setDropTarget] = useState(null);
   const terminalControls = useRef(new Map());
+  const pluginDesktopControl = useRef(null);
+  const handlePluginDesktopControl = useCallback((control) => {
+    pluginDesktopControl.current = control;
+  }, []);
+  const dialogRef = useRef(null);
   const remote = useRef(),
     lastBrowserTab = useRef(""),
     readyRef = useRef(false),
@@ -628,8 +638,13 @@ function App() {
     if (results[1].status === "fulfilled") setProxy(results[1].value);
     else setProxy(null);
   };
+  const displayDialog = (next) => {
+    dialogRef.current = next;
+    setDialog(next);
+  };
+  const openDialog = (next) => displayDialog(supersedeDialog(dialogRef.current, next));
   const confirm = (options) =>
-    new Promise((resolve) => setDialog({ ...options, resolve }));
+    new Promise((resolve) => openDialog({ ...options, resolve }));
   const openSettings = (section = "keyboard") => {
     setSafetyOpen(false);
     setSettingsSection(section);
@@ -1062,7 +1077,7 @@ function App() {
     try {
       await native("quitNow");
     } catch (error) {
-      setQuitting({ error: error.message });
+      setQuitting({ error: error.message, desktopOnly: true });
     }
   };
   const stopAndQuit = async () => {
@@ -1607,24 +1622,29 @@ function App() {
     };
     window.addEventListener("keydown", key, true);
     window.cageEditAction = (command) => {
-      if (
+      const blocked = Boolean(
         settingsOpen ||
-        managementPage ||
         transfer ||
         dialog ||
         details ||
         safetyOpen ||
         projectDialog ||
         terminalChoice ||
-        rename ||
-        showHome
-      )
-        return false;
-      if (terminal)
-        return terminalControls.current.get(current.id)?.edit(command) || false;
-      if (desktopOpen)
-        return accountDesktopControl.current?.edit(command) || false;
-      return remote.current?.edit(command) || false;
+        rename
+      );
+      const target = resolveDesktopEditTarget({
+        blocked,
+        showHome,
+        pluginDesktopOpen,
+        managementPage,
+        terminal,
+        desktopOpen,
+        pluginDesktopControl: pluginDesktopControl.current,
+        terminalControl: current ? terminalControls.current.get(current.id) : null,
+        accountDesktopControl: accountDesktopControl.current,
+        remoteControl: remote.current,
+      });
+      return target?.edit(command) || false;
     };
     window.cageWorkbenchAction = async (command) => {
       window.dispatchEvent(new Event("cage-input-interrupted"));
@@ -1684,31 +1704,29 @@ function App() {
       }
       if (command === "quit") {
         if (quitAfterStop.current) return;
-        if (isRemoteClient()) {
-          await native("quitNow");
-          return;
-        }
-        if (status && !connectionError && !status.vm_running && !busy) {
-          await native("quitNow");
+        if (isRemoteClient() || (status && !connectionError && !status.vm_running && !busy)) {
+          await quitDesktopOnly();
           return;
         }
         if (connectionError || fatal) {
-          setDialog({
+          openDialog({
             title: "退出 Cage",
             body: "工作台连接已中断，暂时无法确认环境状态。仍在运行的后台任务会继续。",
             confirm: "仅退出桌面应用",
-            resolve: (confirmed) => confirmed && native("quitNow"),
+            resolve: (confirmed) => {
+              if (confirmed) void quitDesktopOnly();
+            },
           });
           return;
         }
-        setDialog({
+        openDialog({
           title: "退出 Cage",
           body: "退出前请保存文件和设置。可以保留环境，让后台任务继续运行；下次打开会重新连接。",
           confirm: "停止环境并退出",
           secondary: "保留运行并退出",
           resolve: async (result) => {
             if (result === "secondary") {
-              await native("quitNow");
+              await quitDesktopOnly();
             } else if (result) {
               await stopAndQuit();
             }
@@ -1741,6 +1759,7 @@ function App() {
     savedTabs,
     selectedProject,
     desktopOpen,
+    pluginDesktopOpen,
     viewingAccountDesktop,
     terminalChoice,
   ]);
@@ -1854,19 +1873,24 @@ function App() {
     if (status?.workspace) setSelectedProject(status.workspace);
   }, [status?.workspace]);
   const finishDialog = async (value) => {
-    if (!dialog || dialog.pending) return;
-    if (value === true && dialog.submit) {
-      setDialog({ ...dialog, pending: true, error: "" });
-      try { await dialog.submit(); }
+    const activeDialog = dialog;
+    if (!activeDialog || activeDialog.pending || dialogRef.current !== activeDialog) return;
+    if (value === true && activeDialog.submit) {
+      const pendingDialog = { ...activeDialog, pending: true, error: "" };
+      displayDialog(pendingDialog);
+      try { await activeDialog.submit(); }
       catch (error) {
-        setDialog({ ...dialog, pending: false, error: error.message });
+        if (dialogRef.current === pendingDialog) {
+          displayDialog({ ...pendingDialog, pending: false, error: error.message });
+        }
         return;
       }
+      if (dialogRef.current !== pendingDialog) return;
     }
-    const resolve = dialog.resolve;
-    setDialog(null);
+    const resolve = activeDialog.resolve;
+    displayDialog(null);
     // A dialog with a checkbox answers a confirmation with what was ticked.
-    resolve(value === true && dialog.check ? { checked: Boolean(dialog.checked) } : value);
+    resolve(value === true && activeDialog.check ? { checked: Boolean(activeDialog.checked) } : value);
   };
   const sidebarButton = side => sidebarCollapsed && side !== "right" &&
     <ExpandSidebar onClick={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)} />;
@@ -1961,7 +1985,9 @@ function App() {
             <p>{tr(dialog.body)}</p>
             {dialog.check && <label className="modal-check">
               <input type="checkbox" checked={Boolean(dialog.checked)} disabled={dialog.pending}
-                onChange={event => setDialog(current => current && { ...current, checked: event.target.checked })} />
+                onChange={event => {
+                  if (dialogRef.current === dialog) displayDialog({ ...dialog, checked: event.target.checked });
+                }} />
               <span>{tr(dialog.check)}</span>
             </label>}
             {dialog.error && <div className="error-message" role="alert"><SafetyMessage message={dialog.error} /></div>}
@@ -1978,7 +2004,7 @@ function App() {
                 {quitting.error ? tr("留在 Cage") : tr("取消自动退出")}
               </button>
               <button onClick={quitDesktopOnly}>{tr("仅退出桌面应用")}</button>
-              {quitting.error && (
+              {quitting.error && !quitting.desktopOnly && (
                 <button className="primary" onClick={stopAndQuit}>
                   {tr("重试停止并退出")}
                 </button>
@@ -2253,6 +2279,7 @@ function App() {
                   refreshSignal={pluginDesktopSignal}
                   onRunningChange={(isRunning) => handlePluginDesktopRunning(openPage.key, isRunning)}
                   onInstanceChange={(id) => setPluginDesktopInstance((prev) => id ? { key: openPage.key, id } : prev?.key === openPage.key ? null : prev)}
+                  onControl={handlePluginDesktopControl}
                   plugin={openPage.plugin} app={openPage.app} status={status} uploads={desktopFiles.uploads} visible={!settingsOpen && windowVisible}
                   keyboard={status.keyboard} systemClipboard={browser.capabilities?.systemClipboard !== false}
                   onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
@@ -2872,9 +2899,15 @@ function App() {
               <button
                 className="primary"
                 onClick={() => {
-                  const controller = desktopOpen ? accountDesktopControl.current : remote.current;
+                  const controller = resolveTextTransferTarget({
+                    pluginDesktopOpen,
+                    desktopOpen,
+                    pluginDesktopControl: pluginDesktopControl.current,
+                    accountDesktopControl: accountDesktopControl.current,
+                    remoteControl: remote.current,
+                  });
                   if (controller?.pasteText(transfer.text)) setTransfer(null);
-                  else if (!desktopOpen || !controller) notify(tr("粘贴连接未就绪，请重新连接画面后重试"));
+                  else if ((!desktopOpen && !pluginDesktopOpen) || !controller) notify(tr("粘贴连接未就绪，请重新连接画面后重试"));
                 }}
               >
                 {tr("粘贴到 Cage")}

@@ -113,6 +113,11 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 		typ, _ := p["type"].(string)
 		server, _ := p["server"].(string)
 		notice := subscriptionNoticeLabel(name, server, p)
+		var peerErr error
+		if notice == "" && presetReasons[i] == "" && keyErrors[i] == nil {
+			peerErr = normalizeWireGuardPeers(typ, p)
+		}
+		servers := nodeServers(p)
 		issue := NodeIssue{Index: i + 1}
 		if notice != "" {
 			issue.Name = notice // Do not copy a subscription URL or token from the notice.
@@ -141,9 +146,11 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 			} else if unsupportedCoreTypes[known] != "" {
 				issue.Type, issue.Reason = known, unsupportedCoreTypes[known]
 			}
-		case server == "" || len(server) > 253:
+		case peerErr != nil:
+			issue.Reason = peerErr.Error()
+		case len(server) > 253 || len(servers) == 0 || (typ != "wireguard" && server == ""):
 			issue.Reason = "节点服务器缺失或过长"
-		case local.contains(server):
+		case local.containsNode(server, servers):
 			localCount++
 			issue.Reason = ErrLocalProxyNode.Error()
 		default:
@@ -561,6 +568,31 @@ func normalizeWireGuardPrivateKey(typ string, p map[string]any) error {
 	}
 	if !inlineWireGuardPrivateKey(p["private-key"]) {
 		return errors.New("WireGuard 节点的 private-key 必须是内联的 32 字节标准 Base64，不能引用本机文件")
+	}
+	return nil
+}
+
+func normalizeWireGuardPeers(typ string, p map[string]any) error {
+	if typ != "wireguard" {
+		return nil
+	}
+	if err := normalizeImportKeys(p, "peers"); err != nil {
+		return err
+	}
+	items, err := wireGuardPeers(p)
+	if err != nil {
+		return err
+	}
+	for _, peer := range items {
+		if err := normalizeImportKeys(peer, "server", "port"); err != nil {
+			return err
+		}
+		server, ok := peer["server"].(string)
+		server = strings.TrimSpace(server)
+		if !ok || server == "" || len(server) > 253 {
+			return errors.New("WireGuard peer 的 server 缺失或过长")
+		}
+		peer["server"] = server
 	}
 	return nil
 }

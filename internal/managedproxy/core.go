@@ -129,19 +129,56 @@ func Validate(ctx context.Context, profile string, s Store) error {
 		f.Close()
 		return err
 	}
-	f.Close()
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", f.Name())
-	cmd.Env = coreEnvironment(dir)
-	output := diagnostics.New(profile).Stream("proxy-validation", "error")
-	defer output.Close()
-	cmd.Stdout, cmd.Stderr = output, output
-	if e := cmd.Run(); e != nil {
-		return errors.New("随附的 Mihomo 核心未通过配置校验，请核对节点协议和参数；可在设置的“日志与诊断”中导出诊断包查看校验记录；原配置已保留")
+	if err := f.Close(); err != nil {
+		return err
 	}
-	return nil
+	return validateCoreConfig(ctx, profile, core, dir, f.Name())
 }
+
+type validationFailure struct {
+	message string
+	cause   error
+}
+
+func (e *validationFailure) Error() string { return e.message }
+func (e *validationFailure) Unwrap() error { return e.cause }
+
+// A validator may fail before writing any output. Keep its exit status even
+// then, without copying command arguments or configuration into the event.
+func validateCoreConfig(parent context.Context, profile, core, dir, config string) error {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", config)
+	host.HideCommandWindow(cmd)
+	cmd.Env = coreEnvironment(dir)
+	log := diagnostics.New(profile)
+	output := log.Stream("proxy-validation", "error")
+	cmd.Stdout, cmd.Stderr = output, output
+	err := cmd.Run()
+	_ = output.Close()
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		_ = log.Record("error", "proxy-validation", ctx.Err().Error())
+		if parent.Err() != nil {
+			return parent.Err()
+		}
+		return &validationFailure{"代理核心启动超时，请查看私有代理日志", ctx.Err()}
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		_ = log.Record("error", "proxy-validation", fmt.Sprintf("exit_code=%d %s", exit.ExitCode(), exit.ProcessState))
+		if exit.Exited() {
+			return &validationFailure{"随附的 Mihomo 核心未通过配置校验，请核对节点协议和参数；可在设置的“日志与诊断”中导出诊断包查看校验记录；原配置已保留", exit}
+		}
+		return &validationFailure{"代理核心启动失败，请查看私有代理日志", exit}
+	}
+	cause := &coreError{stage: "启动配置校验", err: err}
+	_ = log.Record("error", "proxy-validation", cause.Error())
+	return &validationFailure{"无法启动 Cage 自带代理核心", cause}
+}
+
 func API(ctx context.Context, profile, method, path string, body any, reply any) error {
 	return apiOnSocket(ctx, Socket(profile), method, path, body, reply)
 }
@@ -526,7 +563,7 @@ func Start(ctx context.Context, profile string, s Store) error {
 	if runtime.GOOS != "darwin" {
 		return errors.New("内置代理当前支持 macOS")
 	}
-	name, err := PhysicalInterface(ctx)
+	name, err := EgressInterface(ctx, profile)
 	if err != nil {
 		return err
 	}

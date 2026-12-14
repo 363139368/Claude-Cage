@@ -63,7 +63,9 @@ fi
 apt_bootstrap_run() {
   remaining=$((lock_deadline - $(date +%s)))
   if [ "$remaining" -lt 0 ]; then remaining=0; fi
-  env DEBIAN_FRONTEND=noninteractive apt-get \
+  # This temporary index only selects packages by name. Missing translated
+  # descriptions must not block the upgrade or the next installation step.
+  env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Languages=none \
     -o Acquire::Retries=0 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 \
     -o DPkg::Lock::Timeout="$remaining" -o APT::Update::Error-Mode=any \
     -o Dir::Etc::sourcelist="$stage/security.list" -o Dir::Etc::sourceparts=- \

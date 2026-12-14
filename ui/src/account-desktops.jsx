@@ -24,7 +24,7 @@ import { commitDesktopText } from "./desktop-text-input.mjs";
 import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
-import { followDisplaySize } from "./remote-display.mjs";
+import { followDisplaySize, limitDisplayHandshake } from "./remote-display.mjs";
 import { clientStorageKey, isRemoteClient, runtimeSocketURL } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
@@ -732,6 +732,7 @@ export function DesktopPane({
       keys,
       channel,
       sizing,
+      clearHandshake,
       reconnectTimer;
     const valid = () => live && current.current.visible;
     setConnected(false);
@@ -753,12 +754,14 @@ export function DesktopPane({
       sizing = undefined;
       sizingRef.current = null;
     };
-    api(path + "/vnc-credentials")
+    const credentials = new AbortController();
+    api(path + "/vnc-credentials", undefined, "GET", {}, { signal: credentials.signal })
       .then(({ password, native_input, display_scale, dynamic_scale }) => {
         if (!live) return;
         client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
           credentials: { password },
         });
+        clearHandshake = limitDisplayHandshake(client);
         rfb.current = client;
         keys = guestKeys(client.sendKey.bind(client));
         client.sendKey = keys.sendKey;
@@ -770,11 +773,15 @@ export function DesktopPane({
         client.focusOnClick = true;
         client.qualityLevel = 8;
         client.compressionLevel = 2;
-        client.addEventListener("connect", () => {
+        client.addEventListener("firstframe", () => {
           if (!live) return;
           failures.current = 0;
           setConnected(true);
           setMessage("");
+        });
+        client.addEventListener("connect", () => {
+          if (!live) return;
+          setMessage("正在连接画面");
           stopSizing();
           // A session started by an earlier version keeps 96 DPI and reports
           // display_scale 1: its pane is sized in CSS pixels as before.
@@ -823,7 +830,7 @@ export function DesktopPane({
                       throw new Error("输入位置已失去焦点，请重新点击输入框");
                     }
                     return result;
-                  })
+                  }, value)
                 : undefined,
               insertText: (text, { committed = false } = {}) => {
                 // A confirmed batch may finish after another pane gains focus.
@@ -863,6 +870,7 @@ export function DesktopPane({
           }
         });
         client.addEventListener("disconnect", () => {
+          if (!live) return;
           keys?.stop();
           stopSizing();
           input.current?.dispose();
@@ -880,6 +888,7 @@ export function DesktopPane({
       });
     return () => {
       live = false;
+      credentials.abort();
       clearTimeout(reconnectTimer);
       stopSizing();
       input.current?.dispose();
@@ -887,6 +896,7 @@ export function DesktopPane({
       channel?.dispose();
       keys?.stop();
       rfb.current = null;
+      clearHandshake?.();
       client?.disconnect();
     };
   }, [account.id, account.generation, screenVisible, attempt, instancePath, claudeDesktop]);
