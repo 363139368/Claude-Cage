@@ -292,10 +292,18 @@ var DebianMirrorsScript string
 var aptBootstrap string
 
 // APTBootstrapScript preserves the temporary maintenance proxy through sudo.
-var APTBootstrapScript = "set -e\n" + aptLock + `if [ -n "${BASH_VERSION:-}" ]; then
+var APTBootstrapScript = aptBootstrapScript(false)
+
+func aptBootstrapScript(configureAll bool) string {
+	arg := ""
+	if configureAll {
+		arg = " -- configure-all"
+	}
+	return "set -e\n" + aptLock + `if [ -n "${BASH_VERSION:-}" ]; then
   cage_apt_deadline=$((SECONDS + cage_apt_lock_wait))
 fi
-` + "sudo env CAGE_APT_LOCK_WAIT=\"$cage_apt_lock_wait\" APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se <<'CAGE_APT_BOOTSTRAP'\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n"
+` + "sudo env CAGE_APT_LOCK_WAIT=\"$cage_apt_lock_wait\" APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se" + arg + " <<'CAGE_APT_BOOTSTRAP'\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n"
+}
 
 // DebianPrepareScript runs before Lima's own dependency installation as well
 // as Cage setup. Its version check also covers previously created guests.
@@ -410,9 +418,7 @@ func RequiredToolVersions() map[string]string {
 func ToolsUpdateScript() string { return ToolsUpdateScriptFor(false) }
 
 func ToolsUpdateScriptFor(tls12Compat bool) string {
-	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + InstallTLS12Prelude(tls12Compat) + `
-sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null
-` + APTBootstrapScript + ToolInstallPrelude() + `
+	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + InstallTLS12Prelude(tls12Compat) + aptBootstrapScript(true) + ToolInstallPrelude() + `
 cage_apt_get update
 cage_install_chromium
 cage_apt_get install -y --no-install-recommends python3-xlib || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2

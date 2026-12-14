@@ -207,6 +207,7 @@ func TestAPTBootstrapWaitsBoundedForHeldDpkgLock(t *testing.T) {
 		ok    bool
 	}{
 		{"lock-clears", "configure\nconfigure\n", true},
+		{"tools-update", "configure\nconfigure\n", true},
 		{"lock-persists", "configure\nconfigure\nconfigure\n", false},
 		{"broken", "configure\n", false},
 	} {
@@ -225,7 +226,7 @@ func TestAPTBootstrapWaitsBoundedForHeldDpkgLock(t *testing.T) {
 printf 'configure\n' >> "$FIXTURE/requests"
 n=$(wc -l < "$FIXTURE/requests")
 case "$MODE" in
- lock-clears) [ "$n" -ge 2 ] && { rm -f "$FIXTURE"/updates/*; exit 0; };;
+ lock-clears|tools-update) [ "$n" -ge 2 ] && { rm -f "$FIXTURE"/updates/*; exit 0; };;
  broken) echo 'dpkg: error processing package openbox (--configure):' >&2; exit 1;;
 esac
 echo 'dpkg: error: dpkg frontend lock was locked by /usr/bin/unattended-upgrade process with pid 812' >&2
@@ -237,11 +238,24 @@ exit 2
 					t.Fatal(err)
 				}
 			}
-			script := strings.ReplaceAll(APTBootstrapScript, ". /etc/os-release", ". \"$FIXTURE/os-release\"")
+			script, shell := APTBootstrapScript, "sh"
+			if tc.mode == "tools-update" {
+				// An explicit tools update repairs all pending packages even
+				// with an empty updates journal. Stop at the end of bootstrap.
+				if err := os.Remove(filepath.Join(dir, "updates", "0001")); err != nil {
+					t.Fatal(err)
+				}
+				tools, _, ok := strings.Cut(ToolsUpdateScript(), "\nCAGE_APT_BOOTSTRAP\n")
+				if !ok {
+					t.Fatal("tools update missing bootstrap")
+				}
+				script, shell = tools+"\nCAGE_APT_BOOTSTRAP\n", "bash"
+			}
+			script = strings.ReplaceAll(script, ". /etc/os-release", ". \"$FIXTURE/os-release\"")
 			script = strings.ReplaceAll(script, "/var/lib/dpkg/updates", "$FIXTURE/updates")
 			script = strings.Replace(script, "lock_wait=300", "lock_wait=10", 1)
-			cmd := exec.Command("sh", "-c", script+"\nprintf continued >> \"$FIXTURE/continued\"\n")
-			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+tc.mode, "TMPDIR="+dir)
+			cmd := exec.Command(shell, "-c", script+"\nprintf continued >> \"$FIXTURE/continued\"\n")
+			cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+tc.mode, "TMPDIR="+dir)
 			out, err := cmd.CombinedOutput()
 			requests, _ := os.ReadFile(filepath.Join(dir, "requests"))
 			_, continued := os.Stat(filepath.Join(dir, "continued"))

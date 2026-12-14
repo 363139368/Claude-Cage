@@ -18,7 +18,7 @@ fi
 lock_wait=${CAGE_APT_LOCK_WAIT:-${cage_apt_lock_wait:?}}
 lock_deadline=$(($(date +%s) + lock_wait))
 lock_poll=5
-if [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ]; then
+if [ "${1:-}" = configure-all ] || [ -n "$(ls -A /var/lib/dpkg/updates 2>/dev/null)" ]; then
   printf 'Finishing an interrupted package installation...\n'
   lock_log=$(mktemp)
   trap 'rm -f "$lock_log"' EXIT
