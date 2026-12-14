@@ -199,12 +199,27 @@ func (c *Client) reconnect(ctx context.Context, failed *mobilelink.Client) (*mob
 	if c.recoverLink == nil {
 		return nil, net.ErrClosed
 	}
+	result := c.startRecovery(failed)
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-result:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*mobilelink.Client), nil
+	}
+}
+
+// startRecovery schedules a single lookup shared by foreground activation and
+// WebView reads. A caller that only wants to start it can ignore the result.
+func (c *Client) startRecovery(failed *mobilelink.Client) <-chan singleflight.Result {
 	// Concurrent reads share a lookup, but a foreground request must not
 	// join a cancelled lookup that is still unwinding after Suspend.
 	c.mu.Lock()
 	gen := c.generation
 	c.mu.Unlock()
-	result := c.recovery.DoChan(strconv.FormatUint(gen, 10), func() (any, error) {
+	return c.recovery.DoChan(strconv.FormatUint(gen, 10), func() (any, error) {
 		c.mu.Lock()
 		current := c.link
 		if c.closed || c.suspended || c.generation != gen {
@@ -253,15 +268,6 @@ func (c *Client) reconnect(ctx context.Context, failed *mobilelink.Client) (*mob
 		}
 		return next, nil
 	})
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case r := <-result:
-		if r.Err != nil {
-			return nil, r.Err
-		}
-		return r.Val.(*mobilelink.Client), nil
-	}
 }
 
 // Do keeps the local WebView and pending draft alive across transport loss.
@@ -405,13 +411,10 @@ func (c *Client) Resume() bool {
 		return false
 	}
 	if recoverLink != nil && (link == nil || link.Disconnected()) {
-		parent := c.lifetime
-		if parent == nil {
-			parent = context.Background()
-		}
-		ctx, cancel := context.WithTimeout(parent, 20*time.Second)
-		defer cancel()
-		_, _ = c.reconnect(ctx, link)
+		// Both apps resume all computers serially before notifying their views.
+		// Only the local listener needs to be ready here. An offline computer
+		// must not hold up another one or the next background transition.
+		c.startRecovery(link)
 	}
 	return true
 }
