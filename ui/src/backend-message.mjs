@@ -402,6 +402,7 @@ export const backendMessageKeys = [
   "打开“操作详情”查看失败记录；仍无法处理时，请在设置中导出诊断包。",
   "请重新检测；仍失败时导出诊断包。",
   "连接恢复后会自动重试，也可手动重新检测。",
+  "自动重试已停止，请手动重新检测或切换节点。",
   // Common workbench HTTP & native errors
   "本地账户尚未初始化",
   "请先解锁 Cage",
@@ -460,6 +461,11 @@ export function localizeBackendMessage(message, localize = translate) {
     if (trimmed.startsWith(prefix)) return translateTemplate(localize, key, trimmed.slice(prefix.length)) ?? trimmed;
   }
 
+  const retryStopped = "自动重试已停止，请手动重新检测或切换节点。";
+  if (trimmed.endsWith(" " + retryStopped)) {
+    const reason = trimmed.slice(0, -retryStopped.length).trimEnd();
+    return localizeBackendMessage(reason, localize) + " " + localize(retryStopped);
+  }
   let m;
   if ((m = trimmed.match(/^(Windows (?:可用物理内存|系统提交余量)不足 3 GiB)（本次瞬时采样：可用物理内存 ([\d.]+ GiB|未知)，系统提交余量（提交上限减已提交量）([\d.]+ GiB|未知)）$/))) {
     const detail = translateTemplate(localize, memorySnapshot, localize(m[2]), localize(m[3]));
