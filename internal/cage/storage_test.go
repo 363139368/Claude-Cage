@@ -460,3 +460,42 @@ func TestStorageDeletedAndRecreatedEmptyIsMissing(t *testing.T) {
 		})
 	}
 }
+
+// #1649: if the parent of a missing directory was directly on a live
+// volume, the user can explicitly replace the location. Never write to
+// the volume in this test, only register an absent path in a test profile.
+func TestStorageParentRemovedFromMountedRoot(t *testing.T) {
+	profile, root := newStorageFixture(t)
+	base := os.Getenv("CAGE_TEST_STORAGE_VOLUME")
+	if base == "" && runtime.GOOS == "windows" {
+		base = filepath.VolumeName(profile) + string(filepath.Separator)
+	}
+	if mounted, err := storageMountRoot(base); base == "" || err != nil || !mounted {
+		t.Skip("set CAGE_TEST_STORAGE_VOLUME to a mounted volume root")
+	}
+	gone := filepath.Join(base, filepath.Base(filepath.Dir(root))+"-gone", "CageData")
+	if _, err := os.Lstat(filepath.Dir(gone)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("fixture parent must be absent: %v", err)
+	}
+	record := storageRecord{Directory: gone, ID: strings.Repeat("a", 32)}
+	if err := writeStorageJSON(filepath.Join(profile, locationFile), record); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkStorage(storageAnchor(profile), filepath.Join(gone, "state")); err != nil {
+		t.Fatal(err)
+	}
+
+	loc, err := GetStorageLocation(profile)
+	if !errors.Is(err, ErrStorageMissing) || !loc.Missing || loc.Directory != gone {
+		t.Fatalf("mounted volume was treated as offline: %+v %v", loc, err)
+	}
+	next := filepath.Join(root, "next")
+	unconfirmed := loc
+	unconfirmed.Missing = false
+	if _, err := MoveStorage(t.Context(), profile, next, unconfirmed, nil); err == nil {
+		t.Fatal("replaced storage without confirmation")
+	}
+	if moved, err := MoveStorage(t.Context(), profile, next, loc, nil); err != nil || !sameStoragePath(moved.Directory, next) {
+		t.Fatalf("explicit replacement failed: %+v %v", moved, err)
+	}
+}
