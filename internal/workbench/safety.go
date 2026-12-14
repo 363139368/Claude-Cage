@@ -103,6 +103,10 @@ func (s *Server) gateClient() (*cage.GateClient, error) {
 }
 
 func (s *Server) publishGate(state cage.GateStatus) {
+	s.publishGateWithWait(state, "")
+}
+
+func (s *Server) publishGateWithWait(state cage.GateStatus, wait string) {
 	s.mu.Lock()
 	old := s.safety.Gate
 	if old != nil && old.RunID == state.RunID && old.Epoch > state.Epoch {
@@ -110,6 +114,11 @@ func (s *Server) publishGate(state cage.GateStatus) {
 		return
 	}
 	event := s.observeInterruptionLocked(old, state)
+	// A concurrent status poll can publish the same closure first. Attach
+	// its reason to the accepted incident without racing a later transition.
+	if wait != "" && state.Mode == cage.GateClosed && s.safety.interruption != nil {
+		s.safety.interruption.Wait = wait
+	}
 	s.safety.Gate = &state
 	if state.Mode == cage.GateOpen && state.Report != nil {
 		s.safety.Report = state.Report
@@ -1490,7 +1499,7 @@ func (s *Server) monitorSafetyWithProbe(probe func(context.Context, cage.Config)
 		}
 		return
 	}
-	var issue string
+	var issue, closeWait string
 	var recoverable bool
 	cfg, err := loadConfig(s.configPath)
 	if err != nil || cfg.Fingerprint() != state.Configuration {
@@ -1555,7 +1564,10 @@ func (s *Server) monitorSafetyWithProbe(probe func(context.Context, cage.Config)
 			if probe, ok := errors.AsType[browserProbeError](e); ok {
 				issue += "。原因：" + probe.reason()
 			}
+			timing.detail = browserObservationFailureDetail(s.instanceDir(), e)
+			_ = diagnostics.New(s.profile).Record("warn", "safety-probe", "stage=browser_settings result=observation_failed "+timing.detail)
 			recoverable = true
+			closeWait = "browser_check"
 		} else if mismatch := browserSettingsMismatch(browser, cfg); mismatch != "" {
 			issue = "浏览器配置检查未通过：" + mismatch
 		}
@@ -1563,7 +1575,7 @@ func (s *Server) monitorSafetyWithProbe(probe func(context.Context, cage.Config)
 	if issue != "" {
 		timing.result = "observation_failed"
 	}
-	s.finishSafetyObservation(ctx, client, state, ip, issue, recoverable)
+	s.finishSafetyObservation(ctx, client, state, ip, issue, recoverable, closeWait)
 	timing.stage("finish_observation")
 }
 
@@ -1703,10 +1715,10 @@ func (s *Server) deferTimedOutExitProbe(ctx context.Context, client *cage.GateCl
 
 // Recheck the user operation and configuration at the actual lease write.
 func (s *Server) finishSafetyMonitor(ctx context.Context, client *cage.GateClient, state cage.GateStatus, ip, issue string) {
-	s.finishSafetyObservation(ctx, client, state, ip, issue, false)
+	s.finishSafetyObservation(ctx, client, state, ip, issue, false, "")
 }
 
-func (s *Server) finishSafetyObservation(ctx context.Context, client *cage.GateClient, state cage.GateStatus, ip, issue string, recoverable bool) {
+func (s *Server) finishSafetyObservation(ctx context.Context, client *cage.GateClient, state cage.GateStatus, ip, issue string, recoverable bool, wait string) {
 	timing := s.startMonitorTiming()
 	timing.until = state.Until
 	defer s.recordMonitorTiming("renewal", timing)
@@ -1723,7 +1735,7 @@ func (s *Server) finishSafetyObservation(ctx context.Context, client *cage.GateC
 	current, e := loadConfig(s.configPath)
 	if e != nil || current.Fingerprint() != state.Configuration {
 		issue = "运行配置已变化，请重新应用设置"
-		recoverable = false
+		recoverable, wait = false, ""
 	}
 	timing.stage("configuration")
 	if issue != "" {
@@ -1734,7 +1746,7 @@ func (s *Server) finishSafetyObservation(ctx context.Context, client *cage.GateC
 			return
 		}
 		if e == nil {
-			s.publishGate(closed)
+			s.publishGateWithWait(closed, wait)
 			if recoverable {
 				s.scheduleNetworkRecovery(closed)
 			}
