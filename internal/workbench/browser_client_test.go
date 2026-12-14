@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -277,5 +278,37 @@ func TestBrowserClientLogsAuditStageWithoutGuestText(t *testing.T) {
 	}
 	if strings.Contains(text, "secret-token") || strings.Contains(text, "/home/cage") || strings.Contains(text, "Target.attachToTarget") {
 		t.Fatalf("guest exception leaked into diagnostics log: %s", text)
+	}
+}
+
+func TestBrowserAuditStartupKeepsGuestStageAndControlCode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("cross-language browser controller check needs Node.js")
+	}
+	data, err := exec.Command(node, "--input-type=module", "-e", `
+import {classifyAuditFailure} from "../cage/browser-audit.mjs";
+const {status, ...body} = classifyAuditFailure(new Error("Browser is starting"));
+console.log(JSON.stringify({status, body}));`).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Status int
+		Body   json.RawMessage
+	}
+	if err := json.Unmarshal(data, &result); err != nil || result.Status != http.StatusServiceUnavailable {
+		t.Fatalf("bad guest startup classification %s: %v", data, err)
+	}
+	guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(result.Status)
+		_, _ = w.Write(result.Body)
+	}))
+	defer guest.Close()
+	client := localBrowserClient(t, t.Context(), guest)
+	_, err = client.request(t.Context(), "token", http.MethodPost, "/audit", nil)
+	detail := browserObservationFailureDetail(t.TempDir(), err)
+	if !strings.Contains(detail, "failure_stage=readiness failure_code=not_ready") || browserControlCode(err) != "browser.control.starting" {
+		t.Fatalf("lost startup context: %s: %v", detail, err)
 	}
 }
