@@ -210,6 +210,13 @@ func requestOnSocket(ctx context.Context, socketPath, method, path string, body 
 	return nil
 }
 
+// DelayFailure gives the UI a stable label independently of the localized
+// message. Unknown failures carry no claim about whether a node is loaded.
+type DelayFailure struct {
+	Code string
+	error
+}
+
 // DelayError explains a failed /proxies/{id}/delay call. Checked against the
 // bundled mihomo v1.19.33 hub/route: 404 when the node is not loaded
 // (findProxyByName), 504 when the test timed out, 503 when the node failed to
@@ -223,11 +230,11 @@ func DelayError(err error) error {
 	}
 	switch {
 	case core.status == http.StatusNotFound:
-		return errors.New("节点未载入核心；请先应用节点以载入当前列表")
+		return &DelayFailure{"unloaded", errors.New("节点未载入核心；请先应用节点以载入当前列表")}
 	case core.status == http.StatusGatewayTimeout || core.status == http.StatusRequestTimeout:
-		return errors.New("测速超时：节点已载入核心，但 5 秒内没有收到测速地址的响应；请检查节点或上游代理")
+		return &DelayFailure{"timeout", errors.New("测速超时：节点已载入核心，但 5 秒内没有收到测速地址的响应；请检查节点或上游代理")}
 	case core.status == http.StatusServiceUnavailable:
-		return errors.New("测速失败：节点已载入核心，但连接节点或上游代理时出错；请检查节点或上游代理")
+		return &DelayFailure{"upstream", errors.New("测速失败：节点已载入核心，但连接节点或上游代理时出错；请检查节点或上游代理")}
 	case core.status != 0:
 		return fmt.Errorf("测速失败：代理核心返回 HTTP %d", core.status)
 	case strings.HasPrefix(core.stage, "api.transport"):
