@@ -29,7 +29,7 @@ Function .onInit
   StrCpy $INSTDIR "fallback"
   !insertmacro PreferWritableInstallParent "${PREFERRED}\" "${PREFERRED}\Cage"
   FileOpen $0 "${REPORT}.directory" w
-  FileWrite $0 "$INSTDIR"
+  FileWrite $0 "$INSTDIR|$CageStageError"
   FileClose $0
   FileOpen $0 "${REPORT}" w
   FileWrite $0 "$CageInstallDirectory|$DesktopShortcut|$StartMenuShortcuts|$UpdateMode|$DiagnosticFile|$CageOptionError"
@@ -61,18 +61,26 @@ SectionEnd
     Check-InstallerOptions '/S "/D=D:\Cage Builds\Cage"' 2 '/D= must be the last option'
     Check-InstallerOptions '/S /D=Cage' 2 '/D= must be the last option'
     Check-InstallerOptions '/S /DESKTOPSHORTCUT=00 /D=D:\Cage' 2 'DESKTOPSHORTCUT must be 0 or 1'
-    if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne (Join-Path $preferred 'Cage')) { throw 'Writable preferred drive was skipped.' }
+    if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne ((Join-Path $preferred 'Cage') + '|')) { throw 'Writable preferred drive was skipped.' }
     if (Get-ChildItem -LiteralPath $preferred -Force) { throw 'Default-directory probe left a file or directory behind.' }
 
-    # Deny creation only on this isolated directory, never on the actual drive.
+    # Isolate each denied operation in this fixture. The installer must report
+    # the Win32 code captured at the failing call, not a later plugin error.
     $acl = Get-Acl -LiteralPath $preferred
-    $denied = Get-Acl -LiteralPath $preferred
-    $denied.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
-        [Security.Principal.WindowsIdentity]::GetCurrent().User, 'CreateFiles,CreateDirectories', 'Deny'))
-    try {
-        Set-Acl -LiteralPath $preferred -AclObject $denied
-        Check-InstallerOptions '/S' 0 '^\\|1\\|1\\|0\\|\\|$'
-        if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne 'fallback') { throw 'Unwritable preferred drive was selected.' }
-    } finally { Set-Acl -LiteralPath $preferred -AclObject $acl }
+    foreach ($case in @(
+        @{ Rights = 'CreateFiles,CreateDirectories'; Expected = 'gettempfilename:5' },
+        @{ Rights = 'CreateDirectories'; Expected = 'createdirectory:5' }
+    )) {
+        $denied = Get-Acl -LiteralPath $preferred
+        $denied.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.WindowsIdentity]::GetCurrent().User, $case.Rights, 'Deny'))
+        try {
+            Set-Acl -LiteralPath $preferred -AclObject $denied
+            Check-InstallerOptions '/S' 0 '^\|1\|1\|0\|\|$'
+            $actual = Get-Content -LiteralPath "$report.directory" -Raw
+            if ($actual -cne "fallback|$($case.Expected)") { throw "Unexpected staging result after denying $($case.Rights): $actual" }
+            if (Get-ChildItem -LiteralPath $preferred -Force) { throw 'Denied staging left a temporary file or directory behind.' }
+        } finally { Set-Acl -LiteralPath $preferred -AclObject $acl }
+    }
     Write-Host 'Windows installer argument and default-directory tests passed.'
 } finally { Remove-Item -LiteralPath $root -Recurse -Force }

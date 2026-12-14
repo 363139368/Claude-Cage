@@ -549,9 +549,9 @@ Section "Cage" Main
   CreateDirectory "$0\"
   !insertmacro CreateCageStage "$0\" $StageDir
   ${If} $StageDir == ""
-    StrCpy $HelperExit "cannot_create_staging_directory"
+    StrCpy $HelperExit "cannot_create_staging_directory/$CageStageError"
     SetErrorLevel 2
-    Abort "$(CageSetupStage)"
+    Abort "$(CageSetupStage) ($CageStageError)"
   ${EndIf}
   ClearErrors
   SetOutPath "$StageDir"
