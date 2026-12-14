@@ -68,6 +68,22 @@ func TestSilentInstallerDistinguishesUnpackFromUninstaller(t *testing.T) {
 	}
 }
 
+// #1646: the isolated Windows installer fixture checks the actual error codes.
+// Keep that result in the real installer's silent diagnostic, before Abort.
+func TestInstallerReportsStagingFailure(t *testing.T) {
+	source, err := os.ReadFile("Cage.nsi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := sectionBody(t, string(source), `Section "Cage" Main`)
+	_, main, ok := strings.Cut(main, `InstallPhase "creating_staging_directory"`)
+	failure, _, abort := strings.Cut(main, `Abort "$(CageSetupStage) ($CageStageError)"`)
+	if !ok || !abort || !strings.Contains(failure, `StrCpy $HelperExit "cannot_create_staging_directory/$CageStageError"`) ||
+		!strings.Contains(failure, "SetErrorLevel 2") {
+		t.Fatal("staging failure must exit 2 and pass the failed Win32 step and error to the diagnostic")
+	}
+}
+
 // Issue #1617: a silent install whose HKCU Uninstall parent is read-only
 // still exited 0 with {"phase":"completed","status":"success","helperExit":"0"}.
 // WriteRegStr only sets the error flag, and the terminal registration exit
