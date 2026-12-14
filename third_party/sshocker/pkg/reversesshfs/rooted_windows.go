@@ -540,7 +540,9 @@ func setName(src windows.Handle, class, flags uint32, dir windows.Handle, name s
 	info.RootDirectory = dir
 	info.FileNameLength = uint32(len(name16) * 2)
 	copy(unsafe.Slice(&info.FileName[0], len(name16)), name16)
-	return windows.NtSetInformationFile(src, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&buf[0])), uint32(size), class)
+	// NT requires the full aligned structure even for a one-unit name.
+	// FileNameLength above excludes the buffer's trailing padding.
+	return windows.NtSetInformationFile(src, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&buf[0])), uint32(len(buf)*8), class)
 }
 
 // fileBasicInformation is FILE_BASIC_INFORMATION. Zero values are left unchanged.

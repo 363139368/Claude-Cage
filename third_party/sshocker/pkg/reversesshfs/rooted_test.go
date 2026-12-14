@@ -145,7 +145,7 @@ func TestRootedAllowsNormalOperations(t *testing.T) {
 	if err := c.Rename(p("dir/renamed.go"), p("src/main.go")); err == nil {
 		t.Fatal("Rename must not replace an existing file")
 	}
-	names := []string{"dir/hardlink", "dir/renamed.go"}
+	names := []string{"dir/链", "dir/renamed.go"}
 	statName, wantPerm := "dir/renamed.go", os.FileMode(0o666) // Windows keeps only the owner write bit
 	if runtime.GOOS != "windows" {
 		if err := c.Symlink("renamed.go", p("dir/link")); err != nil {
@@ -164,7 +164,7 @@ func TestRootedAllowsNormalOperations(t *testing.T) {
 	if fi.Size() != 2 || fi.Mode().Perm() != wantPerm || !fi.ModTime().Equal(mtime) {
 		t.Fatalf("unexpected stat: size=%d mode=%v mtime=%v", fi.Size(), fi.Mode(), fi.ModTime())
 	}
-	if err := c.Link(p("dir/renamed.go"), p("dir/hardlink")); err != nil {
+	if err := c.Link(p("dir/renamed.go"), p("dir/链")); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := c.ReadDir(p("dir"))
