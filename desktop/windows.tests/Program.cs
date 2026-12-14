@@ -36,6 +36,7 @@ if (InstallerExit.RegistrationIncomplete is 0 or 2
     throw new Exception("registration exit contract is invalid");
 await AppUpdaterTests.Run();
 await CliUpdateTests.Run();
+InstallerDiagnosticTests.Run();
 if (args is ["--updater-tests"]) return;
 if (args is ["--app-updater-only"]) return;
 

@@ -69,7 +69,7 @@ func TestUpdateKeepsFilesWhenRegistrationIsIncomplete(t *testing.T) {
 		t.Fatal("the updater does not tell the installer that it understands the registration exit code")
 	}
 	accept := strings.Index(text, "InstallerExit.PublishedWithIncompleteRegistration(installer.ExitCode)")
-	reject := strings.Index(text, `throw new IOException($"Windows 安装程序未完成安装（退出码 {installer.ExitCode}）")`)
+	reject := strings.Index(text, `throw new IOException($"Windows 安装程序未完成安装（退出码 {installer.ExitCode}）" +`)
 	if accept < 0 || reject < accept || !strings.Contains(text[accept:reject], "!registrationIncomplete") {
 		t.Fatal("UpdateInstaller must keep a published update when registration is incomplete and still roll back every other installer failure")
 	}
