@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 
 // A bounded RFB display over real browser WebSockets. Playwright's WebSocket
 // replacement lacks the prototype properties checked by the shipped noVNC.
-export async function startDisplay(upstream, { frameInterval = 50, sharedClipboard = false } = {}) {
+export async function startDisplay(upstream, { frameInterval = 50, sharedClipboard = false, stallFirstHandshake = false } = {}) {
   const stats = { connections: 0, closed: 0, frames: 0, clipboardConnections: 0, clipboardUpdates: [], keys: [] };
   const sockets = new Set();
   const displays = new Set();
@@ -159,7 +159,7 @@ export async function startDisplay(upstream, { frameInterval = 50, sharedClipboa
     socket.on("error", () => {});
     socket.on("close", () => { clearInterval(timer); displays.delete(resize); framebufferWriters.delete(sendPixelRect); clipboardWriters.delete(clipboard); sharedWriters.delete(sharedWrite); terminalWriters.delete(terminalWrite); sharedSockets.delete(socket); sockets.delete(socket); stats.closed++; });
     if (terminal) terminalWrite("Terminal clipboard ready\r\n$ ");
-    else if (!shared) send(Buffer.from("RFB 003.008\n"));
+    else if (!shared && !(stallFirstHandshake && stats.connections === 1)) send(Buffer.from("RFB 003.008\n"));
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {

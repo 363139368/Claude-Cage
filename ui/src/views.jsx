@@ -24,7 +24,7 @@ import { sendFiles, shellFilePaths } from "./file-transfer";
 import { installRemoteInput } from "./remote-input";
 import { desktopTextInput } from "./desktop-text-input.mjs";
 import { useWindowVisibility } from "./window-visibility";
-import { followDisplaySize } from "./remote-display.mjs";
+import { followDisplaySize, limitDisplayHandshake } from "./remote-display.mjs";
 import { guestKeys } from "./guest-keys.mjs";
 import { RefreshCw, Clipboard, ArrowUpRight } from "lucide-react";
 import { PausedSession } from "./paused-session";
@@ -85,6 +85,7 @@ export const RemoteView = forwardRef(function RemoteView(
       client,
       sizing,
       keys,
+      clearHandshake,
       reconnectTimer;
     setConnection("connecting");
     setSizeError(false);
@@ -113,6 +114,7 @@ export const RemoteView = forwardRef(function RemoteView(
               : undefined,
           },
         );
+        clearHandshake = limitDisplayHandshake(client);
         rfb.current = client;
         // A Linux guest takes key events as sent; see guest-keys.mjs.
         keys = guestKeys(client.sendKey.bind(client));
@@ -245,6 +247,7 @@ export const RemoteView = forwardRef(function RemoteView(
       input.current?.dispose();
       input.current = null;
       keys?.stop();
+      clearHandshake?.();
       client?.disconnect();
       rfb.current = null;
     };

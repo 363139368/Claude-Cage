@@ -24,7 +24,7 @@ import { commitDesktopText } from "./desktop-text-input.mjs";
 import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
-import { followDisplaySize } from "./remote-display.mjs";
+import { followDisplaySize, limitDisplayHandshake } from "./remote-display.mjs";
 import { clientStorageKey, isRemoteClient, runtimeSocketURL } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
@@ -732,6 +732,7 @@ export function DesktopPane({
       keys,
       channel,
       sizing,
+      clearHandshake,
       reconnectTimer;
     const valid = () => live && current.current.visible;
     setConnected(false);
@@ -759,6 +760,7 @@ export function DesktopPane({
         client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
           credentials: { password },
         });
+        clearHandshake = limitDisplayHandshake(client);
         rfb.current = client;
         keys = guestKeys(client.sendKey.bind(client));
         client.sendKey = keys.sendKey;
@@ -863,6 +865,7 @@ export function DesktopPane({
           }
         });
         client.addEventListener("disconnect", () => {
+          if (!live) return;
           keys?.stop();
           stopSizing();
           input.current?.dispose();
@@ -887,6 +890,7 @@ export function DesktopPane({
       channel?.dispose();
       keys?.stop();
       rfb.current = null;
+      clearHandshake?.();
       client?.disconnect();
     };
   }, [account.id, account.generation, screenVisible, attempt, instancePath, claudeDesktop]);
