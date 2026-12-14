@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -476,5 +477,38 @@ func TestResetAfterResolvingSingleNodeDoesNotBlameDNS(t *testing.T) {
 			!strings.Contains(err.Error(), "连接被重置") || !strings.Contains(err.Error(), "外网保持关闭") {
 			t.Errorf("%+v: %v", tc, err)
 		}
+	}
+}
+
+// #1576: a second attempt reached the exit and received a redirect.
+func TestExitRedirectExplainsSameHopTimeout(t *testing.T) {
+	store := useDiagnosticStore(t)
+	profile := t.TempDir()
+	const chain = `proxies:
+  - {name: relay, server: relay.example, port: 1080}
+  - {name: exit, server: exit.example, port: 443, dialer-proxy: relay}
+proxy-groups: [{name: CAGE, proxies: [exit]}]`
+	if err := managedproxy.Write(filepath.Join(managedproxy.Dir(profile), "config.yaml"), []byte(chain)); err != nil {
+		t.Fatal(err)
+	}
+	stream := managedproxy.CoreLogStream(store, profile, "warn")
+	const dial = "[TCP] dial CAGE --> site.example:443 error: exit.example:443 connect error: "
+	for _, cause := range []string{"context deadline exceeded", "unexpected status: 302 Moved temporarily"} {
+		if _, err := stream.Write([]byte(dial + cause + "\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stream.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, onlyTimeouts := coreDialFailure(time.Now().Add(-time.Minute))
+	if f == nil || onlyTimeouts {
+		t.Fatalf("redirect mistaken for a timeout: %+v", f)
+	}
+	err := dialFailureError(f, nil, "外网保持关闭。", onlyTimeouts)
+	message := diagnostics.Redact(err.Error())
+	if !strings.Contains(message, "最终出口节点") || !strings.Contains(message, "HTTP 302") ||
+		!strings.Contains(message, "node.handshake.http-302") || strings.Contains(message, "exit.example") || ExitProbeTransient(err) {
+		t.Fatal(message)
 	}
 }
