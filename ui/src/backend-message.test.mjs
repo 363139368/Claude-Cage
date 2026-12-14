@@ -103,6 +103,7 @@ test("localizeBackendMessage translates ErrLocalProxyNode and dynamic backend er
     `没有可导入的节点，已跳过 1 个；第 1 个节点 "warp"：MASQUE 节点暂不支持：Cage 目前不能导入 masque 协议节点，请向服务商获取同一出口的其他协议节点后重新导入`,
     `没有可导入的节点，已跳过 1 个；第 1 个节点 "neo"：Clash Neo 专用的 nexo 协议，Cage 随附的标准 Mihomo 核心无法解析，请向服务商获取同一出口的标准 Mihomo 节点后重新导入`,
     `订阅更新移除或跳过了当前出口或中转节点 "HK-01"：节点未包含在更新中；原配置已保留，请先应用其他节点再更新`,
+    "已导入 18 个节点，跳过 34 个",
     "订阅服务器返回 HTTP 403",
     "测速失败：代理核心返回 HTTP 504",
     "测速失败：节点未载入核心；请先应用节点以载入当前列表",

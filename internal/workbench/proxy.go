@@ -589,13 +589,16 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			s.proxySourceFailure(in.ID, err)
 			return err
 		}
+		added := p.Sources[len(p.Sources)-1]
+		if index >= 0 && in.ID != "" {
+			added = p.Sources[index]
+		}
+		if resumeVersion != nil {
+			s.jobs.execution().proxyImport = &ProxyImportResult{SourceID: added.ID, Imported: len(added.Nodes), Skipped: len(added.Skipped)}
+		}
 		candidate := p
 		if _, ok := candidate.Find(candidate.Selected); !ok || migrating {
 			// Validate new nodes without switching the saved environment chain.
-			added := p.Sources[len(p.Sources)-1]
-			if index >= 0 && in.ID != "" {
-				added = p.Sources[index]
-			}
 			candidate = p.ForNodeValidation(added.Nodes[0].ID)
 		}
 		if err = validateProxyCore(ctx, s.profile, candidate); err != nil {
@@ -773,7 +776,9 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	if restartVM {
 		return s.startEnvironment(false)
 	}
-	s.setMessage("节点已应用；启动 Cage 环境后完成联网检查")
+	if resumeVersion != nil {
+		s.jobs.execution().proxyCheckPending = true
+	}
 	return nil
 }
 
