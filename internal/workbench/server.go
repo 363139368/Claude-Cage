@@ -80,7 +80,7 @@ type Server struct {
 	guestUpdateRequired                              bool
 	guestUpdateError                                 string
 	storageRecoveryError                             string
-	deletedStorageMissing                            bool
+	missingStorageDirectory                          string
 	closing                                          bool
 	shutdown                                         func()
 	claudeAccounts                                   claudeAccountManager
@@ -909,12 +909,17 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"environment_identity_directory": cage.EnvironmentIdentityDir(s.profile),
 		"local_vm_storage":               s.localVMStorage(), "project_error": projectError, "project_errors": s.projectErrors,
 		"storage_recovery": s.storageRecoveryStatusLocked(),
-		"storage_missing":  s.deletedStorageMissing,
+		"storage_missing":  s.missingStorageDirectory != "",
 		"keyboard":         s.preferences.Keyboard, "auto_timezone": s.preferences.AutoTimezone, "job": s.jobs.snapshot(),
 		"location": s.location, "network_error": s.currentNetworkErrorLocked(), "can_restore": e == nil,
 		"network_paused": s.networkPaused, "network_open": s.networkOpenLocked(time.Now()),
 		"safety": s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
 		"abandoned_guests": s.abandonedGuestList(), "abandoned_environment": s.abandonedEnvironmentSystem(),
+	}
+	// environment_directory is the transfer folder used by existing layouts.
+	// The unlocked local agent needs the previous storage path for storage.set.
+	if requestInitiator(r) == jobInitiatorAgent && s.missingStorageDirectory != "" {
+		view["storage_missing_directory"] = s.missingStorageDirectory
 	}
 	if outage := s.interruptionStatusLocked(time.Now()); outage != nil {
 		view["network_interruption"] = outage
