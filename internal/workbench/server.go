@@ -487,6 +487,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/account", s.accountStatus)
 	mux.HandleFunc("POST /api/account/{action}", s.accountAction)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
+	mux.HandleFunc("GET /api/host/interfaces", s.hostInterfaces)
 	mux.HandleFunc("GET /api/host-tools", s.getHostTools)
 	mux.HandleFunc("POST /api/host-tools", s.setHostTools)
 	mux.HandleFunc("POST /api/host-tools/call", s.callHostTool)
@@ -931,6 +932,16 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonReply(w, view)
 }
+
+func (s *Server) hostInterfaces(w http.ResponseWriter, r *http.Request) {
+	list, err := managedproxy.ListHostNICs(r.Context())
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	jsonReply(w, map[string]any{"interfaces": list})
+}
+
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	c, err := loadConfig(s.configPath)
 	if err != nil {
@@ -965,6 +976,7 @@ func (s *Server) proposedWithOptions(w http.ResponseWriter, r *http.Request) (sa
 	input.InstallTLS12Compat = s.preferences.InstallTLS12Compat
 	input.TLSClientHelloSplit = s.preferences.TLSClientHelloSplit
 	input.LocationIPInfoFallback = s.preferences.LocationIPInfoFallback
+	input.EgressInterface = s.preferences.EgressInterface
 	s.mu.Unlock()
 	// Clients predating the DNS options keep the saved ones.
 	if current, err := loadConfig(s.configPath); err == nil {
@@ -998,9 +1010,19 @@ func (s *Server) checkDNS(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := v.Config.RequireManagedProxy(s.profile); err != nil {
+	p, err := managedproxy.Applied(s.profile, v.Config.ProxyURL, v.Config.ProxyRevision)
+	if err != nil {
 		requestError(w, err)
 		return
+	}
+	if s.egressChanged(v.Preferences) {
+		preflight, err := s.startCandidateProxy(r.Context(), p, v.Config, v.Preferences)
+		if err != nil {
+			requestError(w, err)
+			return
+		}
+		defer preflight.Close()
+		v.Config.ProxyURL = preflight.Endpoint
 	}
 	result, err := checkDNSFunc(r.Context(), v.Config)
 	if err != nil {
@@ -1025,7 +1047,7 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	if !needsBootstrapPreflight(old, v.Config, p) {
+	if !s.needsProxyPreflight(old, v.Config, p, v.Preferences) {
 		if !s.vmRunning() {
 			checkCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			ready := proxyInterfaceCoreRunning(checkCtx, s.profile, p)

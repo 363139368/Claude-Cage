@@ -99,3 +99,14 @@ func selectLinuxPhysicalInterface(routes string, usable map[string]bool) (string
 	}
 	return "", errors.New("未找到带 IPv4 默认路由的物理或云主机网卡；Cage 外网保持关闭，请连接网络后重试")
 }
+
+func physicalNames(ctx context.Context, ifaces []net.Interface) (map[string]bool, error) {
+	names := make(map[string]bool)
+	for _, iface := range ifaces {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		names[iface.Name] = isPhysicalLink("/sys/class/net", iface.Name)
+	}
+	return names, nil
+}
