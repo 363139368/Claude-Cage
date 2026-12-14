@@ -622,7 +622,7 @@ test(
 
 // Runs a copy of build-app.sh with stubbed host tools; make and the mihomo
 // download only record their calls.
-async function runBuildApp(t, { nodeVersion, npmVersion = "10.9.2", failTarget = "", machine = "arm64", env = {} }) {
+async function runBuildApp(t, { nodeVersion, npmVersion = "10.9.2", failTarget = "", machine = "arm64", env = {}, args = [], setup }) {
   const root = await mkdtemp(path.join(os.tmpdir(), "cage-build-app-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const binDir = path.join(root, "bin");
@@ -636,6 +636,7 @@ async function runBuildApp(t, { nodeVersion, npmVersion = "10.9.2", failTarget =
   await writeFile(path.join(scriptsDir, "fetch-proxy-core.sh"), `echo fetch-proxy-core >> ${JSON.stringify(log)}\n`);
   await writeStub(binDir, "uname", `if [ "$1" = -m ]; then echo ${machine}; else echo Darwin; fi`);
   await writeStub(binDir, "uv", "exit 0");
+  await writeStub(binDir, "sw_vers", "echo 15.0");
   await writeStub(binDir, "xcrun", 'if [ "$1" = lipo ]; then echo "$FIXTURE_BACKEND_ARCH"; fi');
   await writeStub(binDir, "node", `echo ${nodeVersion}`);
   await writeStub(binDir, "npm", `echo ${npmVersion}`);
@@ -660,7 +661,8 @@ async function runBuildApp(t, { nodeVersion, npmVersion = "10.9.2", failTarget =
       "exit 0",
     ].join("\n"),
   );
-  const res = spawnSync(bashPath, [path.join(scriptsDir, "build-app.sh")], {
+  if (setup) await setup(root);
+  const res = spawnSync(bashPath, [path.join(scriptsDir, "build-app.sh"), ...args], {
     cwd: root,
     env: { ...process.env, PATH: `${binDir}:/usr/bin:/bin`, HOME: root, ...env },
     encoding: "utf8",
@@ -955,4 +957,21 @@ test("macos_go_download_failure only matches Go download errors (#1681)", { skip
     });
     assert.equal(res.status === 0, expected, line);
   }
+});
+test("build-app.sh --install stops before building when ~/Applications is not writable (#1648)", {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+}, async (t) => {
+  const { res, calls } = await runBuildApp(t, {
+    nodeVersion: "v22.12.0",
+    args: ["--install"],
+    setup: async (home) => {
+      const apps = path.join(home, "Applications");
+      await mkdir(apps);
+      await chmod(apps, 0o555);
+    },
+  });
+  assert.equal(res.status, 1, res.stderr);
+  assert.match(res.stderr, /Cannot write to .*\/Applications/);
+  assert.match(res.stderr, /CAGE_BUILD_OUTPUT="\/Applications\/Cage\.app" bash scripts\/build-app\.sh/);
+  assert.equal(calls, "");
 });
