@@ -99,10 +99,13 @@ export const backendMessageKeys = [
   "登录身份与账号浏览器不匹配，请使用对应账号重新授权。",
   "启动 Linux 基础环境",
   "准备 Linux 环境",
+  "准备 Debian 12 镜像",
+  "准备 Debian 13 镜像",
   "虚拟机内存分配失败",
   "请关闭占用内存的应用，或在“计算资源”中调低内存上限后重试。",
   "Windows 可用物理内存不足 3 GiB",
   "请关闭占用内存的应用，释放内存后重试。",
+  "自动模式为 Windows 和虚拟机进程预留 1 GiB。请先关闭占用内存的应用。也可在“计算资源”中手动重新输入内存上限 2 GiB 并保存，但电脑可能会卡顿。",
   "Windows 系统提交余量不足 3 GiB",
   memorySnapshot,
   "提交余量是系统提交上限减已提交量的瞬时采样，与可用物理内存分开计算，本次数值见操作详情。请关闭占用内存的应用以释放提交额度，或使用系统管理大小的页面文件后重试。",
@@ -479,9 +482,10 @@ export function localizeBackendMessage(message, localize = translate) {
     return localizeBackendMessage(reason, localize) + " " + localize(retryStopped);
   }
   let m;
-  if ((m = trimmed.match(/^(Windows (?:可用物理内存|系统提交余量)不足 3 GiB)（本次瞬时采样：可用物理内存 ([\d.]+ GiB|未知)，系统提交余量（提交上限减已提交量）([\d.]+ GiB|未知)）$/))) {
+  if ((m = trimmed.match(/^(Windows (?:可用物理内存|系统提交余量)不足 3 GiB)（本次瞬时采样：可用物理内存 ([\d.]+ GiB|未知)，系统提交余量（提交上限减已提交量）([\d.]+ GiB|未知)）(?:。(.+))?$/))) {
     const detail = translateTemplate(localize, memorySnapshot, localize(m[2]), localize(m[3]));
-    return detail ? `${localize(m[1])} (${detail})` : trimmed;
+    const hint = m[4] ? " " + localize(m[4]) : "";
+    return detail ? `${localize(m[1])} (${detail})${hint}` : trimmed;
   }
   // A failure that carries a code is translated as a whole under that code;
   // the code stays visible, as it names the failure in any language.
