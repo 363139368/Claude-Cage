@@ -467,6 +467,9 @@ func dialFailureError(failure *managedproxy.DialFailure, reported []string, clos
 		case "timeout":
 			reason = "已向" + node + "发出握手，但没有等到应答，隧道未建立"
 			next = "Hysteria2、TUIC 等基于 UDP 的节点，请确认本机网络和该节点端口放行 UDP；未设置 client-fingerprint 的 TLS 或 gRPC 节点，可在节点 YAML 中添加 client-fingerprint: safari 或 firefox 后重新导入并应用；也可切换节点。" + closed
+		case "session-closed":
+			reason = "创建代理会话时连接已关闭，隧道未建立"
+			next = "请检查节点是否可用。使用代理链时，请分别测试中转节点和最终出口，并确认中转节点能连接下一跳的地址和端口。" + closed
 		case "closed":
 			reason = node + "在握手完成前关闭了连接，隧道未建立"
 			next = "常见于该节点的协议、传输方式（如 ws 或 gRPC 的路径）、密码或 UUID 与服务端不一致，或经中转节点到不了它；请核对节点配置后重新导入并应用，或切换节点；" + closed

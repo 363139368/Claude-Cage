@@ -132,8 +132,6 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
     importHubRef = useRef(null),
     applyBtnRef = useRef(null),
     mutating = useRef(false),
-    delayReasons = useRef({}),
-    delayTargets = useRef({}),
     loading = useRef(false),
     latest = useRef(null),
     appliedFailure = useRef(null),
@@ -384,17 +382,14 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
             const id = ids[index++];
             try {
               const result = await api("/proxy/delay", { node_id: id });
-              delete delayReasons.current[id];
-              delayTargets.current[id] = result.target;
               if (result.delay > 0) timings[id] = result.delay;
               if (alive.current)
-                setDelays((old) => ({ ...old, [id]: `${result.delay} ms` }));
+                setDelays((old) => ({ ...old, [id]: result }));
             } catch (e) {
               // The server separates unloaded nodes, timeouts and upstream
               // failures; keep its reason instead of a fixed guess.
-              delayReasons.current[id] = e.message;
               if (alive.current)
-                setDelays((old) => ({ ...old, [id]: "不可用 / 未载入" }));
+                setDelays((old) => ({ ...old, [id]: { error: e.message, failure: e.delayFailure } }));
             }
           }
         }),
@@ -420,16 +415,13 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
     setRouteTest(null);
     try {
       const result = await api("/proxy/delay", { node_id: targetID });
-      delete delayReasons.current[targetID];
-      delayTargets.current[targetID] = result.target;
       if (alive.current) {
-        setDelays((old) => ({ ...old, [targetID]: `${result.delay} ms` }));
+        setDelays((old) => ({ ...old, [targetID]: result }));
         setRouteTest({ key, ok: true, delay: result.delay, error: "" });
       }
     } catch (e) {
-      delayReasons.current[targetID] = e.message;
       if (alive.current) {
-        setDelays((old) => ({ ...old, [targetID]: "不可用 / 未载入" }));
+        setDelays((old) => ({ ...old, [targetID]: { error: e.message, failure: e.delayFailure } }));
         setRouteTest({ key, ok: false, delay: 0, error: e.message });
       }
     } finally {
@@ -725,16 +717,20 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
     hop0EligibleVisible.every((n) => transitCandidateSets[0].has(n.id));
   const renderDelayButton = (n) => {
     if (n.blocked_reason) return null;
-    const delayRaw = delays[n.id] || "";
-    const delayIsError = delayRaw === "不可用 / 未载入";
-    const delayLabel = delayRaw ? (delayIsError ? tr("不可用") : tr(delayRaw)) : tr("未测速");
-    const delayTitle = delayReasons.current[n.id]
-      ? localizeBackendMessage(delayReasons.current[n.id], tr)
-      : delayTargets.current[n.id] || tr("检测此节点到 www.gstatic.com 的 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时");
+    const delay = delays[n.id];
+    const delayLabel = !delay ? tr("未测速")
+      : !delay.error ? tr(`${delay.delay} ms`)
+      : delay.failure === "unloaded" ? tr("未加载")
+      : delay.failure === "upstream" ? tr("连接失败")
+      : delay.failure === "timeout" ? tr("连接超时")
+      : tr("不可用");
+    const delayTitle = delay?.error
+      ? localizeBackendMessage(delay.error, tr)
+      : delay?.target || tr("检测此节点到 www.gstatic.com 的 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时");
     return (
       <button
         type="button"
-        className={`proxy-delay-btn${delayRaw ? (delayIsError ? " is-error" : " is-measured") : ""}`}
+        className={`proxy-delay-btn${delay ? (delay.error ? " is-error" : " is-measured") : ""}`}
         aria-label={tr("测速 {0}", n.name)}
         title={proxy.running ? delayTitle : tr("环境启动并连接代理后检测网络延迟")}
         disabled={busy || !proxy.running}

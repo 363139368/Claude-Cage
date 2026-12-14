@@ -871,6 +871,10 @@ func (s *Server) proxyDelay(w http.ResponseWriter, r *http.Request) {
 		}
 		delay, target, err := measureProxyDelay(r.Context(), s.profile, in.NodeID)
 		if err != nil {
+			var failure *managedproxy.DelayFailure
+			if errors.As(err, &failure) {
+				w.Header().Set("X-Cage-Proxy-Delay", failure.Code)
+			}
 			requestError(w, err)
 			return
 		}

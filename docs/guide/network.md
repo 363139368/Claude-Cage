@@ -263,6 +263,7 @@ Windows 主机只选择带可用 IPv4 和默认路由的硬件网卡；VPN、TUN
 | `node.handshake.not-tls` | 节点端口没有按 TLS 应答 | 端口、协议和 `tls` 设置是否与服务端一致。 |
 | `node.handshake.rejected` | 节点拒绝了认证 | 密码、UUID 或用户名；订阅是否到期。 |
 | `node.handshake.timeout` | 握手发出后没有应答 | Hysteria2、TUIC 需要 UDP 可达；TLS 或 gRPC 节点见下文“TLS 节点无 client-fingerprint 时握手超时”。 |
+| `node.handshake.session-closed` | 创建代理会话时连接已关闭，无法仅凭此信息判断哪一跳失败 | 分别测试中转节点和最终出口，再检查中转节点能否访问下一跳的地址和端口。 |
 | `node.handshake.closed` | 节点在握手完成前关闭了连接 | 协议、传输方式（ws 或 gRPC 的路径）、密码或 UUID；代理链中则可能是中转到不了这个节点。 |
 | `node.handshake.tls` | 与节点的 TLS 握手失败 | `servername`、`alpn`、`client-fingerprint`。 |
 | `node.forward.closed` | 节点接受了连接，却没有转发数据 | 密码、UUID、加密方式或传输设置是否与服务端一致；REALITY 节点是否缺少 `client-fingerprint`，或 `client-fingerprint`、`public-key`、`short-id` 与服务端不一致；订阅是否到期；节点出口是否提供 IPv4。 |
