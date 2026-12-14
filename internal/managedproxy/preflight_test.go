@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -348,8 +350,25 @@ func TestStartPreflightUsesCandidateDNSAndIsolatesFromActiveProxy(t *testing.T) 
 	if err := os.WriteFile(modeFile, []byte("fail-validate"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := StartPreflight(t.Context(), profile, candidate, ""); err == nil || !strings.Contains(err.Error(), "未通过配置校验") {
-		t.Fatalf("expected validation error, got %v", err)
+	_, err = StartPreflight(t.Context(), profile, candidate, "")
+	var exit *exec.ExitError
+	if err == nil || !strings.Contains(err.Error(), "未通过配置校验") || !errors.As(err, &exit) || exit.ExitCode() != 5 {
+		t.Errorf("silent validation failure lost exit status: %v", err)
+	}
+	events, readErr := diagnostics.New(profile).EventsSince(time.Time{}, "proxy-validation")
+	if readErr != nil || !slices.ContainsFunc(events, func(e diagnostics.Event) bool {
+		return strings.Contains(e.Message, "exit_code=5")
+	}) {
+		t.Errorf("silent validator left no exit code in diagnostics: %v %v", events, readErr)
+	}
+
+	// #1408: failing to launch the executable says nothing about the candidate.
+	missing := filepath.Join(profile, "private-core-path")
+	preflightCorePath = func() (string, error) { return missing, nil }
+	_, err = StartPreflight(t.Context(), profile, candidate, "")
+	preflightCorePath = func() (string, error) { return wrapper, nil }
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "无法启动") || strings.Contains(err.Error(), missing) {
+		t.Errorf("launch failure misreported: %v", err)
 	}
 
 	// Early process exit fails promptly (does not wait 15s) and cleans up.
