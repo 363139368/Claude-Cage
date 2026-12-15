@@ -917,6 +917,20 @@ printf '%s\\n' "$@"
             def send(action, key=SECOND):
                 return subprocess.run([*command, "--account-id", FIRST, "--login-id", key, action],
                                       env=env, capture_output=True, timeout=7).returncode
+
+            def expect_visits(*expected):
+                # The opener can acknowledge a running browser before the
+                # fixture process has recorded the navigation.
+                visited = self.home / "visited"
+                deadline = time.monotonic() + 5
+                while True:
+                    data = visited.read_text() if visited.exists() else ""
+                    if data.count("\n") >= len(expected) or time.monotonic() >= deadline:
+                        self.assertEqual(data.splitlines(), list(expected))
+                        return
+                    self.assertIsNone(service.poll())
+                    time.sleep(.02)
+
             try:
                 deadline = time.monotonic() + 5
                 while not (runtime / "account-browser.sock").exists():
@@ -925,15 +939,17 @@ printf '%s\\n' "$@"
                     time.sleep(.02)
                 url = "https://claude.com/cai/oauth/authorize?state=one&redirect_uri=http%3A%2F%2Flocalhost%3A1234%2Fcallback"
                 self.assertEqual(send(url), 0)
+                expect_visits(url)
                 self.assertEqual(send(url), 0)
                 manual = "https://claude.com/cai/oauth/authorize?state=one&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback"
                 self.assertEqual(subprocess.run([*command, "--account-id", FIRST, "--stdin"], input=manual.encode(),
                                                 env=env, capture_output=True, timeout=7).returncode, 0)
+                expect_visits(url, manual)
                 self.assertEqual(send("--resume-login", FIRST), 1)
                 self.assertEqual(send("--resume-login"), 0)
                 self.assertEqual(send("--finish-login"), 0)
                 self.assertEqual(send("--resume-login"), 1)
-                self.assertEqual((self.home / "visited").read_text().splitlines(), [url, manual, url])
+                expect_visits(url, manual, url)
             finally:
                 service.terminate()
                 service.wait(8)
