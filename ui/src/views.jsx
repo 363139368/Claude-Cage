@@ -629,6 +629,11 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       },
     });
     terminal.attachCustomKeyEventHandler((event) => {
+      // macOS can emit this keydown when switching input sources. Let the
+      // following compositionend commit the text once, without an early flush.
+      if (isMac && event.type === "keydown" && event.isComposing && event.key === "Unidentified" && event.keyCode === 0) {
+        return false;
+      }
       if (event.key === "Enter" && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey &&
           !event.isComposing && event.keyCode !== 229) {
         event.preventDefault();
