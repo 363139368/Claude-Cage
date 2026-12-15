@@ -280,6 +280,10 @@ class GuestThemeTests(unittest.TestCase):
             acc_id = "c" * 24
             acc_dir = home / ".local/share/workbench/claude-accounts" / acc_id / "config"
             acc_dir.mkdir(parents=True)
+            profile = home / ".local/share/desktop-profiles" / acc_id / "code"
+            profile.mkdir(parents=True)
+            shared = acc_dir.parent / "shared-settings.json"
+            shared.write_text('{"keys":{"language":"zh"}}', encoding="utf-8")
             (home / ".claude.json").write_text(json.dumps({"theme": "auto", "numStartups": 1}), encoding="utf-8")
             (acc_dir / ".claude.json").write_text(json.dumps({"model": "sonnet"}), encoding="utf-8")
 
@@ -287,6 +291,8 @@ class GuestThemeTests(unittest.TestCase):
 
             self.assertFalse((home / ".claude/settings.json").exists())
             self.assertFalse((acc_dir / "settings.json").exists())
+            self.assertFalse((profile / "settings.json").exists())
+            self.assertEqual(shared.read_text(encoding="utf-8"), '{"keys":{"language":"zh"}}')
             self.assertEqual(json.loads((home / ".claude.json").read_text(encoding="utf-8")), {"theme": "auto", "numStartups": 1})
             self.assertEqual(json.loads((acc_dir / ".claude.json").read_text(encoding="utf-8")), {"model": "sonnet"})
 

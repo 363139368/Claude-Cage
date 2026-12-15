@@ -20,6 +20,26 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// The opt-in travels only when set, so default requests keep their exact
+// wire form, and it is refused for commands other than cage claude.
+func TestHostCLICloseOnDisconnectRequest(t *testing.T) {
+	plain, err := json.Marshal(hostCLIRequest{Action: "run", Args: []string{"--", "-c"}, TTY: true})
+	if err != nil || bytes.Contains(plain, []byte("CloseOnDisconnect")) {
+		t.Fatalf("default request changed: %s %v", plain, err)
+	}
+	var decoded hostCLIRequest
+	opted, _ := json.Marshal(hostCLIRequest{Action: "run", TTY: true, CloseOnDisconnect: true})
+	if err := json.Unmarshal(opted, &decoded); err != nil || !decoded.CloseOnDisconnect {
+		t.Fatalf("opt-in lost: %s %v", opted, err)
+	}
+	for _, action := range []string{"run-by-name", "start", "status", "login", "account"} {
+		code, err := HostCLIWithOptions(context.Background(), filepath.Join(t.TempDir(), "config.json"), action, nil, HostCLIOptions{CloseOnDisconnect: true}, nil, nil, nil)
+		if code != 2 || err == nil {
+			t.Errorf("%s accepted the option: %d %v", action, code, err)
+		}
+	}
+}
+
 func TestHostCLIAccountNamesAndRenaming(t *testing.T) {
 	s := agentTestController(t)
 	a := claudeAccount{ID: strings.Repeat("a", 24), Number: 3, Label: "old note", Name: "Sarah", Source: "managed", Email: "member@example.test", Status: "ready"}
@@ -406,7 +426,7 @@ func TestHostCLIInitialBufferedStatusIsLive(t *testing.T) {
 			return
 		}
 		defer conn.Close()
-		if err := serveHostCLITerminal(r.Context(), &hostCLIConn{Conn: conn}, session); err != nil {
+		if err := serveHostCLITerminal(r.Context(), &hostCLIConn{Conn: conn}, session, false); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -572,34 +592,5 @@ func TestHostCLIAdditionalDirectoriesAreExplicitAndReferenceCounted(t *testing.T
 	}
 	if _, err := s.cliArguments([]string{"--add-dir", s.profile}, dir, first); err == nil {
 		t.Fatal("private profile was shareable")
-	}
-}
-
-func TestHostCLIColorTermIsClientRequestNotWorkbenchEnv(t *testing.T) {
-	// The workbench process has a different COLORTERM from the terminal that
-	// ran cage claude. The guest command must use the client request.
-	t.Setenv("COLORTERM", "from-workbench")
-	if got := hostCLIClientColorTerm(); got != "from-workbench" {
-		t.Fatalf("client COLORTERM = %q", got)
-	}
-	forwarded := hostCLIRemoteScript("/work", []string{"claude"}, true, "truecolor")
-	if !strings.Contains(forwarded, "exec env COLORTERM=truecolor /bin/bash -lc ") || strings.Contains(forwarded, "from-workbench") {
-		t.Fatalf("server used its own environment: %s", forwarded)
-	}
-	piped := hostCLIRemoteScript("", []string{"claude", "-p"}, false, "truecolor")
-	if !strings.Contains(piped, "exec env COLORTERM=truecolor /bin/bash -lc ") || strings.Contains(piped, "from-workbench") {
-		t.Fatalf("non-interactive session used the workbench environment: %s", piped)
-	}
-	unset := hostCLIRemoteScript("/work", []string{"claude"}, true, "")
-	if strings.Contains(unset, "COLORTERM") || strings.Contains(unset, "from-workbench") || !strings.Contains(unset, "exec /bin/bash -lc ") {
-		t.Fatalf("missing client COLORTERM fell back to the workbench: %s", unset)
-	}
-	rejected := hostCLIRemoteScript("/work", []string{"claude"}, true, "truecolor\ninjected")
-	if strings.Contains(rejected, "COLORTERM") || strings.Contains(rejected, "from-workbench") || strings.Contains(rejected, "truecolor") {
-		t.Fatalf("invalid client COLORTERM was forwarded: %s", rejected)
-	}
-	t.Setenv("COLORTERM", "")
-	if hostCLIClientColorTerm() != "" {
-		t.Fatal("client forwarded an empty COLORTERM")
 	}
 }

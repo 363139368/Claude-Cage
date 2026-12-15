@@ -35,10 +35,11 @@ type hostCLIRequest struct {
 	Directory  string
 	TTY        bool
 	Cols, Rows uint16
-	// ColorTerm is COLORTERM from the terminal that ran `cage claude`.
-	// The workbench process does not have that environment. Empty when the
-	// client terminal did not set it. Omitted from JSON when empty.
-	ColorTerm string `json:",omitempty"`
+	TrueColor  bool `json:",omitempty"`
+	// CloseOnDisconnect ends this request's own interactive PTY when its host
+	// client goes away. Without it the session stays reconnectable from the
+	// workbench. Omitted when false so default requests are unchanged.
+	CloseOnDisconnect bool `json:",omitempty"`
 }
 
 type hostCLIEvent struct {
@@ -251,53 +252,6 @@ type hostCLIProcess struct {
 	use     *hostCLIUse
 }
 
-// hostTerminalColorEnv sets COLORTERM on the guest command. The SSH client
-// environment is sanitized to TERM=xterm-256color, so SendEnv cannot carry
-// it. Only the value from the cage claude client is used; the workbench
-// process environment is not. TERM_PROGRAM is not forwarded: truecolor
-// depends on COLORTERM, and the terminal name is not needed for that.
-func hostTerminalColorEnv(colorTerm string) string {
-	if !terminalEnvValue(colorTerm) {
-		return ""
-	}
-	return "env COLORTERM=" + shellescape.Quote(colorTerm) + " "
-}
-
-func terminalEnvValue(value string) bool {
-	if value == "" || len(value) > 128 {
-		return false
-	}
-	for _, r := range value {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		case r == '.' || r == '_' || r == '+' || r == ':' || r == '/' || r == '-':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
-func hostCLIRemoteScript(cwd string, argv []string, tty bool, colorTerm string) string {
-	script := "exec " + shellescape.QuoteCommand(argv)
-	if cwd == "" {
-		script = `cd "$HOME" && ` + script
-	} else {
-		script = "cd -- " + shellescape.Quote(cwd) + " && " + script
-	}
-	// Only the actual program writes stdout; login-shell startup messages
-	// must never corrupt a JSON document or a stream of JSON events.
-	// COLORTERM rides in front of this bash the way the workbench terminal
-	// sets it: on the guest command, not in the SSH process environment.
-	script = "exec 3>&1 1>&2; exec " + hostTerminalColorEnv(colorTerm) + "/bin/bash -lc " + shellescape.Quote("exec 1>&3 3>&-; "+script)
-	if !tty {
-		// The SSH connection owns the command, even after Claude has received
-		// its stdin EOF. Losing the client or locking Cage ends the guest task.
-		script = "exec " + shellescape.QuoteCommand([]string{"/usr/bin/python3", "-I", "-c", mobileSupervisor, "/", "/bin/sh", "-c", script})
-	}
-	return script
-}
-
 func (s *Server) hostCLIStart(ctx context.Context, c *hostCLIConn, in hostCLIRequest) (*hostCLIProcess, error) {
 	// A second terminal can wait for the first to finish granting the same
 	// project. All following decisions are made against the latest grants.
@@ -431,7 +385,23 @@ func (s *Server) hostCLIStart(ctx context.Context, c *hostCLIConn, in hostCLIReq
 	if err != nil {
 		return nil, err
 	}
-	script := hostCLIRemoteScript(cwd, append(prefix, args...), in.TTY, in.ColorTerm)
+	script := "exec " + shellescape.QuoteCommand(append(prefix, args...))
+	if in.TrueColor {
+		script = "COLORTERM=truecolor " + script
+	}
+	if cwd == "" {
+		script = "cd \"$HOME\" && " + script
+	} else {
+		script = "cd -- " + shellescape.Quote(cwd) + " && " + script
+	}
+	// Only the actual program writes stdout; login-shell startup messages
+	// must never corrupt a JSON document or a stream of JSON events.
+	script = "exec 3>&1 1>&2; exec /bin/bash -lc " + shellescape.Quote("exec 1>&3 3>&-; "+script)
+	if !in.TTY {
+		// The SSH connection owns the command, even after Claude has received
+		// its stdin EOF. Losing the client or locking Cage ends the guest task.
+		script = "exec " + shellescape.QuoteCommand([]string{"/usr/bin/python3", "-I", "-c", mobileSupervisor, "/", "/bin/sh", "-c", script})
+	}
 	if account.ID != "" {
 		script, err = s.routeAccountCommand(ctx, account.ID, script)
 		if err != nil {
@@ -495,7 +465,7 @@ func (s *Server) hostCLIRun(ctx context.Context, c *hostCLIConn, in hostCLIReque
 		return err
 	}
 	if p.session != nil {
-		return serveHostCLITerminal(ctx, c, p.session)
+		return serveHostCLITerminal(ctx, c, p.session, in.CloseOnDisconnect)
 	}
 	cmd, stdin, use := p.cmd, p.stdin, p.use
 	defer s.releaseCLIProcess(use)
@@ -560,8 +530,21 @@ func (s *Server) hostCLIRun(ctx context.Context, c *hostCLIConn, in hostCLIReque
 	return result
 }
 
-func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSession) error {
+func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSession, closeOnDisconnect bool) error {
 	defer func() { t.mu.Lock(); t.hostInput = false; t.mu.Unlock() }()
+	// keep marks a detach the server chose while the client was still there;
+	// its session stays available to the workbench as the error message says.
+	keep := false
+	if closeOnDisconnect {
+		// This client owns the PTY it started. Stopping it leaves the session
+		// listed with its output history, and touches no other terminal. After
+		// the guest has exited this is a no-op.
+		defer func() {
+			if !keep {
+				t.stopPTY()
+			}
+		}()
+	}
 	sub := t.subscribe()
 	defer sub.Close()
 	if err := c.event(hostCLIEvent{Type: "terminal"}); err != nil {
@@ -575,6 +558,9 @@ func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSessio
 		}
 	}
 	inputClosed := make(chan struct{})
+	// Written before inputClosed closes: the PTY, not the client, stopped
+	// taking input. A client read error or its eof event leaves this false.
+	inputStalled := false
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
@@ -590,6 +576,7 @@ func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSessio
 			}
 			if kind == websocket.BinaryMessage {
 				if err = t.enqueueInputWait(ctx, string(data), terminalInputWait); err != nil {
+					inputStalled = true
 					return
 				}
 			} else {
@@ -599,6 +586,7 @@ func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSessio
 				}
 				if e.Type == "resize" && hostCLISize(e.Cols, e.Rows) {
 					if t.file.Resize(e.Cols, e.Rows) != nil {
+						inputStalled = true
 						return
 					}
 				}
@@ -613,6 +601,7 @@ func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSessio
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-inputClosed:
+			keep = inputStalled
 			return nil
 		case data, ok := <-sub.Output:
 			if !ok {
@@ -620,6 +609,7 @@ func serveHostCLITerminal(ctx context.Context, c *hostCLIConn, t *terminalSessio
 				closed := t.closed
 				t.mu.Unlock()
 				if !closed {
+					keep = true
 					return errors.New("终端输出未能及时接收，可从工作台接回会话")
 				}
 				select {

@@ -114,14 +114,8 @@ def update_json_dict(
 
 
 def synced_cli_theme(current, variant: str):
-    """The theme to store for variant, or None to leave the file alone.
-
-    An unset theme stays unset. Workbench appearance is not the terminal
-    `cage claude` runs in, so a missing theme is not filled with light or
-    dark. The workbench terminal is included: with no theme stored, Claude
-    Code keeps its own default, which is dark, even on a light appearance.
-    Only an existing light/dark family is retargeted. Custom values,
-    including "auto", stay as they are.
+    """Sync only explicit light/dark families. Leave defaults to Claude Code
+    since the caller's terminal may have a different background.
     """
     if not isinstance(current, str):
         return None
@@ -467,8 +461,6 @@ def update_claude_cli(home: Path, variant: str) -> None:
         keys["theme"] = target
         return True
 
-    # Do not invent a settings file. #937 only rewrites a theme that is
-    # already stored; a missing settings.json stays missing.
     update_json_dict(home / ".claude/settings.json", set_top_theme, create_if_missing=False)
     update_json_dict(home / ".claude.json", set_top_theme, create_if_missing=False)
     update_json_dict(
