@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// A Code terminal can start with the official login flow. Each invocation
-// owns a fresh guest directory, even if another terminal is logging in.
+// Each new login gets a separate directory. Reauthorizing a selected
+// account reuses its profile and excludes other logins to that directory.
 func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*terminalSession, error) {
 	epoch, unlocked := s.account.access()
 	if !unlocked {
@@ -17,6 +17,13 @@ func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*term
 	input.Workspace, err = s.projectWorkspace(input.Workspace)
 	if err != nil {
 		return nil, err
+	}
+	// The requested worktree (already named) is replayed after the login;
+	// refuse a project that cannot hold one before asking for a login.
+	if input.Worktree != nil {
+		if err := checkTerminalWorktreeProject(input.Workspace); err != nil {
+			return nil, err
+		}
 	}
 	ctx, done, err := s.beginActivity(epoch)
 	if err != nil {
@@ -30,7 +37,7 @@ func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*term
 			done()
 			return nil, err
 		}
-		if a.BrowserProfile || a.Source == "managed" && !a.CodeUnlinked && a.Email != "" {
+		if a.BrowserProfile || a.Source == "managed" && (s.accountDesktopsSupported() || !a.CodeUnlinked && a.Email != "") {
 			draft.GuestID = a.guestID()
 			existingProfile = true
 		}
@@ -55,8 +62,7 @@ func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*term
 			return
 		}
 		login.mu.Lock()
-		if existingProfile && !login.exitOK {
-			login.loginNotice = "本次登录未完成。"
+		if (existingProfile || login.browserInstanceID != "") && !login.exitOK {
 			login.mu.Unlock()
 			return
 		}

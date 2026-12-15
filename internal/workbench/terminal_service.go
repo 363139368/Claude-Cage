@@ -28,18 +28,22 @@ var (
 )
 
 type terminalRequest struct {
-	programStatusID string
-	BackgroundLogin bool    `json:"background_login,omitempty"`
-	LoginProxyNode  *string `json:"login_proxy_node,omitempty"`
-	Workspace       string  `json:"workspace"`
-	Kind            string  `json:"kind"`
-	ClaudeAccountID string  `json:"claude_account_id"`
-	AutoHandoff     *bool   `json:"auto_handoff,omitempty"`
-	loginDraft      *claudeSelection
-	afterLogin      *terminalSession
-	sharedID        string
-	requestContext  context.Context
-	hostInput       bool
+	browserInstanceID string
+	programStatusID   string
+	BackgroundLogin   bool    `json:"background_login,omitempty"`
+	LoginProxyNode    *string `json:"login_proxy_node,omitempty"`
+	Workspace         string  `json:"workspace"`
+	Kind              string  `json:"kind"`
+	ClaudeAccountID   string  `json:"claude_account_id"`
+	AutoHandoff       *bool   `json:"auto_handoff,omitempty"`
+	// Worktree opts a new official Claude Code terminal into its own Git
+	// worktree. Absent means none; "" asks for a generated local name.
+	Worktree       *string `json:"worktree,omitempty"`
+	loginDraft     *claudeSelection
+	afterLogin     *terminalSession
+	sharedID       string
+	requestContext context.Context
+	hostInput      bool
 }
 
 // terminalManager owns host PTYs; subscriptions only borrow their output. The
@@ -54,15 +58,15 @@ type terminalManager struct {
 	exits    atomic.Uint64 // finished sessions, for cached session lists
 }
 
-func (m *terminalManager) startSession(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func()) (*terminalSession, error) {
+func (m *terminalManager) startSession(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession)) (*terminalSession, error) {
 	return m.startSessionWithPTY(cmd, workspace, kind, selection, finished, func() (terminalPTY, error) { return startTerminal(cmd, 100, 30) })
 }
 
-func (m *terminalManager) startSessionWithPTY(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(), start func() (terminalPTY, error)) (*terminalSession, error) {
+func (m *terminalManager) startSessionWithPTY(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession), start func() (terminalPTY, error)) (*terminalSession, error) {
 	return m.startReplacing(terminalRequest{}, cmd, workspace, kind, selection, finished, start)
 }
 
-func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(), start func() (terminalPTY, error)) (*terminalSession, error) {
+func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession), start func() (terminalPTY, error)) (*terminalSession, error) {
 	previous, background := input.afterLogin, input.BackgroundLogin
 	var evicted []*terminalSession
 	m.mu.Lock()
@@ -98,6 +102,7 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 	session.kind, session.claudeAccountID, session.physicalProfile = kind, selection.ID, selection.GuestID
 	if kind == "claude-login" {
 		session.loginGuestID = selection.GuestID
+		session.browserInstanceID = input.browserInstanceID
 	}
 	if selection.GuestID == "default" {
 		session.claudeAccountSource = "default"
@@ -117,7 +122,7 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 		session.run()
 		m.exits.Add(1)
 		if finished != nil {
-			finished()
+			finished(session)
 		}
 		if background {
 			m.mu.Lock()
@@ -317,6 +322,14 @@ func (s *Server) createTerminal(input terminalRequest) (*terminalSession, error)
 	if input.AutoHandoff != nil && input.Kind != "claude" {
 		return nil, errors.New("只有 Claude Code 会话可选择自动接续")
 	}
+	if input.Worktree != nil {
+		s.mu.Lock()
+		launcher := claudeTerminalCommand(s.preferences)
+		s.mu.Unlock()
+		if err := normalizeTerminalWorktree(&input, launcher); err != nil {
+			return nil, err
+		}
+	}
 	if input.Kind == "claude" && input.sharedID == "" {
 		s.mu.Lock()
 		launcher := claudeTerminalCommand(s.preferences)
@@ -386,6 +399,19 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	if sharedRecord != nil && (!sharedCLILauncher(command) || sharedRecord.Launcher != "" && sharedRecord.Launcher != command) {
 		return nil, errors.New("主机启动命令与原会话不一致，请恢复原配置后重试")
 	}
+	// A completed login replays the original request; recheck the option
+	// against the current launcher instead of starting a normal terminal.
+	if input.Worktree != nil {
+		if input.Kind != "claude" || input.sharedID != "" || input.loginDraft != nil {
+			return nil, errTerminalWorktreeKind
+		}
+		if command != "claude" {
+			return nil, errTerminalWorktreeLauncher
+		}
+		if !validTerminalWorktree(*input.Worktree) {
+			return nil, errTerminalWorktreeName
+		}
+	}
 	if !s.vmRunning() || s.busy() {
 		return nil, errTerminalNotReady
 	}
@@ -416,6 +442,16 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			return nil, err
 		}
 	}
+	worktree := ""
+	if input.Worktree != nil {
+		if err := checkTerminalWorktreeProject(workspace); err != nil {
+			return nil, err
+		}
+		worktree = *input.Worktree
+		if s.terminals.worktreeInUse(workspace, worktree) {
+			return nil, errTerminalWorktreeBusy
+		}
+	}
 	launchCommand := command
 	if input.Kind == "claude" && !sharedCLILauncher(command) {
 		directories, err := s.projectAdditionalDirectories(workspace)
@@ -431,7 +467,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	}
 	script := terminalScript(guestPath(workspace), input.Kind, launchCommand, input.programStatusID)
 	var selection claudeSelection
-	var finished func()
+	var finished func(*terminalSession)
 	if managed {
 		login := input.Kind == "claude-login"
 		if input.loginDraft != nil {
@@ -475,37 +511,36 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			}
 			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.programStatusID)
 			if login {
-				if selection.ID != "" {
-					a, err := s.accountForRoute(selection.ID)
+				if s.accountDesktopsSupported() {
+					a, err := s.prepareAccountBrowser(selection.ID, selection.GuestID)
 					if err != nil {
 						return nil, err
 					}
-					if a.BrowserProfile {
-						if err := s.changeAccountDesktop(s.operationContext(), a.DesktopInstanceID, a, "browser"); err != nil {
-							return nil, err
-						}
+					selection.ID = a.ID
+					input.browserInstanceID = a.BrowserInstanceID
+					if err = s.changeAccountDesktop(s.operationContext(), a.BrowserInstanceID, a, "browser"); err != nil {
+						return nil, err
 					}
 				}
 				if input.loginDraft == nil {
-					finished = func() {
-						ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*claudeAccountProbeTimeout)
-						defer cancel()
-						_ = s.confirmClaudeLogin(ctx, selection.ID)
-					}
+					finished = s.finishAccountLogin
 				}
 			}
 		}
 	}
 	ordinaryShell := !managed && !componentUpdate
 	if ordinaryShell {
-		finished = s.refreshShellLoginWatch
+		finished = func(*terminalSession) { s.refreshShellLoginWatch() }
 	}
 	var conversation *mobileRecord
 	if input.Kind == "claude" && sharedCLILauncher(command) {
-		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.programStatusID)
+		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.programStatusID, worktree)
 		if err != nil {
 			return nil, err
 		}
+	} else if worktree != "" {
+		// Only the managed official launch can carry --worktree.
+		return nil, errTerminalWorktreeLauncher
 	}
 	if selection.ID != "" {
 		script, err = s.routeAccountCommand(s.lifetimeContext(), selection.ID, script)
@@ -532,6 +567,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		session.mu.Lock()
 		session.sharedID = conversation.ID
 		session.connectionID = conversation.Connection
+		session.worktree = conversation.Worktree
 		session.mu.Unlock()
 		s.mobileCLI.mu.Lock()
 		conversation.TerminalID = session.id
