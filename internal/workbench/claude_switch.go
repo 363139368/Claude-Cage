@@ -492,8 +492,10 @@ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUs
 	// query and its tokens; no model prompt is generated for probing.
 	if !list.Scheduling.ManualUsageOnly && time.Since(*lastUsageCheck) >= claudeUsageInterval {
 		*lastUsageCheck = time.Now()
-		account := record.Account
-		_ = s.checkClaudeUsage(ctx, claudeUsageTarget{account.ID, account.GuestID, account.Subject}, usageHandoff)
+		// switchCandidates matched the session's identity. After /login its
+		// archived profile may differ from the terminal's original directory.
+		account := list.find(record.Account.ID)
+		_ = s.checkClaudeUsage(ctx, claudeUsageTarget{account.ID, account.guestID(), record.Account.Subject}, usageHandoff)
 	}
 	// Apply the same scheduling mode to eligible handoff targets.
 	candidates := claudeAccountList{Scheduling: list.Scheduling}

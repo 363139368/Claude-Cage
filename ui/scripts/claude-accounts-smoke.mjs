@@ -11,7 +11,9 @@ let failRefresh = false;
 let revokeAtAutoLaunch = false;
 let accountRequests = 0;
 const usageRequests = [];
-let scheduling = { mode: "balanced", switch_policy: "ask" };
+const scheduling = { mode: "balanced", switch_policy: "ask" };
+const initialAccounts = Promise.withResolvers();
+let savingUsage;
 let heldRefresh = null;
 let offlineUsage = false;
 let panelWorker = false;
@@ -143,9 +145,19 @@ async function checkManualUsage() {
   const toggle = page.getByRole("checkbox", { name: "仅手动查询额度" });
   await settings.click();
   assert.equal(await toggle.isChecked(), false);
-  await toggle.click();
+  // Another window changed handoff consent since this panel was loaded.
+  scheduling.switch_policy = "wait";
+  savingUsage = Promise.withResolvers();
+  const save = page.waitForRequest(r => r.url().endsWith("/api/claude-accounts") && r.postDataJSON()?.action === "scheduling");
+  await toggle.press("Space");
+  await save;
+  assert.ok(await toggle.evaluate(node => node === document.activeElement), "saving the manual preference lost focus");
+  await page.keyboard.press("Space");
+  savingUsage.resolve();
   await page.getByText("点击“检查状态”更新额度。没有有效读数时，自动接续会等待。").waitFor();
-  assert.deepEqual(scheduling, { mode: "balanced", switch_policy: "ask", manual_usage_only: true });
+  assert.ok(await toggle.evaluate(node => node === document.activeElement));
+  assert.equal(usageRequests.filter(r => r.action === "scheduling").length, 1);
+  assert.deepEqual(scheduling, { mode: "balanced", switch_policy: "wait", manual_usage_only: true });
   await page.getByRole("button", { name: "工作台", exact: true }).click();
   const before = usageRequests.length;
   await openAccounts();
@@ -227,7 +239,11 @@ try {
     const body = route.request().postDataJSON();
     usageRequests.push({ ...body, visible: new URL(route.request().url()).searchParams.get("panel") === "visible" });
     if (body) assert.ok(["update", "refresh", "cancel", "usage_panel", "scheduling"].includes(body.action));
-    if (body?.action === "scheduling") scheduling = body.scheduling;
+    await initialAccounts.promise;
+    if (body?.action === "scheduling") {
+      await savingUsage?.promise;
+      Object.assign(scheduling, body.scheduling);
+    }
     if (defaultLogin && !detectionError && !offlineUsage && !profiles.some(a => a.identity === defaultLogin.identity)) {
       profiles.push({ ...defaultLogin, number: profiles.length + 1, id: "default-" + defaultLogin.identity,
         source: "default", label: defaultLogin.email, enabled: false, status: "ready" });
@@ -313,8 +329,12 @@ try {
   profiles.push({ id: "desktop-only", source: "managed", email: "desktop@example.test",
     label: "Desktop 账号", status: "signed_out", code_unlinked: true, desktop_status: "ready" });
   await openAccounts();
+  const allocation = page.getByRole("button", { name: "均衡分配", exact: true });
+  assert.ok(await allocation.isDisabled(), "a slow first read exposed placeholder settings for editing");
+  initialAccounts.resolve();
   const desktopOnly = profileCard("Desktop 账号");
   await desktopOnly.getByText("Code 待授权", { exact: true }).waitFor();
+  assert.ok(await allocation.isEnabled());
   assert.ok(await desktopOnly.getByRole("button", { name: "检查状态" }).isDisabled());
   assert.ok(await desktopOnly.getByRole("button", { name: "授权 Code", exact: true }).isEnabled());
   assert.equal(await desktopOnly.getByText("请用原账号重新登录。").count(), 0);

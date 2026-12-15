@@ -128,8 +128,10 @@ func TestClaudeUsageManualOnly(t *testing.T) {
 		return v
 	}
 	post(`{"action":"scheduling","scheduling":{"mode":"balanced","switch_policy":"ask","manual_usage_only":true}}`)
+	// An already-open tab can still send the old scheduling fields.
+	post(`{"action":"scheduling","scheduling":{"mode":"sequential","switch_policy":"allow"}}`)
 	const open = `{"action":"usage_panel"}`
-	if v := post(open); v.UsagePanelRunning || calls.Load() != 0 {
+	if v := post(open); !v.Scheduling.ManualUsageOnly || v.UsagePanelRunning || calls.Load() != 0 {
 		t.Fatalf("opening the panel started a batch in manual mode: %d", calls.Load())
 	}
 	a := list.Accounts[0]
@@ -140,7 +142,10 @@ func TestClaudeUsageManualOnly(t *testing.T) {
 	if calls.Load() != 1 || v.Accounts[0].UsageStatus != "reported" || v.Accounts[1].UsageCheckedAt != 0 {
 		t.Fatalf("manual refresh should check only the selected account: %+v", v.Accounts)
 	}
-	post(`{"action":"scheduling","scheduling":{"mode":"balanced","switch_policy":"ask","manual_usage_only":false}}`)
+	v = post(`{"action":"scheduling","scheduling":{"manual_usage_only":false}}`)
+	if v.Scheduling.Mode != "sequential" || v.Scheduling.SwitchPolicy != "allow" || v.Scheduling.ManualUsageOnly {
+		t.Fatalf("toggling automatic checks changed other settings: %+v", v.Scheduling)
+	}
 	post(open)
 	if calls.Load() != 2 {
 		t.Fatalf("re-enabling automatic checks should refresh only the other account: %d", calls.Load())
@@ -149,6 +154,7 @@ func TestClaudeUsageManualOnly(t *testing.T) {
 
 func TestClaudeUsageManualOnlySkipsIdleAccountChecks(t *testing.T) {
 	s, list := usageServer(t, 1)
+	previous := list
 	list.Scheduling.ManualUsageOnly = true
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
@@ -165,6 +171,12 @@ func TestClaudeUsageManualOnlySkipsIdleAccountChecks(t *testing.T) {
 	s.activities.Wait()
 	if w.Code != http.StatusOK || checks.Load() != 0 {
 		t.Fatalf("panel read checked a managed account: status=%d checks=%d", w.Code, checks.Load())
+	}
+	// An earlier GET finishes writing its response after the setting changed.
+	s.pollClaudeAccounts(previous)
+	s.activities.Wait()
+	if checks.Load() != 0 {
+		t.Fatal("a delayed panel response started a managed login check after opting out")
 	}
 	list.Scheduling.ManualUsageOnly = false
 	if err := s.saveClaudeAccounts(list); err != nil {
