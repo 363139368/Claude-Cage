@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { InlineSelect } from "./inline-select";
 import "./session-account.css";
@@ -17,10 +17,22 @@ export function SessionAccount({ id, request, onChanged, accountNumbers, account
   const pending=useRef(null), current=useRef({request,onChanged}), root=useRef(null); current.current={request,onChanged};
   const terminalID=useRef(null);
   const path="/sessions/"+id+"/account";
+  // Polling can change either side without a selection event. Never reuse
+  // another handoff's consent or request ID, even for the same session.
+  useLayoutEffect(() => {
+    setConfirmed(false);
+    pending.current = null;
+  }, [id, view?.source_id, view?.session?.account_id, target]);
   useEffect(() => {
     if (!inline || !open) return;
     const dismiss = (event) => {
-      if (!root.current?.contains(event.target)) setOpen(false);
+      if (root.current?.contains(event.target)) return;
+      // InlineSelect renders its popup outside the panel. A pointer press
+      // there must reach the option's click handler before the panel closes.
+      const popup = event.target.closest?.('[role="listbox"]');
+      if (popup?.id && Array.from(root.current?.querySelectorAll('[aria-controls]') || [])
+        .some(control => control.getAttribute("aria-controls") === popup.id)) return;
+      setOpen(false);
     };
     const onKey = (event) => {
       if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
@@ -108,12 +120,12 @@ export function SessionAccount({ id, request, onChanged, accountNumbers, account
         <option value="ask">{tr("每次询问")}</option><option value="allow">{tr("额度耗尽后自动接续")}</option><option value="wait">{tr("始终等待原账号")}</option>
       </InlineSelect></label>
       {!switching && <>
-        <label>{tr("接续账号")}<InlineSelect aria-label={tr("接续账号")} value={target} disabled={busy || !view.candidates.length} onValueChange={value=>{setTarget(value);setConfirmed(false);pending.current=null;}}>
+        <label>{tr("接续账号")}<InlineSelect aria-label={tr("接续账号")} value={target} disabled={busy || !view.candidates.length} onValueChange={setTarget}>
           {view.candidates.length?view.candidates.map(a=><option key={a.id} value={a.id}>{hideNames ? privateCaption(a.id) : a.label}</option>):<option value="">{tr("无可用账号")}</option>}
         </InlineSelect></label>
         {!view.candidates.length && <p>{tr("在账号设置中，将允许共享会话历史的账号设为同一接续分组。")}</p>}
         <p>{tr("目标账号将基于历史副本继续处理，原账号会话保留不动，缓存可能重建。执行中的工具、后台任务和未确认结果会阻止切换。")}</p>
-        <label className="check-line"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} />{tr("允许将此会话历史交给所选账号")}</label>
+        <label className="check-line"><input type="checkbox" checked={confirmed} onChange={e=>{setConfirmed(e.target.checked); if (!e.target.checked) pending.current=null;}} />{tr("允许将此会话历史交给所选账号")}</label>
         <label className="check-line"><input type="checkbox" checked={continueTask} onChange={e=>{setContinueTask(e.target.checked);pending.current=null;}} />{tr("恢复后继续未完成的任务")}</label>
         {target && !canIdentifyTarget && <p>{tr("请先显示账号名以确认接续账号。")}</p>}
         <button type="button" disabled={busy || occupied || !target || !confirmed || !canIdentifyTarget} onClick={()=>{
