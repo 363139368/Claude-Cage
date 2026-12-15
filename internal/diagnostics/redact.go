@@ -58,14 +58,14 @@ const sourceLead = `panic at `
 // The same dotted words without the marker are still hosts.
 const diagnosticLead = `（代码 `
 
-// The codes in docs/guide/network.md, “节点连不上时提示里的代码”.
+// The maintenance proxy code and the codes in docs/guide/network.md.
 // Any other reason, an extra label, or a port remains a host.
-const diagnosticCode = `node\.(?:` +
+const diagnosticCode = `(?:package\.source\.blocked|node\.(?:` +
 	`bind\.(?:interface-missing|address-unavailable|refused)|` +
 	`resolve\.(?:not-found|unavailable)|` +
 	`connect\.(?:refused|timeout|unreachable|reset)|` +
 	`handshake\.(?:reality|ech|host-key|http-302|session-closed|certificate|not-tls|rejected|timeout|closed|tls)|` +
-	`forward\.closed)`
+	`forward\.closed))`
 
 var hostInMessage = regexp.MustCompile(`(\b(?:` + operationLead + `|` + localeLead + `|` + fileLead + `|` + sourceLead + `)|` + diagnosticLead + `|\b)(` + bareHost + `)`)
 
