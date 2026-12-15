@@ -140,6 +140,7 @@ export function SettingsPanel({
       exit_policy: canonicalExitPolicy(value.exit_policy),
     };
     if (!copy.egress_interface) delete copy.egress_interface;
+    if (!copy.auto_dismiss_host_terminals) delete copy.auto_dismiss_host_terminals;
     return JSON.stringify(copy);
   };
   const changed = settingsSnapshot(draft) !== settingsSnapshot(current);

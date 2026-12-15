@@ -1077,10 +1077,13 @@ function App() {
     terminalListRevision.current++;
     const stopped = result.stopped || [];
     const wasStopped = terminalResultMatches(terminals, stopped);
-    setTabs(list => list.map(tab => wasStopped(tab) ? { ...tab, closed: true, host_input: false } : tab));
+    setTabs(list => list.map(tab => wasStopped(tab) ? { ...tab, closed: true, host_input: false, login_pending: false, claude_running: false } : tab));
     const failed = result.failed?.length || 0, skipped = result.skipped?.length || 0;
-    if (failed) notify(tr("已停止 {0} 个终端，{1} 个未能在时限内停止。", stopped.length, failed), "error");
-    else if (skipped) notify(tr("{0} 个终端状态已变化，未处理。", skipped));
+    const report = [
+      failed && tr("已停止 {0} 个终端，{1} 个未能在时限内停止。", stopped.length, failed),
+      skipped && tr("{0} 个终端状态已变化，未处理。", skipped),
+    ].filter(Boolean).join(" ");
+    if (report) notify(report, failed ? "error" : undefined);
     sessionsChanged();
     refreshStatus.current?.();
   };

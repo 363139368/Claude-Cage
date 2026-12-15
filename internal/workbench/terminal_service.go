@@ -96,6 +96,7 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 	session.hostStarted = input.hostInput
 	session.creationOrder = m.sequence
 	session.backgroundLogin = background
+	session.loginPending = kind == "claude-login" && input.loginDraft != nil
 	session.id, session.title, session.workspace, session.cmd = randomToken()[:16], title, workspace, cmd
 	if previous != nil {
 		session.id = previous.id
@@ -176,23 +177,22 @@ func (m *terminalManager) counts() terminalCounts {
 	defer m.mu.Unlock()
 	var c terminalCounts
 	for _, session := range m.sessions {
-		ended := session.ended()
 		session.mu.Lock()
-		background, kind, host := session.backgroundLogin, session.kind, session.hostInput
-		session.mu.Unlock()
+		ended, claudeRunning := session.activityLocked()
 		switch {
-		case background:
+		case session.backgroundLogin:
 		case ended:
 			c.Ended++
 		default:
 			c.Running++
-			if kind == "claude" {
+			if claudeRunning {
 				c.Claude++
 			}
-			if host {
+			if session.hostInput {
 				c.HostControlled++
 			}
 		}
+		session.mu.Unlock()
 	}
 	return c
 }
@@ -262,29 +262,19 @@ func (m *terminalManager) dismissEnded(targets []terminalTarget) (dismissed, kep
 // dismissed; conversation records, archives and other sessions are unchanged.
 // A session that has not finished within wait is reported as failed.
 func (m *terminalManager) stopRunning(targets []terminalTarget, wait time.Duration) (stopped, skipped, failed []string) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
 	var sessions []*terminalSession
 	m.mu.Lock()
 	for _, target := range targets {
 		session := m.targetLocked(target)
-		if session == nil || session.ended() {
+		if session == nil || !session.requestStop() {
 			skipped = append(skipped, target.ID)
 			continue
-		}
-		if session.kind == "claude-login" {
-			// Keep the stopped tab but prevent its authorization worker from
-			// publishing a new Claude terminal after this explicit stop.
-			session.mu.Lock()
-			session.loginStopped = true
-			session.mu.Unlock()
 		}
 		sessions = append(sessions, session)
 	}
 	m.mu.Unlock()
-	for _, session := range sessions {
-		session.stopPTY()
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
 	expired := false
 	for _, session := range sessions {
 		if !expired {

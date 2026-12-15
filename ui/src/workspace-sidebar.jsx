@@ -501,9 +501,10 @@ export function WorkspaceSidebar({
               )}
               {onStopRunningTerminals && (
                 <button type="button" disabled={busy || !stoppableTerminals}
+                  aria-label={tr("停止全部运行中的终端")}
                   onClick={(event) => onStopRunningTerminals(event.currentTarget)}>
                   <Power size={13} aria-hidden="true" />
-                  {tr("停止全部运行中的终端")}
+                  {tr("停止全部终端")}
                 </button>
               )}
             </div>

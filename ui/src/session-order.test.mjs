@@ -117,7 +117,7 @@ test("terminal counts and bulk targets keep ended and running terminals apart", 
     terminal("shell", { terminalKind: "shell" }),
     terminal("host", { terminalKind: "claude", host_input: true, host_started: true, generation: 2 }),
     terminal("ended", { terminalKind: "claude", closed: true, cli_session_id: "kept", generation: 3 }),
-    terminal("login", { terminalKind: "claude-login", closed: true, generation: 4 }),
+    terminal("login", { terminalKind: "claude-login", closed: true, login_pending: true, generation: 4 }),
     // A tab from a host that predates host_input and generation.
     { id: "terminal:old", sessionId: "old", kind: "terminal", terminalKind: "claude" },
     { id: "session:history", kind: "terminal", cli_session_id: "history", historySession: {} },
@@ -129,6 +129,15 @@ test("terminal counts and bulk targets keep ended and running terminals apart", 
   assert.deepEqual(endedTerminalTargets(tabs), [{ id: "ended", generation: 3 }]);
   // Stopping names the exact generation; a tab without one is not stopped.
   assert.deepEqual(runningTerminalTargets(tabs), [{ id: "shell", generation: 1 }, { id: "host", generation: 2 }]);
+});
+
+test("a finished login can be removed and a shell left after /exit is not a running Claude session", () => {
+  const ended = { kind: "terminal", sessionId: "login", generation: 9, terminalKind: "claude-login", closed: true, login_pending: false };
+  const shell = { kind: "terminal", sessionId: "cli", generation: 10, terminalKind: "claude", claude_running: false };
+  const tabs = [ended, shell];
+  assert.deepEqual(endedTerminalTargets(tabs), [{ id: "login", generation: 9 }]);
+  assert.deepEqual(runningTerminalTargets(tabs), [{ id: "cli", generation: 10 }]);
+  assert.deepEqual(terminalCounts(tabs), { running: 1, claude: 0, hostControlled: 0, ended: 1 });
 });
 
 test("a bulk response only updates the original terminal generation", () => {

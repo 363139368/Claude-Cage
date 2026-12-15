@@ -2,13 +2,18 @@ package workbench
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -89,9 +94,12 @@ func TestTerminalCountsAndBulkActionsTouchOnlyTheirState(t *testing.T) {
 func TestTerminalBulkActionsSkipLoginReplacement(t *testing.T) {
 	var manager terminalManager
 	t.Cleanup(manager.close)
-	login, loginFile := startControlledRequest(t, &manager, terminalRequest{}, "claude-login")
+	login, loginFile := startControlledRequest(t, &manager, terminalRequest{loginDraft: &claudeSelection{}}, "claude-login")
 	exitNormally(t, login, loginFile)
 	old := targetOf(login)
+	if login.summary()["login_pending"] != true {
+		t.Fatal("the workbench must not offer to dismiss an ended login still waiting for its replacement")
+	}
 	// An ended login may still be replaced in place by its Claude terminal.
 	if dismissed, kept := manager.dismissEnded([]terminalTarget{old}); len(dismissed) != 0 || !slices.Equal(kept, []string{login.id}) {
 		t.Fatalf("ended login awaiting replacement: dismissed=%v kept=%v", dismissed, kept)
@@ -112,16 +120,77 @@ func TestTerminalBulkActionsSkipLoginReplacement(t *testing.T) {
 	}
 }
 
+// Closing a Windows console can wait for its final output. Model that wait
+// separately from reaping so a timeout that only covers Wait is insufficient.
+type slowClosingTerminal struct {
+	*controlledTerminal
+	release <-chan struct{}
+}
+
+func (f *slowClosingTerminal) Close() error {
+	<-f.release
+	return f.controlledTerminal.Close()
+}
+
+func TestBulkStopDeadlineIncludesBlockedPTYClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var manager terminalManager
+		defer manager.close()
+		release := make(chan struct{})
+		file := &slowClosingTerminal{newControlledTerminal(), release}
+		close(file.waitRelease)
+		first, err := manager.startReplacing(terminalRequest{}, nil, "/project", "shell", claudeSelection{}, nil,
+			func() (terminalPTY, error) { return file, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Even a regression will eventually unblock the first PTY.
+		timer := time.AfterFunc(30*time.Second, func() { close(release) })
+		defer func() {
+			if timer.Stop() {
+				close(release)
+			}
+		}()
+		next, _ := startControlledRequest(t, &manager, terminalRequest{}, "shell")
+		start := time.Now()
+		stopped, skipped, failed := manager.stopRunning([]terminalTarget{targetOf(first), targetOf(next)}, 10*time.Second)
+		if elapsed := time.Since(start); elapsed != 10*time.Second || !slices.Equal(stopped, []string{next.id}) || len(skipped) != 0 || !slices.Equal(failed, []string{first.id}) {
+			t.Fatalf("after %s: stopped=%v skipped=%v failed=%v, wanted only second terminal stopped at deadline", elapsed, stopped, skipped, failed)
+		}
+		if first.ended() || !next.ended() {
+			t.Fatal("a timed out terminal must remain running until its process is reaped")
+		}
+		// A repeat request during teardown must not wait a second time.
+		_, skipped, failed = manager.stopRunning([]terminalTarget{targetOf(first)}, 10*time.Second)
+		if !slices.Equal(skipped, []string{first.id}) || len(failed) != 0 || time.Since(start) != 10*time.Second {
+			t.Fatalf("repeated stop at %s: skipped=%v failed=%v", time.Since(start), skipped, failed)
+		}
+		if timer.Stop() {
+			close(release)
+		}
+		awaitTerminalSignal(t, first.done)
+		if got := manager.counts(); got.Ended != 2 || got.Running != 0 {
+			t.Fatalf("late close left terminal running: %+v", got)
+		}
+	})
+}
+
 func TestBulkStopKeepsLoginTabWithoutAllowingReplacement(t *testing.T) {
 	var manager terminalManager
 	t.Cleanup(manager.close)
-	login, _ := startControlledRequest(t, &manager, terminalRequest{}, "claude-login")
+	login, _ := startControlledRequest(t, &manager, terminalRequest{loginDraft: &claudeSelection{}}, "claude-login")
 	stopped, skipped, failed := manager.stopRunning([]terminalTarget{targetOf(login)}, time.Second)
 	if !slices.Equal(stopped, []string{login.id}) || len(skipped) != 0 || len(failed) != 0 {
 		t.Fatalf("stopping a login: stopped=%v skipped=%v failed=%v", stopped, skipped, failed)
 	}
 	if manager.get(login.id) != login || !login.ended() || login.replaceable() {
 		t.Fatal("a stopped login must keep its tab without opening a replacement")
+	}
+	if got := login.summary()["login_pending"]; got != false {
+		t.Fatalf("stopped login still protected from bulk cleanup: %v", got)
+	}
+	if dismissed, kept := manager.dismissEnded([]terminalTarget{targetOf(login)}); !slices.Equal(dismissed, []string{login.id}) || len(kept) > 0 {
+		t.Fatalf("clearing a stopped login: dismissed=%v kept=%v", dismissed, kept)
 	}
 }
 
@@ -214,13 +283,25 @@ func TestHostTerminalAutoDismissPreferenceIsOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.mu.Lock()
-	s.preferences.AutoDismissHostTerminals = true
 	settings := settingsView(c, s.preferences)
-	s.mu.Unlock()
+	settings.AutoDismissHostTerminals = true
 	data, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
+	}
+	save := httptest.NewRequest("POST", "/api/settings", bytes.NewReader(data))
+	save.Header.Set("Content-Type", "application/json")
+	next, ok := s.proposed(httptest.NewRecorder(), save)
+	if !ok {
+		t.Fatal("exit preference rejected")
+	}
+	if err := s.apply(next, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.profile, "workbench.json"))
+	var saved Preferences
+	if err != nil || json.Unmarshal(raw, &saved) != nil || !saved.AutoDismissHostTerminals || !s.autoDismissHostTerminals() {
+		t.Fatalf("exit preference not saved: %v", err)
 	}
 	var legacy map[string]any
 	if err := json.Unmarshal(data, &legacy); err != nil {
@@ -237,7 +318,7 @@ func TestHostTerminalAutoDismissPreferenceIsOptIn(t *testing.T) {
 }
 
 func TestTerminalBulkRoutesAndRuntimeStatusCounts(t *testing.T) {
-	s := testServer(t)
+	s := agentTestController(t)
 	running, _ := startControlledRequest(t, &s.terminals, terminalRequest{hostInput: true}, "claude")
 	ended, endedFile := startControlledRequest(t, &s.terminals, terminalRequest{}, "shell")
 	exitNormally(t, ended, endedFile)
@@ -251,8 +332,19 @@ func TestTerminalBulkRoutesAndRuntimeStatusCounts(t *testing.T) {
 	if want := (terminalCounts{Running: 1, Claude: 1, HostControlled: 1, Ended: 1}); *status.Terminals != want {
 		t.Fatalf("runtime counts = %+v, want %+v", *status.Terminals, want)
 	}
-	if line := cliTerminalLine(status.Terminals); !strings.Contains(line, "运行中 1 个") || !strings.Contains(line, "已结束 1 个") {
-		t.Fatalf("status line: %q", line)
+	out, err := os.CreateTemp(t.TempDir(), "status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if code, err := HostCLI(ctx, s.configPath, "status", nil, out, out, out); err != nil || code != 0 {
+		t.Fatalf("cage status: code=%d err=%v", code, err)
+	}
+	line, err := os.ReadFile(out.Name())
+	if err != nil || !strings.Contains(string(line), "运行中 1 个") || !strings.Contains(string(line), "Claude 1 个") || !strings.Contains(string(line), "已结束 1 个") {
+		t.Fatalf("cage status omitted terminal counts: %q, %v", line, err)
 	}
 	// A service that predates the counts prints no terminal line.
 	if cliTerminalLine(nil) != "" {
@@ -275,6 +367,9 @@ func TestTerminalBulkRoutesAndRuntimeStatusCounts(t *testing.T) {
 	if running.ended() {
 		t.Fatal("ended cleanup stopped a running terminal")
 	}
+	if w := request(s, "POST", "/api/terminals/stop-running", s.origin, body(targetOf(running)), false); w.Code != http.StatusUnauthorized || running.ended() {
+		t.Fatalf("unauthenticated stop: code=%d ended=%t", w.Code, running.ended())
+	}
 	w = request(s, "POST", "/api/terminals/stop-running", s.origin, body(targetOf(running)), true)
 	var stopped struct{ Stopped, Skipped, Failed []string }
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &stopped) != nil ||
@@ -287,5 +382,42 @@ func TestTerminalBulkRoutesAndRuntimeStatusCounts(t *testing.T) {
 	tooMany := make([]terminalTarget, terminalBulkLimit+1)
 	if w := request(s, "POST", "/api/terminals/stop-running", s.origin, body(tooMany...), true); w.Code != http.StatusBadRequest {
 		t.Fatalf("unbounded request: %d", w.Code)
+	}
+}
+
+func TestTerminalOverviewInBrowser(t *testing.T) {
+	engine := os.Getenv("CAGE_TEST_TERMINAL_BROWSER")
+	if engine == "" {
+		t.Skip("set CAGE_TEST_TERMINAL_BROWSER after building the UI to exercise the terminal controls")
+	}
+	s := testServer(t)
+	t.Cleanup(s.terminals.close)
+	host, _ := startControlledRequest(t, &s.terminals, terminalRequest{hostInput: true}, "claude")
+	startControlledRequest(t, &s.terminals, terminalRequest{}, "shell")
+	draft := terminalRequest{loginDraft: &claudeSelection{}}
+	startControlledRequest(t, &s.terminals, draft, "claude-login")
+	pending, waiting := startControlledRequest(t, &s.terminals, draft, "claude-login")
+	exitNormally(t, pending, waiting)
+	ended, file := startControlledRequest(t, &s.terminals, terminalRequest{}, "shell")
+	exitNormally(t, ended, file)
+
+	server := httptest.NewServer(s.handler())
+	defer server.Close()
+	s.origin = server.URL
+	input, _ := json.Marshal(map[string]string{
+		"origin": s.origin, "cookie": s.cookieName() + "=" + s.session, "workspace": host.workspace,
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	driver := exec.CommandContext(ctx, "node", "../../ui/scripts/terminal-overview-smoke.mjs")
+	driver.Env = append(os.Environ(), "CAGE_TEST_BROWSER="+engine)
+	driver.Stdin = bytes.NewReader(input)
+	if output, err := driver.CombinedOutput(); err != nil {
+		t.Fatalf("browser: %v\n%s", err, output)
+	} else {
+		t.Log(string(output))
+	}
+	if s.terminals.get(pending.id) != pending || s.terminals.counts() != (terminalCounts{Ended: 1}) {
+		t.Fatal("cleanup should leave only the login still awaiting replacement")
 	}
 }

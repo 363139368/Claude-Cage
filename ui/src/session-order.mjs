@@ -14,7 +14,7 @@ export function terminalCounts(tabs) {
   for (const tab of terminalTabs(tabs)) {
     if (tab.closed) { counts.ended++; continue; }
     counts.running++;
-    if (tab.terminalKind === "claude") counts.claude++;
+    if (tab.claude_running ?? (tab.terminalKind === "claude")) counts.claude++;
     if (tab.host_input) counts.hostControlled++;
   }
   return counts;
@@ -24,10 +24,10 @@ export function terminalCounts(tabs) {
 // by its Claude terminal under the same ID.
 const target = tab => ({ id: tab.sessionId, generation: Number(tab.generation) || 0 });
 
-// An ended login may still be replaced in place by the terminal it authorized,
-// so it is closed individually rather than by the bulk action.
+// Keep only logins still awaiting a replacement. A failed or explicitly
+// stopped login is an ordinary ended tab.
 export const endedTerminalTargets = tabs =>
-  terminalTabs(tabs).filter(tab => tab.closed && tab.terminalKind !== "claude-login" && Number(tab.generation) > 0).map(target);
+  terminalTabs(tabs).filter(tab => tab.closed && !tab.login_pending && Number(tab.generation) > 0).map(target);
 
 // Stopping needs the exact generation; a tab without one is left alone.
 export const runningTerminalTargets = tabs =>

@@ -42,6 +42,13 @@ func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*term
 	}
 	go func() {
 		defer done()
+		defer func() {
+			// Failure or cancellation leaves a finished login tab, with no
+			// replacement left to protect from bulk cleanup.
+			login.mu.Lock()
+			login.loginPending = false
+			login.mu.Unlock()
+		}()
 		select {
 		case <-ctx.Done():
 			return
