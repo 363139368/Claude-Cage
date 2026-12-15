@@ -1,9 +1,13 @@
+import { desktopTitle } from "./account-desktop-state.mjs";
 import { DesktopList } from "./account-desktops";
+import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
 import { shortcut } from "./platform.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  ChevronDown,
+  ChevronRight,
   CircleAlert,
   FileCode2,
   Folder,
@@ -283,6 +287,8 @@ export function WorkspaceSidebar({
   const tr = useTranslation();
   const ssh = useSSHNavigation();
   const [collapsed, setCollapsed] = useState({});
+  const [browsersOpen, setBrowsersOpen] = useState(false);
+  const browsers = accountDesktops?.catalog?.instances?.filter(item => item.browser_profile) || [];
   const [allSessionsShown, setAllSessionsShown] = useState({});
   const [projectMenu, setProjectMenu] = useState(null);
   const [appearanceFor, setAppearanceFor] = useState("");
@@ -385,6 +391,11 @@ export function WorkspaceSidebar({
             <Globe2 size={17} />
             {tr("浏览器")}
           </button>
+          {browsers.length > 0 && <button className="icon-button" aria-expanded={browsersOpen}
+            aria-label={tr("账号浏览器")} title={tr("账号浏览器")}
+            onClick={() => setBrowsersOpen(value => !value)}>
+            {browsersOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+          </button>}
           <button
             className="icon-button sidebar-claude-shortcut"
             onClick={onClaudeWeb}
@@ -395,6 +406,25 @@ export function WorkspaceSidebar({
             <img src={claudeLogo} width="18" height="18" alt="" />
           </button>
         </div>
+        {browsersOpen && browsers.length > 0 && <div className="account-desktop-list">
+          {browsers.map(item => {
+            const name = desktopTitle(item);
+            const selected = desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only);
+            return <div key={item.id} className={"account-desktop-row" + (selected ? " active" : "")}>
+              <button className="sidebar-link" title={name} disabled={!ready || busy || !!accountDesktops.pending}
+                onClick={() => accountDesktops.act(item, "browser")}>
+                <Globe2 size={16} /><span className="account-desktop-label">{name}</span>
+                {item.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
+              </button>
+              {item.browser_only && item.running && <div className="terminal-row-actions">
+                <button className="icon-button" aria-label={tr("关闭 {0}", name)} title={tr("关闭 {0}", name)}
+                  disabled={busy || !!accountDesktops.pending} onClick={event => accountDesktops.act(item, "stop", false, false, event.currentTarget)}>
+                  <Power size={14} />
+                </button>
+              </div>}
+            </div>;
+          })}
+        </div>}
         {accountDesktops ? (
           <DesktopList
             model={accountDesktops}
@@ -539,10 +569,11 @@ export function WorkspaceSidebar({
                     const more = event.currentTarget.parentElement?.querySelector(".project-more-button") || event.currentTarget;
                     openProjectMenu(path, more, { x: event.clientX, y: event.clientY });
                   }}
+                  onPointerUpCapture={rememberDragRelease}
                   onPointerDown={event => {
                     if (event.button !== 0 || !event.isPrimary) return;
                     suppressProjectClick.current = false;
-                    if (projects.length < 2) return;
+                    if (projects.length < 2 || reorderedTap(event)) return;
                     projectPointer.current = { path, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
                     event.currentTarget.setPointerCapture(event.pointerId);
                   }}
