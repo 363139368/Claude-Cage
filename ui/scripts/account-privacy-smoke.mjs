@@ -84,6 +84,20 @@ try {
     assert.equal(await panel.getByRole("alert").filter({ hasText: "读取 普通终端账号 的登录失败" }).count(), 1);
   };
   await showAccounts.click();
+  // A second window can turn privacy on while a browser label is being edited.
+  await panel.getByRole("button", { name: "添加账号", exact: true }).click();
+  await panel.getByRole("button", { name: "先在浏览器核验出口", exact: true }).click();
+  const browserName = panel.getByRole("textbox", { name: "账号浏览器名称" });
+  const createBrowser = panel.getByRole("button", { name: "创建并打开浏览器" });
+  await browserName.fill(draft);
+  await setHiddenElsewhere(true);
+  await page.getByRole("article", { name: "#12", exact: true }).waitFor();
+  assertHidden(await panel.innerHTML(), [draft], "new browser name");
+  assert.equal(await browserName.count(), 0);
+  assert.equal(await createBrowser.isEnabled(), false);
+  await toggle.click();
+  assert.equal(await browserName.inputValue(), draft);
+  await panel.locator(".claude-add-form").getByRole("button", { name: "取消" }).click();
   const card = page.getByRole("article", { name: "#12 Personal alias", exact: true });
   await card.getByRole("button", { name: "设置", exact: true }).click();
   const shown = await panel.innerHTML();

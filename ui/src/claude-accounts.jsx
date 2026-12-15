@@ -522,11 +522,13 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
   const [node, setNode] = useState("");
   const [browserFirst, setBrowserFirst] = useState(false);
   const [browserLabel, setBrowserLabel] = useState("");
+  const browserNameHidden = browserFirst && store.hideNames;
   const nodeAvailable = !node || proxySources.some(source => source.nodes.some(n => n.id === node && !n.blocked_reason && !n.relay_required));
   const [requestingUsage, setRequestingUsage] = useState(false);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
-  const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected }, tr) : showText, [store.hideNames, accounts, detected, tr]);
+  const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected,
+    values: [[browserLabel, tr("Claude 账号")]] }, tr) : showText, [store.hideNames, accounts, detected, browserLabel, tr]);
   const reorderable = store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
   const applyOrder = (order) => {
     perform(() => load({ action: "scheduling", scheduling: store.scheduling, order }));
@@ -690,7 +692,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     )}
     {adding && <form className="claude-add-form" onSubmit={e=>{
       e.preventDefault();
-      if (!nodeAvailable) return;
+      if (!nodeAvailable || browserNameHidden) return;
       perform(async () => {
         if (browserFirst) {
           const entry = await api("/claude-account-browsers", { label: browserLabel, proxy_node_id: node });
@@ -704,15 +706,17 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
       });
     }}>
       {browserFirst && <label>{tr("账号浏览器名称")}
-        <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />
+        {browserNameHidden
+          ? <span>{tr("隐藏 Claude 账号名和邮箱")}</span>
+          : <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />}
       </label>}
       {desktopNetwork && !!proxySources.length && <label>{tr("账号出口")}<InlineSelect aria-label={tr("新账号出口")} value={node} onValueChange={setNode}>
         <option value="">{tr("跟随环境出口")}</option>
         {proxySources.map(source=><optgroup key={source.id} label={source.name}>{source.nodes.map(n=><option value={n.id} key={n.id} disabled={Boolean(n.blocked_reason || n.relay_required)}>{n.blocked_reason ? tr("{0}（需迁移）", n.name) : n.name}</option>)}</optgroup>)}
       </InlineSelect></label>}
-      <div><button className="primary" disabled={busy || !!environment || !nodeAvailable || browserFirst && !browserLabel.trim()}>
+      <div><button className="primary" disabled={busy || !!environment || !nodeAvailable || browserNameHidden || browserFirst && !browserLabel.trim()}>
         {tr(browserFirst ? "创建并打开浏览器" : "开始授权")}</button>
-        {desktopNetwork && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
+        {desktopNetwork && (browserFirst || !store.hideNames) && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
           {tr(browserFirst ? "直接授权" : "先在浏览器核验出口")}
         </button>}
         <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>
