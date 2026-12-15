@@ -22,6 +22,8 @@ const desktops = {
     { id: "default", number: 0, label: "默认 Desktop", running: false },
     { id: "b".repeat(24), account_id: "a".repeat(24), number: 1, label: "Private desk one", running: false },
     { id: "c".repeat(24), number: 2, label: "private-two@example.invalid", running: false },
+    { id: "d".repeat(24), number: 3, label: "Private browser", running: true,
+      browser_standalone: true, browser_profile: true, browser_only: true },
   ],
 };
 const draft = "Draft alias";
@@ -158,6 +160,19 @@ try {
   assertHidden(await maskedDelete.innerHTML(), ["Private desk one"], "delete confirmation");
   await maskedDelete.getByRole("button", { name: "取消", exact: true }).click();
   await setHiddenElsewhere(false);
+
+  // A second window can enable masking while the close hint is still visible.
+  const browsers = page.getByRole("button", { name: "账号浏览器", exact: true });
+  await browsers.click();
+  await page.getByRole("button", { name: "#03 Private browser", exact: true }).hover();
+  await page.getByRole("button", { name: "关闭 #03 Private browser" }).hover();
+  await page.getByRole("tooltip", { name: "关闭 #03 Private browser" }).waitFor();
+  await setHiddenElsewhere(true);
+  await page.getByRole("button", { name: "#03 Claude 账号", exact: true }).waitFor();
+  assertHidden(await page.locator("body").innerHTML(), ["Private browser"], "browser sidebar and close hint");
+  await setHiddenElsewhere(false);
+  await page.getByRole("button", { name: "#03 Private browser", exact: true }).waitFor();
+  await browsers.click();
 
   // The panel was opened twice, once before and once after the reload.
   assert.equal(panelReads.length, 2, "each panel opening reads the registry once");
