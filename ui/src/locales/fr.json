@@ -242,6 +242,8 @@
   "仅允许经节点转发的 IPv4 TCP 和 DNS；公网 UDP、IPv6、ICMP 持续阻断。切换会关闭旧网络连接并重新检查出口。": "Seuls le TCP IPv4 et le DNS relayés par le nœud sont autorisés ; l'UDP public, l'IPv6 et l'ICMP restent bloqués. Le changement ferme les anciennes connexions réseau et revérifie la sortie.",
   "仅在你的操作下传递文本": "Transmet du texte uniquement sur votre action",
   "仅手动更新": "Mises à jour manuelles uniquement",
+  "仅手动查询额度": "Vérifier le quota uniquement sur demande",
+  "点击“检查状态”更新额度。没有有效读数时，自动接续会等待。": "Cliquez sur « Vérifier l'état » pour actualiser le quota. Le changement automatique de compte attendra que des données valides soient disponibles.",
   "仅手动选择": "Sélection manuelle uniquement",
   "仅提取时间、模型、入口分类及四类 Token 计数，不保存对话、代码或密钥。总量包含输入、输出、缓存读取和缓存写入；它不能直接换算成订阅剩余额度或实际费用。": "N'extrait que l'heure, le modèle, la catégorie d'accès et les quatre types de comptage de Tokens ; les conversations, le code et les clés ne sont pas enregistrés. Le total inclut entrée, sortie, lecture du cache et écriture du cache ; il ne se convertit pas directement en quota d'abonnement restant ni en coût réel.",
   "仅本机虚拟机支持调整存储位置": "Seule la machine virtuelle locale permet de changer l'emplacement de stockage",

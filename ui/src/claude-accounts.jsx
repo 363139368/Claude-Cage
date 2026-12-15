@@ -525,6 +525,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
   const browserNameHidden = browserFirst && store.hideNames;
   const nodeAvailable = !node || proxySources.some(source => source.nodes.some(n => n.id === node && !n.blocked_reason && !n.relay_required));
   const [requestingUsage, setRequestingUsage] = useState(false);
+  const manualUsageOnly = Boolean(store.scheduling.manual_usage_only);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
   const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected,
@@ -593,8 +594,9 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     const openPanel = () => {
       if (requested || document.hidden) return;
       requested = true;
-      setRequestingUsage(running);
-      if (running) {
+      const queryUsage = running && !manualUsageOnly;
+      setRequestingUsage(queryUsage);
+      if (queryUsage) {
         load({ action: "usage_panel" })
           .catch(() => {})
           .finally(() => { if (mounted) setRequestingUsage(false); });
@@ -603,11 +605,12 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     openPanel();
     document.addEventListener("visibilitychange", openPanel);
     return () => { mounted = false; document.removeEventListener("visibilitychange", openPanel); };
-  }, [load, running]);
+  }, [load, running, manualUsageOnly]);
   useEffect(() => {
+    if (manualUsageOnly && !checking && !enrollmentID) return;
     const timer = setInterval(() => { if (!document.hidden) load(undefined, true); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
-  }, [load, checking]);
+  }, [load, checking, enrollmentID, manualUsageOnly]);
   const perform = async (operation) => {
     if (busy) return;
     setBusy(true);
@@ -687,6 +690,15 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
             <option value="ask">{tr("每次询问")}</option><option value="allow">{tr("额度耗尽后自动接续")}</option><option value="wait">{tr("始终等待原账号")}</option>
           </InlineSelect></label>
         </div>
+        <label className="check-line">
+          <input type="checkbox" checked={manualUsageOnly} disabled={busy}
+            onChange={(event) => {
+              const manual_usage_only = event.target.checked;
+              perform(() => load({ action: "scheduling", scheduling: { ...store.scheduling, manual_usage_only } }));
+            }} />
+          {tr("仅手动查询额度")}
+        </label>
+        {manualUsageOnly && <p className="claude-order-hint">{tr("点击“检查状态”更新额度。没有有效读数时，自动接续会等待。")}</p>}
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}

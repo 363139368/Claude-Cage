@@ -382,6 +382,18 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 		}
 	}
 	setPolicy("allow", "wait")
+	list.Scheduling.ManualUsageOnly = true
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	s.maybeSwitchClaudeAccount(ctx, newID, &lastUsage, nil)
+	if probes.Load() != 0 || !lastUsage.IsZero() {
+		t.Fatal("manual usage mode allowed an automatic rate-limit check")
+	}
+	list.Scheduling.ManualUsageOnly = false
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(logPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
