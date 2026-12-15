@@ -43,6 +43,7 @@ type terminalSession struct {
 	loginLinkMu           sync.Mutex
 	loginLinkCleanup      sync.Once
 	claudeAccountSource   string
+	worktree              string // Claude Code worktree name of the session it serves.
 	cmd                   *exec.Cmd
 	file                  terminalPTY
 	history               []byte
@@ -122,6 +123,7 @@ func (t *terminalSession) summary() map[string]any {
 	return map[string]any{"id": t.id, "title": t.title, "closed": closed, "workspace": t.workspace, "kind": t.kind,
 		"claude_account_id": t.claudeAccountID, "claude_account_source": t.claudeAccountSource, "cli_session_id": t.sharedID, "paused": t.paused,
 		"background_login": t.backgroundLogin, "login_notice": t.loginNotice, "cli_starting": t.cliStartupPendingLocked(), "host_input": t.hostInput,
+		"worktree": t.worktree,
 		// generation distinguishes a login tab from the terminal that later
 		// replaces it under the same ID; bulk actions name both values.
 		"host_started": t.hostStarted, "generation": t.creationOrder,
