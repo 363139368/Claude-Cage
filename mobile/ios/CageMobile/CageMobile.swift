@@ -260,14 +260,9 @@ final class ConnectionModel: ObservableObject {
         navigationDelegates[id] = delegate
         devices.append(ConnectedDevice(id: id, name: "已连接电脑", host: host, connection: connection, webView: web))
         selectDevice(id)
-        var launch = connection.launchURL
-        if openArchivedAfterConnect {
-            var parts = URLComponents(url: launch, resolvingAgainstBaseURL: false)!
-            parts.queryItems = (parts.queryItems ?? []) + [URLQueryItem(name: "page", value: "archived")]
-            launch = parts.url!
-            openArchivedAfterConnect = false
-        }
-        web.load(URLRequest(url: launch))
+        let entry = WorkspaceNavigation.entry(connection.launchURL, archived: openArchivedAfterConnect)
+        openArchivedAfterConnect = false
+        web.load(URLRequest(url: entry))
     }
     private var navigationDelegates: [String: WKNavigationDelegate] = [:]
     private func deviceScript(_ current: String) -> String {
@@ -436,7 +431,8 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
     private let renew: () -> URL?
     private let unavailable: () -> Void
     private var suspended = false
-    private var needsEntry = false
+    private enum Destination { case workspace, archived }
+    private var pending: Destination?
     private var recovery: WKNavigation?
     private var generation = 0
 
@@ -444,6 +440,9 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
         self.origin = origin
         self.renew = renew
         self.unavailable = unavailable
+    }
+    static func entry(_ launch: URL, archived: Bool) -> URL {
+        archived ? launch.appending(queryItems: [URLQueryItem(name: "page", value: "archived")]) : launch
     }
     private func local(_ url: URL) -> Bool {
         url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port &&
@@ -455,14 +454,16 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
     }
     func suspend() {
         suspended = true
-        if recovery != nil {needsEntry = true}
         generation += 1
     }
     func resume(_ webView: WKWebView) {
         suspended = false
-        if needsEntry {
-            needsEntry = false
+        if let pending {
             recovery = nil
+            restore(webView, destination: pending)
+            return
+        }
+        if let url = webView.url, local(url), url.path == "/link-bootstrap", !webView.isLoading {
             restore(webView)
             return
         }
@@ -479,12 +480,17 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
             }
         }
     }
-    private func restore(_ webView: WKWebView) {
+    private func restore(_ webView: WKWebView, destination: Destination? = nil) {
         generation += 1
-        guard !suspended else {needsEntry = true; return}
+        let target = destination ?? (webView.url?.query == "page=archived" ? .archived : .workspace)
+        pending = target
+        guard !suspended else {return}
         // Only retry once until a workspace document has loaded successfully.
-        guard recovery == nil, let entry = renew(), local(entry),
-              let next = webView.load(URLRequest(url: entry)) else {unavailable(); return}
+        guard recovery == nil, let launch = renew(), local(launch),
+              let next = webView.load(URLRequest(url: Self.entry(launch, archived: target == .archived))) else {
+            unavailable()
+            return
+        }
         recovery = next
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -495,7 +501,7 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
         if response.isForMainFrame, workspace(response.response.url),
            (response.response as? HTTPURLResponse)?.statusCode == 401 {
             decisionHandler(.cancel)
-            restore(webView)
+            restore(webView, destination: response.response.url?.query == "page=archived" ? .archived : .workspace)
             return
         }
         decisionHandler(.allow)
@@ -507,13 +513,13 @@ private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if workspace(webView.url) && navigation === recovery {
             recovery = nil
-            needsEntry = false
+            pending = nil
         }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         // Cancelling the original 401 also reports a failure, after restore() has started.
-        if let recovery, navigation === recovery, (error as NSError).code != NSURLErrorCancelled {
-            if suspended {needsEntry = true} else {unavailable()}
+        if let recovery, navigation === recovery, !suspended, (error as NSError).code != NSURLErrorCancelled {
+            unavailable()
         }
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -890,7 +896,7 @@ struct CageMobileApp: App {
             NavigationStack {
                 Group {
                     if model.showingWorkspace, let device = model.selectedDevice {
-                        Workspace(webView: device.webView).id(device.id)
+                        Workspace(webView: device.webView).id(ObjectIdentifier(device.webView))
                     } else {
                         home
                     }
@@ -929,6 +935,10 @@ struct CageMobileApp: App {
                         }
                         Button {pairing = true} label: {
                             ActionLabel(title: "连接电脑", symbol: "desktopcomputer", height: 60)
+                        }
+                        if !model.status.isEmpty {
+                            Text(model.status).font(.footnote).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
                         }
                     }.frame(maxWidth: 276).padding(.top, 32)
                     Spacer(minLength: 12)
