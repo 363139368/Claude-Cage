@@ -110,6 +110,7 @@ final class ConnectionModel: ObservableObject {
                     self.imported = nil; self.invitation = nil; self.hasInvitation = false
                     self.hasSaved = true; self.needsTrust = false; self.verified = false
                     let hostID = saved.host.relay + "|" + saved.host.pin
+                    self.lastSessionRecovery.removeValue(forKey: hostID)
                     if self.devices.contains(where: {$0.id == hostID}) {self.disconnectDevice(hostID)}
                     self.connect()
                 } catch { self.status = error.localizedDescription }
@@ -159,6 +160,7 @@ final class ConnectionModel: ObservableObject {
         UserDefaults.standard.removeObject(forKey: trustKey)
         trusted = nil; imported = nil; invitation = nil; relay = UserDefaults.standard.string(forKey:"preferred-relay") ?? CMConnection.defaultRelay(); pin = ""
         hasSaved = false; needsTrust = false; verified = false; hasInvitation = false
+        lastSessionRecovery.removeAll()
         status = "已忘记主机。"
     }
     func connect() {
@@ -182,6 +184,7 @@ final class ConnectionModel: ObservableObject {
         guard item != nil || hasSaved else { status = "请导入连接文件或有效的临时邀请。"; return }
         if let item, (item.expiry ?? .distantPast) <= Date() { invitation = nil; hasInvitation = false; status = "临时邀请已过期，请重新连接或导入新邀请。"; return }
         guard let directory = Bundle.main.url(forResource: "mobile-ui", withExtension: nil) else { status = "安装包缺少工作台资源。"; return }
+        lastSessionRecovery.removeValue(forKey: host.relay + "|" + host.pin)
         invitation = nil; hasInvitation = false; connecting = true; generation += 1
         let attempt = generation
         status = "正在验证电脑并连接…"
@@ -241,7 +244,10 @@ final class ConnectionModel: ObservableObject {
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.applicationNameForUserAgent = "CageMobile/1"
-        let delegate = WorkspaceNavigation(connection.launchURL)
+        let delegate = WorkspaceNavigation(connection.launchURL) { [weak self, weak connection] in
+            guard let self, let connection else {return}
+            self.handleWebViewSessionLost(id: id, connection: connection)
+        }
         config.userContentController.add(DeviceWebBridge(model: self, id: id, origin: connection.launchURL), name: "cageDevices")
         config.userContentController.addUserScript(WKUserScript(source: deviceScript(id), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
@@ -282,6 +288,9 @@ final class ConnectionModel: ObservableObject {
     }
     func disconnectDevice(_ id: String) {
         guard let old = devices.first(where: {$0.id == id}) else {return}
+        if let connection = old.connection {
+            expiredWebViews.remove(ObjectIdentifier(connection))
+        }
         old.webView.stopLoading(); old.webView.navigationDelegate = nil
         old.webView.configuration.userContentController.removeScriptMessageHandler(forName: "cageDevices")
         devices.removeAll {$0.id == id}; navigationDelegates.removeValue(forKey: id)
@@ -303,8 +312,12 @@ final class ConnectionModel: ObservableObject {
         connect()
     }
     private var didBackground = false
+    private var resumingForeground = false
     private var lifecycleGeneration = 0
     private var workspaceRevision = 0
+    private var expiredWebViews: Set<ObjectIdentifier> = []
+    private var lastSessionRecovery: [String: Date] = [:]
+    private static let sessionRecoveryCooldown: TimeInterval = 15
     private func connectSavedHost(_ host: Host) {
         guard !connecting,
               let directory = Bundle.main.url(forResource: "mobile-ui", withExtension: nil) else {
@@ -344,6 +357,7 @@ final class ConnectionModel: ObservableObject {
     }
     func handleBackground() {
         didBackground = true
+        resumingForeground = false
         lifecycleGeneration += 1
         let connections = devices.compactMap(\.connection)
         guard !connections.isEmpty else {return}
@@ -365,6 +379,9 @@ final class ConnectionModel: ObservableObject {
         }
     }
     func handleForeground() {
+        handleForeground(now: Date())
+    }
+    func handleForeground(now: Date) {
         guard didBackground else {return}
         didBackground = false
         lifecycleGeneration += 1
@@ -372,6 +389,7 @@ final class ConnectionModel: ObservableObject {
         let snapshot = devices
         let originallySelectedID = showingWorkspace ? selectedDeviceID : nil
         guard !snapshot.isEmpty else {return}
+        resumingForeground = true
         linkQueue.async {
             var results: [(ConnectedDevice, CMConnection, Bool)] = []
             results.reserveCapacity(snapshot.count)
@@ -381,30 +399,63 @@ final class ConnectionModel: ObservableObject {
             }
             DispatchQueue.main.async {
                 guard self.lifecycleGeneration == lifecycle, !self.didBackground else {return}
+                self.resumingForeground = false
                 // Removing the selected device can automatically select a different one.
                 let stillSelected = self.showingWorkspace && self.selectedDeviceID == originallySelectedID
                 var reconnectHost: Host?
+                var reconnectID: String?
+                var reconnectFromWebView = false
                 var anyExpired = false
                 for (device, connection, ok) in results {
                     guard let current = self.devices.first(where: {$0.id == device.id}),
                           current.connection === connection else {continue}
-                    if ok {
+                    let webViewExpired = self.expiredWebViews.remove(ObjectIdentifier(connection)) != nil
+                    if ok && !webViewExpired {
                         current.webView.evaluateJavaScript("window.dispatchEvent(new Event('online'))")
                     } else {
                         anyExpired = true
                         if stillSelected && device.id == originallySelectedID {
                             reconnectHost = device.host
+                            reconnectID = device.id
+                            reconnectFromWebView = ok && webViewExpired
                         }
                         self.disconnectDevice(device.id)
                     }
                 }
                 guard !self.connecting else {return}
-                if let host = reconnectHost, (try? HostKeychain.read(host: host)) != nil {
+                let canAutoReconnect = !reconnectFromWebView || reconnectID.flatMap { self.lastSessionRecovery[$0] }.map {
+                    now.timeIntervalSince($0) >= Self.sessionRecoveryCooldown
+                } ?? true
+                if canAutoReconnect, let host = reconnectHost, (try? HostKeychain.read(host: host)) != nil {
+                    if reconnectFromWebView, let id = reconnectID {
+                        self.lastSessionRecovery[id] = now
+                    }
                     self.connectSavedHost(host)
                 } else if anyExpired {
-                    self.status = "部分设备的连接已失效，请重新连接。"
+                    self.status = reconnectFromWebView ? "工作区会话已重置，请重新连接。" : "部分设备的连接已失效，请重新连接。"
                 }
             }
+        }
+    }
+    func handleWebViewSessionLost(id: String, connection: CMConnection, now: Date = Date()) {
+        guard let current = devices.first(where: {$0.id == id}),
+              current.connection === connection else {return}
+        if didBackground || resumingForeground {
+            expiredWebViews.insert(ObjectIdentifier(connection))
+            return
+        }
+        let wasSelected = showingWorkspace && selectedDeviceID == id
+        let host = current.host
+        disconnectDevice(id)
+        guard !connecting else {return}
+        let canAutoReconnect = lastSessionRecovery[id].map {
+            now.timeIntervalSince($0) >= Self.sessionRecoveryCooldown
+        } ?? true
+        if wasSelected, canAutoReconnect, let host, (try? HostKeychain.read(host: host)) != nil {
+            lastSessionRecovery[id] = now
+            connectSavedHost(host)
+        } else {
+            status = wasSelected ? "工作区会话已重置，请重新连接。" : "部分设备的连接已失效，请重新连接。"
         }
     }
     func startPreview() {
@@ -423,13 +474,37 @@ final class ConnectionModel: ObservableObject {
 
 private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
     let origin: URL
-    init(_ origin: URL) {self.origin = origin}
+    let onSessionLost: () -> Void
+    init(_ origin: URL, onSessionLost: @escaping () -> Void = {}) {
+        self.origin = origin
+        self.onSessionLost = onSessionLost
+    }
+    private func isSameOrigin(_ url: URL?) -> Bool {
+        guard let url, url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
+              url.user == nil, url.password == nil else {return false}
+        return true
+    }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard let url = action.request.url, action.targetFrame?.isMainFrame == true,
-              url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
-              url.user == nil, url.password == nil else {decisionHandler(.cancel); return}
+        guard action.targetFrame?.isMainFrame == true, isSameOrigin(action.request.url) else {
+            decisionHandler(.cancel); return
+        }
         decisionHandler(.allow)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if navigationResponse.isForMainFrame,
+           let response = navigationResponse.response as? HTTPURLResponse,
+           response.statusCode == 401,
+           isSameOrigin(response.url) {
+            decisionHandler(.cancel)
+            onSessionLost()
+            return
+        }
+        decisionHandler(.allow)
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        onSessionLost()
     }
 }
 
@@ -799,7 +874,7 @@ struct CageMobileApp: App {
             NavigationStack {
                 Group {
                     if model.showingWorkspace, let device = model.selectedDevice {
-                        Workspace(webView: device.webView).id(device.id)
+                        Workspace(webView: device.webView).id(ObjectIdentifier(device.webView))
                     } else {
                         home
                     }
@@ -838,6 +913,11 @@ struct CageMobileApp: App {
                         }
                         Button {pairing = true} label: {
                             ActionLabel(title: "连接电脑", symbol: "desktopcomputer", height: 60)
+                        }
+                        if !model.status.isEmpty {
+                            Text(model.status).font(.footnote).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.updatesFrequently)
                         }
                     }.frame(maxWidth: 276).padding(.top, 32)
                     Spacer(minLength: 12)

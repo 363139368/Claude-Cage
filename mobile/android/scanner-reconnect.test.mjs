@@ -176,12 +176,15 @@ final class DispatchQueue {
 }
 ${part(src,"struct ConnectedDevice:", "final class DeviceWebBridge")}
 final class Probe {
-    var didBackground=true,lifecycleGeneration=0,showingWorkspace=true,connecting=false,generation=0,workspaceRevision=0
+    var didBackground=true,resumingForeground=false,lifecycleGeneration=0,showingWorkspace=true,connecting=false,generation=0,workspaceRevision=0
     var status="",selectedDeviceID:String?="A",session:CMConnection?
     let linkQueue=DispatchQueue()
     var devices:[ConnectedDevice]=[]
     var selectedDevice:ConnectedDevice?{devices.first{$0.id==selectedDeviceID}}
     var navigationDelegates:[String:String]=[:]
+    var expiredWebViews:Set<ObjectIdentifier>=[]
+    var lastSessionRecovery:[String:Date]=[:]
+    static let sessionRecoveryCooldown:TimeInterval=15
     func publishDevices(){}
     func addDevice(_ c:CMConnection,host:Host){session=c;selectedDeviceID=host.pin;showingWorkspace=true}
     ${part(src,"func leaveWorkspace()", "func openArchivedSessions()")}
@@ -219,6 +222,246 @@ for mode in ["active","both","switch","leave","lateSwitch","lateLeave","inactive
     precondition(a.connection!.closed == (!a.connection!.ok && mode != "replaced"),mode)
     if restore{precondition(p.session === CMConnection.restored,mode)}
 }`, { swift: true });
+});
+
+test("iOS recovers from WebContent termination and main-frame 401 without getting stuck (#1769)", { skip: process.platform !== "darwin" }, t => {
+  const src = readFileSync(join(here, "../ios/CageMobile/CageMobile.swift"), "utf8");
+  // Verify WorkspaceNavigation compiles against Apple's real WebKit SDK and fires on process termination.
+  run(t, String.raw`
+import Foundation
+import WebKit
+
+${part(src, "private final class WorkspaceNavigation:", "private struct Workspace:")}
+
+do {
+    let origin = URL(string: "http://127.0.0.1:43210/link-bootstrap#secret")!
+    var lostCount = 0
+    let nav = WorkspaceNavigation(origin) { lostCount += 1 }
+    let delegate: WKNavigationDelegate = nav
+    let webView = WKWebView()
+    delegate.webViewWebContentProcessDidTerminate?(webView)
+    precondition(lostCount == 1, "expected webViewWebContentProcessDidTerminate to trigger recovery")
+}
+`, { swift: true });
+
+  // Exercise the exact decidePolicyFor navigationResponse / action / didTerminate logic without touching WKNavigationResponse's ObjC++ dealloc.
+  run(t, String.raw`
+import Foundation
+
+protocol WKNavigationDelegate: AnyObject {}
+final class WKWebView {}
+final class WKFrameInfo { let isMainFrame: Bool; init(_ m: Bool) { isMainFrame = m } }
+final class WKNavigationAction {
+    let request: URLRequest
+    let targetFrame: WKFrameInfo?
+    init(url: URL, mainFrame: Bool) { request = URLRequest(url: url); targetFrame = WKFrameInfo(mainFrame) }
+}
+enum WKNavigationActionPolicy { case cancel, allow }
+final class WKNavigationResponse {
+    let isForMainFrame: Bool
+    let response: URLResponse
+    init(mainFrame: Bool, url: URL, statusCode: Int) {
+        isForMainFrame = mainFrame
+        response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: nil)!
+    }
+}
+enum WKNavigationResponsePolicy { case cancel, allow }
+
+${part(src, "private final class WorkspaceNavigation:", "private struct Workspace:")}
+
+do {
+    let origin = URL(string: "http://127.0.0.1:43210/link-bootstrap#secret")!
+    var lostCount = 0
+    let nav = WorkspaceNavigation(origin) { lostCount += 1 }
+    let webView = WKWebView()
+
+    // Same-origin main-frame 401 ("open the private local launch file") must cancel and trigger recovery.
+    var policy401: WKNavigationResponsePolicy?
+    nav.webView(webView, decidePolicyFor: WKNavigationResponse(mainFrame: true, url: URL(string: "http://127.0.0.1:43210/")!, statusCode: 401)) {
+        policy401 = $0
+    }
+    precondition(policy401 == .cancel && lostCount == 1, "expected same-origin main-frame 401 to cancel and trigger recovery")
+
+    // Same-origin main-frame 401 on /?page=archived must also cancel and trigger recovery.
+    var policyArchived401: WKNavigationResponsePolicy?
+    nav.webView(webView, decidePolicyFor: WKNavigationResponse(mainFrame: true, url: URL(string: "http://127.0.0.1:43210/?page=archived")!, statusCode: 401)) {
+        policyArchived401 = $0
+    }
+    precondition(policyArchived401 == .cancel && lostCount == 2, "expected archived-page 401 to cancel and trigger recovery")
+
+    // Normal 200 response must be allowed without triggering recovery.
+    var policy200: WKNavigationResponsePolicy?
+    nav.webView(webView, decidePolicyFor: WKNavigationResponse(mainFrame: true, url: URL(string: "http://127.0.0.1:43210/")!, statusCode: 200)) {
+        policy200 = $0
+    }
+    precondition(policy200 == .allow && lostCount == 2, "expected 200 to allow without recovery")
+
+    // Subframe 401 must not trigger main workspace recovery.
+    var policySubframe: WKNavigationResponsePolicy?
+    nav.webView(webView, decidePolicyFor: WKNavigationResponse(mainFrame: false, url: URL(string: "http://127.0.0.1:43210/")!, statusCode: 401)) {
+        policySubframe = $0
+    }
+    precondition(policySubframe == .allow && lostCount == 2, "expected subframe 401 to be ignored")
+
+    // Cross-origin 401 must not trigger recovery for this device.
+    var policyOtherPort: WKNavigationResponsePolicy?
+    nav.webView(webView, decidePolicyFor: WKNavigationResponse(mainFrame: true, url: URL(string: "http://127.0.0.1:9999/")!, statusCode: 401)) {
+        policyOtherPort = $0
+    }
+    precondition(policyOtherPort == .allow && lostCount == 2, "expected cross-origin 401 to be ignored")
+
+    // WebContent process termination must trigger recovery.
+    nav.webViewWebContentProcessDidTerminate(webView)
+    precondition(lostCount == 3, "expected webViewWebContentProcessDidTerminate to trigger recovery")
+}
+`, { swift: true });
+
+  run(t, String.raw`
+import Foundation
+struct Host:Equatable { let pin:String; let relay="relay" }
+enum InputError:Error { case unavailable }
+struct Bundle {
+    static let main=Bundle()
+    let path=""
+    func url(forResource:String,withExtension:String?)->Bundle?{self}
+}
+struct HostKeychain {
+    let host:Host
+    var lookup:String{"lookup-"+host.pin}
+    static var savedA=true
+    static func read(host:Host)throws->HostKeychain?{savedA || host.pin=="B" ? HostKeychain(host:host) : nil}
+}
+final class CMConnection {
+    static var restored:[CMConnection]=[]
+    static func connectSaved(relay:String,lookup:String,pin:String,assets:String)throws->CMConnection{
+        precondition(pin=="A" && lookup=="lookup-A", "unexpected reconnect target: \(pin)")
+        let c=CMConnection(true); restored.append(c); return c
+    }
+    let ok:Bool
+    var closed=false
+    init(_ ok:Bool){self.ok=ok}
+    func resume()->Bool{ok}
+    func suspend(){}
+    func close(){precondition(!closed);closed=true}
+}
+final class WKWebView {
+    func stopLoading(){}
+    var navigationDelegate:String?
+    var configuration:WKWebView{self}
+    var userContentController:WKWebView{self}
+    func removeScriptMessageHandler(forName:String){}
+    func evaluateJavaScript(_ script:String){}
+}
+final class DispatchQueue {
+    static let main=DispatchQueue()
+    static func global()->DispatchQueue{main}
+    var actions:[()->Void]=[]
+    func async(_ action:@escaping ()->Void){actions.append(action)}
+    func flush(){while !actions.isEmpty{actions.removeFirst()()}}
+}
+${part(src,"struct ConnectedDevice:", "final class DeviceWebBridge")}
+final class Probe {
+    var didBackground=false,resumingForeground=false,lifecycleGeneration=0,showingWorkspace=true,connecting=false,generation=0,workspaceRevision=0
+    var status="",selectedDeviceID:String?="A",session:CMConnection?
+    let linkQueue=DispatchQueue()
+    var devices:[ConnectedDevice]=[]
+    var selectedDevice:ConnectedDevice?{devices.first{$0.id==selectedDeviceID}}
+    var navigationDelegates:[String:String]=[:]
+    var expiredWebViews:Set<ObjectIdentifier>=[]
+    var lastSessionRecovery:[String:Date]=[:]
+    static let sessionRecoveryCooldown:TimeInterval=15
+    func publishDevices(){}
+    func addDevice(_ c:CMConnection,host:Host){
+        let d=ConnectedDevice(id:host.pin,name:host.pin,host:host,connection:c,webView:WKWebView())
+        devices.append(d); session=c; selectedDeviceID=host.pin; showingWorkspace=true
+    }
+    ${part(src,"func leaveWorkspace()", "func openArchivedSessions()")}
+    ${part(src,"func selectDevice(", "func nameDevice(")}
+    ${part(src,"func disconnectDevice(", "func disconnect()")}
+    ${part(src,"private func connectSavedHost(", "func handleBackground()")}
+    ${part(src,"func handleForeground()", "func startPreview()")}
+}
+func device(_ id:String,_ ok:Bool=true,savedHost:Bool=true)->ConnectedDevice{
+    ConnectedDevice(id:id,name:id,host:savedHost ? Host(pin:id) : nil,connection:CMConnection(ok),webView:WKWebView())
+}
+let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+// 1. Foreground session loss on selected saved device disconnects old connection and auto-reconnects.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=true
+    let p=Probe(); let a=device("A", true); p.devices=[a]; p.session=a.connection
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    precondition(p.devices.isEmpty && !p.showingWorkspace && p.connecting, "must exit dead workspace while reconnecting")
+    p.linkQueue.flush(); DispatchQueue.main.flush(); p.linkQueue.flush()
+    precondition(a.connection!.closed, "old connection must be closed on session loss")
+    precondition(CMConnection.restored.count == 1 && p.showingWorkspace && p.session === CMConnection.restored[0], "foreground recovery failed")
+    // Stale callback for closed connection must be ignored.
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0.addingTimeInterval(1))
+    precondition(p.showingWorkspace && !CMConnection.restored[0].closed, "stale connection callback disrupted active session")
+}
+
+// 2. Background termination defers recovery until handleForeground(), even if resume() returns true.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=true
+    let p=Probe(); p.didBackground=true; let a=device("A", true); p.devices=[a]; p.session=a.connection
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    precondition(!a.connection!.closed && !p.connecting && CMConnection.restored.isEmpty, "must defer recovery while backgrounded")
+    p.handleForeground(now: t0.addingTimeInterval(30))
+    p.linkQueue.flush(); DispatchQueue.main.flush(); p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(a.connection!.closed && CMConnection.restored.count == 1 && p.showingWorkspace && p.session === CMConnection.restored[0], "background eviction was not recovered on foreground")
+}
+
+// 3. Session loss firing mid-foreground-resume coordinates cleanly with handleForeground() even when B also expired.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=true
+    let p=Probe(); p.didBackground=true
+    let a=device("A", true), b=device("B", false)
+    p.devices=[a, b]; p.session=a.connection
+    p.handleForeground(now: t0)
+    // Fires while linkQueue resume is in flight: must be batched into handleForeground, not race with B's disconnect.
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    p.linkQueue.flush(); DispatchQueue.main.flush(); p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(a.connection!.closed && b.connection!.closed, "both dead connections must close")
+    precondition(CMConnection.restored.count == 1 && !CMConnection.restored[0].closed && p.showingWorkspace && p.session === CMConnection.restored[0], "mid-resume session loss raced with sibling expiry")
+}
+
+// 4. Unsaved / temporary host exits dead workspace cleanly back to Home with status message.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=false
+    let p=Probe(); let a=device("A", true); p.devices=[a]; p.session=a.connection
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(a.connection!.closed && !p.showingWorkspace && p.devices.isEmpty && CMConnection.restored.isEmpty && !p.status.isEmpty, "unsaved device must return cleanly to Home with status")
+}
+
+// 5. Unselected device loss disconnects only that device without hijacking the active workspace.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=true
+    let p=Probe(); let a=device("A", true), b=device("B", true)
+    p.devices=[a, b]; p.selectedDeviceID="B"; p.session=b.connection
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(a.connection!.closed && !b.connection!.closed && p.showingWorkspace && p.selectedDeviceID == "B" && CMConnection.restored.isEmpty, "unselected device must not hijack active workspace")
+}
+
+// 6. Repeat session loss within cooldown breaks infinite reconnect loops and allows retry after cooldown.
+do {
+    CMConnection.restored=[]; HostKeychain.savedA=true
+    let p=Probe(); let a=device("A", true); p.devices=[a]; p.session=a.connection
+    p.handleWebViewSessionLost(id: "A", connection: a.connection!, now: t0)
+    p.linkQueue.flush(); DispatchQueue.main.flush(); p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(CMConnection.restored.count == 1 && p.showingWorkspace)
+    let second = CMConnection.restored[0]
+    p.handleWebViewSessionLost(id: "A", connection: second, now: t0.addingTimeInterval(5))
+    p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(second.closed && !p.showingWorkspace && CMConnection.restored.count == 1 && !p.status.isEmpty, "cooldown must break repeat reconnect loop")
+    // After cooldown expires, automatic recovery works again.
+    let third = device("A", true); p.devices=[third]; p.selectedDeviceID="A"; p.showingWorkspace=true; p.session=third.connection
+    p.handleWebViewSessionLost(id: "A", connection: third.connection!, now: t0.addingTimeInterval(20))
+    p.linkQueue.flush(); DispatchQueue.main.flush(); p.linkQueue.flush(); DispatchQueue.main.flush()
+    precondition(third.connection!.closed && CMConnection.restored.count == 2 && p.showingWorkspace, "recovery should resume after cooldown")
+}
+`, { swift: true });
 });
 
 test("Android consumes only frames from the current camera", {
