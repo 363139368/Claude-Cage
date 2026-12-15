@@ -1,5 +1,6 @@
 import { desktopTitle } from "./account-desktop-state.mjs";
 import { DesktopList } from "./account-desktops";
+import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
 import { shortcut } from "./platform.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -568,10 +569,11 @@ export function WorkspaceSidebar({
                     const more = event.currentTarget.parentElement?.querySelector(".project-more-button") || event.currentTarget;
                     openProjectMenu(path, more, { x: event.clientX, y: event.clientY });
                   }}
+                  onPointerUpCapture={rememberDragRelease}
                   onPointerDown={event => {
                     if (event.button !== 0 || !event.isPrimary) return;
                     suppressProjectClick.current = false;
-                    if (projects.length < 2) return;
+                    if (projects.length < 2 || reorderedTap(event)) return;
                     projectPointer.current = { path, pointerId: event.pointerId, x: event.clientX, y: event.clientY };
                     event.currentTarget.setPointerCapture(event.pointerId);
                   }}

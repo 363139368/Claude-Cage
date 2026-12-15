@@ -1,4 +1,5 @@
 import { TerminalSplitView } from "./terminal-split-view";
+import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { adjacentTerminal, containsPane, resizeTerminalSplit, splitTerminal } from "./terminal-splits.mjs";
 import { canPlaceTerminalSplit, terminalLayoutScope } from "./workspace-layout-state.mjs";
 import { savedLayoutTab, useWorkspaceLayout } from "./workspace-layout.js";
@@ -2119,7 +2120,7 @@ function App() {
     );
   const currentSidebarMax = maxSidebarWidth(typeof window !== "undefined" ? window.innerWidth : 0);
   const startSidebarResize = (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || reorderedTap(event)) return;
     event.preventDefault();
     const rtl = document.documentElement.dir === "rtl";
     sidebarDrag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: shownSidebarWidth, rtl, latest: shownSidebarWidth };
@@ -2279,6 +2280,7 @@ function App() {
             aria-valuemax={currentSidebarMax}
             aria-valuenow={shownSidebarWidth}
             onPointerDown={startSidebarResize}
+            onPointerUpCapture={rememberDragRelease}
             onPointerMove={moveSidebarResize}
             onPointerUp={finishSidebarResize}
             onPointerCancel={finishSidebarResize}
