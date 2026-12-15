@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { TerminalSquare } from "lucide-react";
 import { AgentIcon } from "./agent-icon";
 import { InlineSelect } from "./inline-select";
+import { inSelectPopup } from "./select-popup";
 import { useTranslation } from "./interface-language.mjs";
 import { TERMINAL_LIMIT } from "./session-order.mjs";
 import {
@@ -42,9 +43,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     };
     const outside = (event) => {
       if (node.contains(event.target) || anchor.contains(event.target)) return;
-      // The account list is mounted outside the scrollable sidebar.
-      const list = node.querySelector('[role="combobox"]')?.getAttribute("aria-controls");
-      if (list && document.getElementById(list)?.contains(event.target)) return;
+      if (inSelectPopup(node, event.target)) return;
       dismiss();
     };
     const keydown = (event) => {
