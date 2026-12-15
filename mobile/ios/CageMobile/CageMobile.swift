@@ -241,7 +241,16 @@ final class ConnectionModel: ObservableObject {
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.applicationNameForUserAgent = "CageMobile/1"
-        let delegate = WorkspaceNavigation(connection.launchURL)
+        let delegate = WorkspaceNavigation(connection.launchURL, renew: { [weak connection] in
+            connection?.renewLaunchURL()
+        }, unavailable: { [weak self, weak connection] in
+            guard let self, let connection,
+                  self.devices.first(where: {$0.id == id})?.connection === connection else {return}
+            if self.selectedDeviceID == id {self.leaveWorkspace()}
+            self.disconnectDevice(id)
+            self.status = "工作区已失效，请重新连接。"
+        })
+        if didBackground {delegate.suspend()}
         config.userContentController.add(DeviceWebBridge(model: self, id: id, origin: connection.launchURL), name: "cageDevices")
         config.userContentController.addUserScript(WKUserScript(source: deviceScript(id), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
@@ -345,6 +354,7 @@ final class ConnectionModel: ObservableObject {
     func handleBackground() {
         didBackground = true
         lifecycleGeneration += 1
+        for case let delegate as WorkspaceNavigation in navigationDelegates.values {delegate.suspend()}
         let connections = devices.compactMap(\.connection)
         guard !connections.isEmpty else {return}
         var taskID = UIBackgroundTaskIdentifier.invalid
@@ -389,7 +399,7 @@ final class ConnectionModel: ObservableObject {
                     guard let current = self.devices.first(where: {$0.id == device.id}),
                           current.connection === connection else {continue}
                     if ok {
-                        current.webView.evaluateJavaScript("window.dispatchEvent(new Event('online'))")
+                        (self.navigationDelegates[device.id] as? WorkspaceNavigation)?.resume(current.webView)
                     } else {
                         anyExpired = true
                         if stillSelected && device.id == originallySelectedID {
@@ -423,12 +433,93 @@ final class ConnectionModel: ObservableObject {
 
 private final class WorkspaceNavigation: NSObject, WKNavigationDelegate {
     let origin: URL
-    init(_ origin: URL) {self.origin = origin}
+    private let renew: () -> URL?
+    private let unavailable: () -> Void
+    private var suspended = false
+    private var needsEntry = false
+    private var recovery: WKNavigation?
+    private var generation = 0
+
+    init(_ origin: URL, renew: @escaping () -> URL?, unavailable: @escaping () -> Void) {
+        self.origin = origin
+        self.renew = renew
+        self.unavailable = unavailable
+    }
+    private func local(_ url: URL) -> Bool {
+        url.scheme == origin.scheme && url.host == origin.host && url.port == origin.port &&
+            url.user == nil && url.password == nil
+    }
+    private func workspace(_ url: URL?) -> Bool {
+        guard let url, local(url) else {return false}
+        return url.path == "/" || url.path == "/mobile.html"
+    }
+    func suspend() {
+        suspended = true
+        if recovery != nil {needsEntry = true}
+        generation += 1
+    }
+    func resume(_ webView: WKWebView) {
+        suspended = false
+        if needsEntry {
+            needsEntry = false
+            recovery = nil
+            restore(webView)
+            return
+        }
+        guard workspace(webView.url), !webView.isLoading, recovery == nil else {return}
+        let current = generation
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self, weak webView] cookies in
+            guard let self, let webView, webView.navigationDelegate === self,
+                  self.generation == current, !webView.isLoading, self.workspace(webView.url) else {return}
+            // This view has its own non-persistent store and only one local session.
+            if cookies.contains(where: {$0.isHTTPOnly && $0.domain == self.origin.host && $0.path == "/"}) {
+                webView.evaluateJavaScript("window.dispatchEvent(new Event('online'))")
+            } else {
+                self.restore(webView)
+            }
+        }
+    }
+    private func restore(_ webView: WKWebView) {
+        generation += 1
+        guard !suspended else {needsEntry = true; return}
+        // Only retry once until a workspace document has loaded successfully.
+        guard recovery == nil, let entry = renew(), local(entry),
+              let next = webView.load(URLRequest(url: entry)) else {unavailable(); return}
+        recovery = next
+    }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        restore(webView)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if response.isForMainFrame, workspace(response.response.url),
+           (response.response as? HTTPURLResponse)?.statusCode == 401 {
+            decisionHandler(.cancel)
+            restore(webView)
+            return
+        }
+        decisionHandler(.allow)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        // The bootstrap replaces itself with a new workspace navigation.
+        if recovery != nil {recovery = navigation}
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if workspace(webView.url) && navigation === recovery {
+            recovery = nil
+            needsEntry = false
+        }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        // Cancelling the original 401 also reports a failure, after restore() has started.
+        if let recovery, navigation === recovery, (error as NSError).code != NSURLErrorCancelled {
+            if suspended {needsEntry = true} else {unavailable()}
+        }
+    }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, action.targetFrame?.isMainFrame == true,
-              url.scheme == origin.scheme, url.host == origin.host, url.port == origin.port,
-              url.user == nil, url.password == nil else {decisionHandler(.cancel); return}
+              local(url) else {decisionHandler(.cancel); return}
         decisionHandler(.allow)
     }
 }
