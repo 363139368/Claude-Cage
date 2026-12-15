@@ -1,8 +1,6 @@
 // One displayed page and private debugging pipe per active phone browser.
 // The desktop process, its targets and its profile are never attached here.
 import { spawn } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
-import { defaultBrowserExecutable } from "./browser-launch.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -11,6 +9,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { phoneError, startPhoneProxy, webAddress } from "./browser-phone-network.mjs";
 import { PhoneHistoryStore } from "./browser-history.mjs";
+import { defaultBrowserExecutable, separateBrowserGroup, stopFailedBrowser } from "./browser-launch.mjs";
 
 const idleTimeout = 2 * 60 * 1000;
 const maxPhoneBrowsers = 8;
@@ -125,61 +124,14 @@ function dimensions({ width, height }) {
   return { width, height };
 }
 
-async function headlessDesktopIdentity(pipe) {
-  let probeTarget;
-  try {
-    const { userAgent } = await pipe.send("Browser.getVersion");
-    if (typeof userAgent !== "string" || !userAgent.includes("HeadlessChrome/")) return null;
-
-    // A fresh about:blank has no Client Hints API. Read native metadata on a
-    // temporary Chromium-internal page before the first website navigation.
-    const { targetId } = await pipe.send("Target.createTarget", {
-      url: "chrome://version/",
-      background: true,
-    });
-    if (!targetId) return null;
-    probeTarget = targetId;
-    const { sessionId } = await pipe.send("Target.attachToTarget", { targetId, flatten: true });
-    if (!sessionId) return null;
-    const expression = `(async () => {
-      const hints = navigator.userAgentData;
-      if (location.href !== "chrome://version/" || !hints) return null;
-      const { uaFullVersion: fullVersion, ...metadata } = await hints.getHighEntropyValues([
-        "architecture", "bitness", "fullVersionList", "model", "platformVersion",
-        "wow64", "formFactors", "uaFullVersion",
-      ]);
-      return { ...metadata, ...hints.toJSON(), fullVersion };
-    })()`;
-    const deadline = Date.now() + 1000;
-    do {
-      const { result } = await pipe.send("Runtime.evaluate", {
-        expression, awaitPromise: true, returnByValue: true,
-      }, sessionId);
-      const metadata = result?.value;
-      if (metadata?.brands?.length && metadata.fullVersionList?.length &&
-          typeof metadata.mobile === "boolean" &&
-          ["architecture", "model", "platform", "platformVersion"].every(key => typeof metadata[key] === "string")) {
-        return {
-          userAgent: userAgent.replace(/HeadlessChrome\//g, "Chrome/"),
-          userAgentMetadata: metadata,
-        };
-      }
-      await delay(40);
-    } while (Date.now() < deadline);
-  } catch {
-    // Keep Chromium's complete native identity if the probe cannot run.
-  } finally {
-    if (probeTarget) await pipe.send("Target.closeTarget", { targetId: probeTarget }).catch(() => {});
-  }
-  return null;
-}
-
 class BrowserPipe {
   constructor(binary, args, env) {
     this.calls = new Map();
     this.sequence = 0;
+    this.detached = separateBrowserGroup(binary);
     this.process = spawn(binary, args, {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
+      detached: this.detached,
       ...(env ? { env } : {}),
     });
     this.closed = new Promise(resolve => this.process.once("close", resolve));
@@ -192,8 +144,8 @@ class BrowserPipe {
     };
     this.process.on("error", disconnected);
     this.process.once("exit", disconnected);
-    for (const stream of this.process.stdio.slice(3)) stream.on("error", disconnected);
-    this.process.stdio[4].on("data", data => {
+    for (const stream of this.process.stdio.slice(3)) stream?.on("error", disconnected);
+    this.process.stdio[4]?.on("data", data => {
       let end;
       while ((end = data.indexOf(0)) !== -1) {
         buffered.push(data.subarray(0, end));
@@ -201,6 +153,7 @@ class BrowserPipe {
         try { event = JSON.parse(Buffer.concat(buffered)); } catch { disconnected(); return; }
         data = data.subarray(end + 1);
         buffered = [];
+        if (!event || typeof event !== "object") { disconnected(); return; }
         if (!event.id) { this.onEvent?.(event); continue; }
         const call = this.calls.get(event.id);
         if (!call) continue;
@@ -226,7 +179,8 @@ class BrowserPipe {
       });
     } finally { clearTimeout(timer); this.calls.delete(id); }
   }
-  async close() {
+  async close(failedStart = false) {
+    if (failedStart) return stopFailedBrowser(this.process, this.detached);
     if (!this.dead) void this.send("Browser.close").catch(() => {});
     const timeout = setTimeout(() => this.process.kill("SIGKILL"), 1800);
     try { await this.closed; } finally { clearTimeout(timeout); }
@@ -266,11 +220,11 @@ async function saveLanguage(profile, language) {
 }
 
 export class PhoneBrowser {
-  constructor({ binary = defaultBrowserExecutable, directory = "/home/cage-browser/phone-profiles",
+  constructor({ binary = defaultBrowserExecutable, launchBrowser = start => start(binary), directory = "/home/cage-browser/phone-profiles",
                 language = process.env.BROWSER_LANG || "en-US", connect, pipeFactory,
                 xserver = process.platform === "linux" ? "/usr/bin/Xtigervnc" : "",
                 displayFactory, maxSessions = maxPhoneBrowsers } = {}) {
-    this.binary = binary;
+    this.launchBrowser = launchBrowser;
     this.directory = directory;
     this.language = language;
     this.connect = connect;
@@ -282,7 +236,7 @@ export class PhoneBrowser {
     this.historyStore = new PhoneHistoryStore({ directory: this.directory, validateURL: webAddress });
     this.sessions = new Map(); // profile -> session
     this.sessionById = new Map(); // id -> profile
-    this.opening = new Set(); // profiles currently launching
+    this.opening = new Map(); // profile -> cancellable launch before session publication
     this.lanes = new Map(); // profile -> { queue, pending }
     this.usedDisplays = new Set();
   }
@@ -338,9 +292,14 @@ export class PhoneBrowser {
         if (this.sessions.size + this.opening.size >= this.maxSessions) {
           throw phoneError(409, "同时打开的远程浏览器数量已达上限");
         }
-        this.opening.add(profile);
-        try { await this.open(input.id, profile, size, url, signal); }
+        const controller = new AbortController();
+        const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+        const task = this.open(input.id, profile, size, url, combined);
+        this.opening.set(profile, { controller, task });
+        this.sessionById.set(input.id, profile);
+        try { await task; }
         catch (error) {
+          if (this.sessionById.get(input.id) === profile) this.sessionById.delete(input.id);
           if (error.status === 403 || error.status === 409) throw error;
           throw phoneError(503, "客机浏览器暂时无法启动，请稍后重新打开");
         } finally {
@@ -365,7 +324,29 @@ export class PhoneBrowser {
     else throw new Error("未知的手机浏览器操作");
     return { id: input.id };
   }
+  async connectPipe(binary, args, env, signal) {
+    signal?.throwIfAborted();
+    const pipe = await this.pipeFactory(binary, args, env);
+    let stopping;
+    const stop = () => { stopping ??= pipe.close(true); };
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      signal?.throwIfAborted();
+      const { targetInfos } = await pipe.send("Target.getTargets");
+      const target = targetInfos.find(t => t.type === "page" && t.url === "about:blank");
+      if (!target) throw phoneError(503, "客机浏览器尚未就绪，请稍后重新打开");
+      const { sessionId } = await pipe.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+      if (!sessionId) throw phoneError(503, "客机浏览器尚未就绪，请稍后重新打开");
+      signal?.throwIfAborted();
+      return { pipe, target, sessionId };
+    } catch (error) {
+      stop();
+      await stopping;
+      throw error;
+    } finally { signal?.removeEventListener("abort", stop); }
+  }
   async open(id, profile, size, url, signal) {
+    signal?.throwIfAborted();
     const data = join(this.directory, profile);
     await saveLanguage(data, this.language);
     const proxy = await startPhoneProxy(this.connect);
@@ -388,12 +369,15 @@ export class PhoneBrowser {
     }
     const args = display ? baseArgs : ["--headless=new", ...baseArgs];
     const env = display ? { ...process.env, DISPLAY: display.display, XAUTHORITY: display.xauthority } : undefined;
-    let pipe;
-    try { pipe = await this.pipeFactory(this.binary, args, env); }
+    let pipe, target, sessionId;
+    try {
+      ({ pipe, target, sessionId } = await this.launchBrowser(
+        binary => this.connectPipe(binary, args, env, signal), signal));
+    }
     catch (error) { proxy.close(); await display?.close(); throw error; }
     const s = { id, profile, ...size, pipe, proxy, display, focusWorld: null, timer: null };
     this.sessions.set(profile, s);
-    this.sessionById.set(id, profile);
+    this.opening.delete(profile);
     let stopping;
     const stop = () => { stopping ??= this.dispose(s); };
     signal?.addEventListener("abort", stop, { once: true });
@@ -408,11 +392,7 @@ export class PhoneBrowser {
     });
     try {
       signal?.throwIfAborted();
-      const { targetInfos } = await pipe.send("Target.getTargets");
-      const target = targetInfos.find(t => t.type === "page" && t.url === "about:blank");
-      if (!target) throw phoneError(503, "客机浏览器尚未就绪，请稍后重新打开");
       s.targetId = target.targetId;
-      const { sessionId } = await pipe.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
       s.send = (method, params) => pipe.send(method, params, sessionId);
       pipe.onEvent = ({ method, params, sessionId: src }) => {
         if (method === "Target.targetCreated" && params.targetInfo.type === "page" && params.targetInfo.targetId !== target.targetId)
@@ -420,13 +400,21 @@ export class PhoneBrowser {
         if (src === sessionId && method === "Page.javascriptDialogOpening")
           void s.send("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
       };
-      if (!display) {
-        const identity = await headlessDesktopIdentity(pipe);
-        if (identity) await s.send("Emulation.setUserAgentOverride", identity).catch(() => {});
-      }
       await pipe.send("Target.setDiscoverTargets", { discover: true });
       await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" });
       await s.send("Page.enable");
+      if (!display) {
+        // Headless fallback only: remove HeadlessChrome from UA while keeping desktop Client Hints coherent.
+        const { userAgent } = await pipe.send("Browser.getVersion");
+        if (typeof userAgent === "string" && userAgent.includes("HeadlessChrome/")) {
+          const platform = process.platform === "darwin" ? "macOS" : process.platform === "win32" ? "Windows" : "Linux";
+          const architecture = process.arch === "arm64" ? "arm" : "x86";
+          await s.send("Emulation.setUserAgentOverride", {
+            userAgent: userAgent.replace(/HeadlessChrome\//g, "Chrome/"),
+            userAgentMetadata: { platform, platformVersion: "", architecture, model: "", mobile: false, formFactors: ["Desktop"] },
+          });
+        }
+      }
       await s.send("Page.setInterceptFileChooserDialog", { enabled: true });
       await this.resize(s, size);
       if (url) await s.send("Page.navigate", { url });
@@ -435,6 +423,9 @@ export class PhoneBrowser {
   }
   async dispose(s) {
     if (!s) {
+      const pending = [...this.opening.values()];
+      for (const { controller } of pending) controller.abort();
+      await Promise.allSettled(pending.map(({ task }) => task));
       await Promise.all([...this.sessions.values()].map(active => this.dispose(active)));
       return;
     }

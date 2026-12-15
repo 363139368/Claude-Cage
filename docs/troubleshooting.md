@@ -220,11 +220,13 @@ Cage 不自动读取主机上的 Claude 登录。请在 Cage 终端运行 `claud
 
 若应用界面无法打开，可运行 `cage diagnostics --json /absolute/path/cage-diagnostics.zip`。macOS 应用内的命令位于 `Cage.app/Contents/Resources/cage`，Windows 位于安装目录的 `resources\cage.exe`，Linux 位于应用目录的 `cage`。控制服务无法连接时仍可导出本机日志；文件必须保存到本机的绝对路径。技术细节见[故障排查与诊断](guide/troubleshooting.md)。
 
-## 客体浏览器
+## 指定环境内的 Chromium
 
-要指定 Chromium 可执行文件，在客体中将其绝对路径单独写入一行，保存到 `/etc/workbench/browser-executable`。配置文件须为 root 所有的普通文件，不能是符号链接或允许组及其他用户写入。`cage-browser` 用户需要能读取配置文件并执行指定程序。配置缺失、不可读或路径无效时，服务会使用 `/usr/bin/chromium`。启动日志会记录不可读或无效配置的警告。
+桌面和手机浏览器默认使用环境内的 `/usr/bin/chromium`。管理员可在环境内的 `/etc/workbench/browser-executable` 写入一行可执行文件的绝对路径，例如 `/opt/chromium/chrome`。不要附加参数。重启环境后生效。
 
-无头模式通过 Chromium 内置的 `chrome://version/` 页面读取浏览器元数据。某些精简版或定制版 Chrome 可能无法加载该页面，兼容性取决于具体版本。探测失败时浏览器沿用原生 UA 和 Client Hints，UA 中可能仍含有 `HeadlessChrome`。详见 [#1393](https://github.com/Lee-xeo/Claude-Cage/issues/1393)。
+配置文件必须是普通文件，上级目录须使用真实路径。配置文件、浏览器程序及其各级目录都须由 root 所有，且禁止组和其他用户写入。只有程序文件可使用 root 管理的符号链接，链接目标也须满足这些条件。`cage-browser` 用户须能读取配置并执行程序。
+
+配置缺失或无效时直接使用系统 Chromium。指定程序无法启动或无法建立控制连接时，服务会改用系统 Chromium 重试一次，后续新会话也沿用系统 Chromium。修正路径或权限后，重启环境即可重新读取配置。
 
 ## 提交问题时提供什么
 

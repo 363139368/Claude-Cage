@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { PhoneBrowser } from "./browser-phone.mjs";
+import { browserLauncher, defaultBrowserExecutable } from "./browser-launch.mjs";
 import { webAddress } from "./browser-phone-network.mjs";
 
 test("phone navigation accepts public web URLs", () => {
@@ -28,6 +29,49 @@ test("a failed Chromium launch reports an unavailable browser and releases the s
   await assert.rejects(phone.run("frame", { id }), { status: 410 });
   await writeFile(join(directory, "b".repeat(64)), "not a profile directory");
   await assert.rejects(phone.run("open", { id, profile: "b".repeat(64), width: 390, height: 640 }), { status: 503 });
+});
+
+test("phone handshake retries only after the failed pipe closes, never after cancellation or navigation", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "phone-start-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  for (const mode of ["handshake", "abort", "navigate"]) {
+    const visits = [];
+    const controller = new AbortController();
+    const phone = new PhoneBrowser({
+      directory, launchBrowser: browserLauncher(() => "/opt/custom", () => {}),
+      pipeFactory(binary) {
+        visits.push(binary);
+        let close;
+        const closed = new Promise(resolve => { close = resolve; });
+        return {
+          closed,
+          async send(method) {
+            if (method === "Target.getTargets") {
+              if (mode === "abort") { controller.abort(); throw new Error("cancelled"); }
+              if (mode === "handshake" && binary === "/opt/custom") throw new Error("no response");
+              return { targetInfos: [{ type: "page", targetId: "test", url: "about:blank" }] };
+            }
+            if (method === "Target.attachToTarget") return { sessionId: "test" };
+            if (method === "Page.navigate" && mode === "navigate") throw new Error("navigation failed");
+            return {};
+          },
+          async close() { await delay(1); visits.push("closed"); close(); },
+        };
+      },
+    });
+    const id = randomUUID();
+    const task = phone.run("open", { id, profile: "e".repeat(64), url: "https://example.org/", width: 390, height: 640 }, controller.signal);
+    try {
+      if (mode === "handshake") {
+        assert.deepEqual(await task, { id });
+        assert.deepEqual(visits, ["/opt/custom", "closed", defaultBrowserExecutable]);
+      } else {
+        await assert.rejects(task, { status: 503 });
+        await assert.rejects(phone.run("frame", { id }), { status: 410 });
+        assert.deepEqual(visits, ["/opt/custom", "closed"]);
+      }
+    } finally { await phone.dispose(); }
+  }
 });
 
 test("separate paired device profiles run independent concurrent phone browser sessions", async t => {
@@ -211,68 +255,45 @@ test("headed phone browser avoids HeadlessChrome, DevTools mobile emulation, and
   assert.equal(displayClosed, true);
 });
 
-for (const haveMetadata of [true, false]) {
-  test(haveMetadata ? "headless fallback preserves native Client Hints" : "headless fallback skips partial identity changes", async t => {
-    const metadata = {
-      brands: [{ brand: "Chromium", version: "136" }],
-      fullVersionList: [{ brand: "Chromium", version: "136.0.1234.1" }],
-      fullVersion: "136.0.1234.1", platform: "Linux", platformVersion: "6.1.0",
-      architecture: "x86", bitness: "64", model: "", mobile: false, wow64: false,
-      formFactors: ["Desktop"],
-    };
-    const directory = await mkdtemp(join(tmpdir(), "cage-phone-fallback-"));
-    t.after(() => rm(directory, { recursive: true, force: true }));
-    const calls = [];
-    const phone = new PhoneBrowser({
-      binary: "/fake/chromium",
-      directory,
-      pipeFactory: () => {
-        let closedResolve;
-        const closed = new Promise(resolve => { closedResolve = resolve; });
-        return {
-          closed,
-          async send(method, params = {}, session) {
-            calls.push({ method, params });
-            switch (method) {
-              case "Target.getTargets":
-                return { targetInfos: [{ targetId: "page-1", type: "page", url: "about:blank" }] };
-              case "Target.createTarget":
-                assert.equal(params.url, "chrome://version/");
-                return haveMetadata ? { targetId: "hints-target" } : {};
-              case "Target.attachToTarget":
-                return { sessionId: params.targetId === "hints-target" ? "hints-session" : "session-1" };
-              case "Runtime.evaluate":
-                if (session === "hints-session") return { result: { value: metadata } };
-                return {};
-              case "Browser.getVersion":
-                return { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/136.0.0.0 Safari/537.36" };
-              default:
-                return {};
-            }
-          },
-          async close() { closedResolve(); },
-        };
-      },
-    });
-    t.after(() => phone.dispose());
-    const id = randomUUID();
-    await phone.run("open", { id, profile: "d".repeat(64), width: 390, height: 750 });
-    const uaCall = calls.find(c => c.method === "Emulation.setUserAgentOverride");
-    if (!haveMetadata) {
-      // Chromium keeps its native UA, which can still contain HeadlessChrome when
-      // the metadata probe fails. Tracked in https://github.com/Lee-xeo/Claude-Cage/issues/1393
-      assert.equal(uaCall, undefined);
-      return;
-    }
-    assert.deepEqual(uaCall?.params.userAgentMetadata, metadata);
-    assert.ok(calls.some(c => c.method === "Target.closeTarget" && c.params.targetId === "hints-target"));
-    assert.ok(uaCall);
-    assert.equal(uaCall.params.userAgent.includes("HeadlessChrome"), false);
-    assert.equal(uaCall.params.userAgent.includes("Mobile Safari"), false);
-    assert.equal(uaCall.params.userAgent.includes("Chrome/136.0.0.0"), true);
-    assert.equal(uaCall.params.userAgentMetadata.mobile, false);
+test("headless fallback strips HeadlessChrome without forging Mobile Safari", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "cage-phone-fallback-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls = [];
+  const phone = new PhoneBrowser({
+    binary: "/fake/chromium",
+    directory,
+    pipeFactory: () => {
+      let closedResolve;
+      const closed = new Promise(resolve => { closedResolve = resolve; });
+      return {
+        closed,
+        async send(method, params = {}) {
+          calls.push({ method, params });
+          switch (method) {
+            case "Target.getTargets":
+              return { targetInfos: [{ targetId: "page-1", type: "page", url: "about:blank" }] };
+            case "Target.attachToTarget":
+              return { sessionId: "session-1" };
+            case "Browser.getVersion":
+              return { userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/136.0.0.0 Safari/537.36" };
+            default:
+              return {};
+          }
+        },
+        async close() { closedResolve(); },
+      };
+    },
   });
-}
+  t.after(() => phone.dispose());
+  const id = randomUUID();
+  await phone.run("open", { id, profile: "d".repeat(64), width: 390, height: 750 });
+  const uaCall = calls.find(c => c.method === "Emulation.setUserAgentOverride");
+  assert.ok(uaCall);
+  assert.equal(uaCall.params.userAgent.includes("HeadlessChrome"), false);
+  assert.equal(uaCall.params.userAgent.includes("Mobile Safari"), false);
+  assert.equal(uaCall.params.userAgent.includes("Chrome/136.0.0.0"), true);
+  assert.equal(uaCall.params.userAgentMetadata.mobile, false);
+});
 
 // CAGE_TEST_CHROMIUM points at an installed, sandboxed Chromium. Only the
 // fixture hostname is mapped to loopback; Chromium uses the production SOCKS
