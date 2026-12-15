@@ -455,10 +455,16 @@ function App() {
       void claudeProfiles.load();
     }
   }, [terminalAccounts, claudeProfiles.load]);
-  const finishedLogins = tabs.filter((tab) => tab.terminalKind === "claude-login" && tab.closed).map((tab) => tab.id).sort().join(",");
+  const finishedLogins = useRef(new Set());
   useEffect(() => {
-    if (finishedLogins) claudeProfiles.load();
-  }, [finishedLogins, claudeProfiles.load]);
+    // Removing an ended login must not refresh accounts for another login
+    // that was already closed. A replacement can reuse the same tab ID.
+    const closed = tabs.filter(tab => tab.terminalKind === "claude-login" && tab.closed)
+      .map(tab => `${tab.id}:${tab.generation ?? 0}`);
+    const newlyClosed = closed.some(id => !finishedLogins.current.has(id));
+    finishedLogins.current = new Set(closed);
+    if (newlyClosed) void claudeProfiles.load();
+  }, [tabs, claudeProfiles.load]);
   // A plugin page may mark its notice as an error, shown in the error color.
   const notify = (text, tone) => { setToast(text); setToastTone(tone === "error" ? "error" : ""); };
   const handleDefaultDesktopRemoved = useCallback(() => {

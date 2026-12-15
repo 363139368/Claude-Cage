@@ -60,11 +60,18 @@ try {
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   assert.equal(await dialog.isVisible(), true);
+  const accountRefresh = page.waitForResponse(response => new URL(response.url()).pathname === "/api/claude-accounts");
   release();
   await summary(0, 0, 0, 4).waitFor();
+  await accountRefresh;
   assert.equal(stops, 2, "one failed request and one confirmed retry");
+  const accountReads = () => state.requests.filter(request => request.path === "/claude-accounts").length;
+  const readsAfterStop = accountReads();
+  const updated = page.waitForResponse(response => new URL(response.url()).pathname === "/api/terminals");
   await clear.click();
   await summary(0, 0, 0, 1).waitFor();
+  await updated;
+  assert.equal(accountReads(), readsAfterStop, "removing ended logins must not refresh the remaining login again");
   await page.waitForLoadState("networkidle");
   await page.reload();
   await summary(0, 0, 0, 1).waitFor();
