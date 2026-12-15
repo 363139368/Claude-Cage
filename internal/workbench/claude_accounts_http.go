@@ -211,13 +211,11 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 	if s.accountDesktopsSupported() && s.vmRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		state, err := s.guest(ctx, "systemctl show --property=ActiveState --value desktop-"+id+".service")
+		stopped, err := s.accountDesktopsStopped(ctx, &list, a)
 		if err != nil {
 			return list, errors.New("无法确认 Desktop 已关闭，请重新连接环境后再撤销账号")
 		}
-		switch strings.TrimSpace(string(state)) {
-		case "inactive", "failed":
-		default:
+		if !stopped {
 			if a.BrowserProfile {
 				return list, errors.New("请先关闭账号浏览器和 Desktop。")
 			}
@@ -418,7 +416,7 @@ func (s *Server) pollClaudeAccounts(list claudeAccountList) {
 	ready := s.ready && !s.closing
 	s.mu.Unlock()
 	epoch, unlocked := s.account.access()
-	if !unlocked || !ready || (list.PendingLogin == "" && (len(list.Accounts) == 0 || list.Scheduling.ManualUsageOnly)) {
+	if !unlocked || !ready || (len(list.Accounts) == 0 && list.PendingLogin == "") {
 		return
 	}
 	now := time.Now()
@@ -437,14 +435,21 @@ func (s *Server) pollClaudeAccounts(list claudeAccountList) {
 	}
 	id := ""
 	var oldest time.Time
-	// A snapshot in manual mode must not schedule an unrelated account
-	// check. Still finish any login the user started.
-	if !list.Scheduling.ManualUsageOnly {
-		for _, a := range list.Accounts {
-			attempt := m.attempted[a.ID]
-			if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
-				id, oldest = a.ID, attempt
-			}
+	for _, a := range list.Accounts {
+		attempt := m.attempted[a.ID]
+		// A login may have completed just before the controller stopped.
+		// Check an unbound profile once after restart, never during login.
+		if a.browserDraft() && attempt.IsZero() && !s.claudeLoginActive(a.ID) {
+			id = a.ID
+			break
+		}
+		// A user-initiated login can still finish in manual mode. Skip
+		// routine checks of other accounts.
+		if list.Scheduling.ManualUsageOnly {
+			continue
+		}
+		if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
+			id, oldest = a.ID, attempt
 		}
 	}
 	if pending := list.PendingLogin; pending != "" && !s.claudeLoginActive(pending) {
@@ -498,6 +503,27 @@ func (m *claudeAccountManager) finish(id string, call *claudeRefresh, err error)
 
 // A poll begun before login completed might have observed the previous
 // identity. Wait for it before requesting a post-login observation.
+func (s *Server) finishAccountLogin(session *terminalSession) {
+	session.mu.Lock()
+	id, notice := session.claudeAccountID, session.loginNotice
+	failed := session.browserInstanceID != "" && (!session.exitOK || session.dismissed)
+	session.mu.Unlock()
+	// Reauthorization can leave old credentials valid. A persistent browser
+	// has its own account already and no pending draft to resolve on failure.
+	if failed {
+		m := &s.claudeAccounts
+		m.mu.Lock()
+		if m.loginAccount == id {
+			m.loginNotice = notice
+		}
+		m.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*claudeAccountProbeTimeout)
+	defer cancel()
+	_ = s.confirmClaudeLogin(ctx, id)
+}
+
 func (s *Server) confirmClaudeLogin(ctx context.Context, id string) error {
 	m := &s.claudeAccounts
 	err := s.refreshClaude(ctx, id, true)

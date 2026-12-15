@@ -329,7 +329,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
   const isDraft = !fromTerminal && !profile.email && ["pending", "signed_out", "duplicate"].includes(profile.status);
   const savedLabel = label.trim() || profile.email;
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
-  const canOpenBrowser = desktopNetwork && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
+  const canOpenBrowser = desktopNetwork && !profile.desktop_dedicated_network;
   const codeStatusTitle = profile.code_unlinked ? tr("Code 待授权") : "Code · " + (statusLabels[profile.status] ? tr(statusLabels[profile.status]) : tr("状态未知"));
   const desktopStatusTitle = profile.desktop_status === "ready" ? tr("Desktop 已授权")
     : profile.desktop_status === "identity_conflict" ? tr("Desktop 登录身份不匹配")
@@ -484,10 +484,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
         <Globe2 size={14} />{tr("打开账号浏览器")}
       </button>}
       {fromTerminal ? <span className="claude-profile-source">{tr("普通终端账号")}</span> :
-        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(async () => {
-          if (profile.browser_profile && !(await openAccountBrowser(profile))) return;
-          await login(profile.id, undefined, profile.browser_profile);
-        })}>
+        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(() => login(profile.id))}>
           <TerminalSquare size={14} />{profile.status === "ready" ? tr("重新授权 Code") : tr("授权 Code")}</button>}
       <button type="button" className={`quiet-button claude-config-toggle ${configOpen ? "open" : ""}`} aria-expanded={configOpen} onClick={() => setConfigOpen(!configOpen)}>
         <SlidersHorizontal size={13} />{tr("设置")}
@@ -512,7 +509,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
   </article>;
 }
 
-export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
@@ -732,6 +729,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
         <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>
     </form>}
     {enrollmentID && <div className="claude-add-profile"><span role="status">{tr("正在等待 Claude 授权…")}</span>
+      {returnToLogin && <button type="button" onClick={returnToLogin}>{tr("返回登录窗口")}</button>}
       <button type="button" onClick={() => setOpenLoginTerminal(enrollmentID)}>{tr("打开授权终端")}</button>
       <button onClick={() => perform(cancelLogin)}>{tr("取消授权")}</button></div>}
     {enrollmentID && openLoginTerminal === enrollmentID && <Modal title="Claude 账号登录" wide onClose={() => setOpenLoginTerminal("")}>

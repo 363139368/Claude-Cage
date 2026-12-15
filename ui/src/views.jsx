@@ -733,7 +733,7 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       {(!connected || (!screenReady && !preparing)) && (
         <div className="terminal-note">
           {session.closed
-            ? session.login_notice || tr("终端会话已结束。可点击项目右侧的终端图标新建终端。")
+            ? session.login_notice ? tr(session.login_notice) : tr("终端会话已结束。可点击项目右侧的终端图标新建终端。")
             : tr("正在连接终端…")}
           {!session.closed && !connected && (
             <button onClick={() => { setScreenReady(false); socket.current?.reconnect(); }}>

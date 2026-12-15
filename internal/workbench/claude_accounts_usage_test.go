@@ -189,6 +189,47 @@ func TestClaudeUsageManualOnlySkipsIdleAccountChecks(t *testing.T) {
 	}
 }
 
+func TestClaudeUsageManualOnlyRecoversBrowserLoginWithoutCheckingQuota(t *testing.T) {
+	s, list := usageServer(t, 1)
+	list.Scheduling.ManualUsageOnly = true
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	selection, err := s.selectClaudeAccount("", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := s.prepareAccountBrowser(selection.ID, selection.GuestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
+		t.Error("recovering a login queried quota")
+		return claudeGuestSnapshot{}, nil
+	}
+	probe := s.claudeAccounts.probe
+	s.claudeAccounts.probe = func(ctx context.Context, id string) (claudeGuestSnapshot, error) {
+		if id != draft.guestID() {
+			t.Error("checked an unrelated account")
+		}
+		return probe(ctx, id)
+	}
+	// A browser login may have finished just before the controller restarted.
+	list, err = s.loadClaudeAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.pollClaudeAccounts(list)
+	s.activities.Wait()
+	list, err = s.loadClaudeAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := list.find(draft.ID); a == nil || a.Status != "ready" || a.Email != draft.guestID()+"@example.org" {
+		t.Fatal("manual quota mode prevented the completed browser login from appearing")
+	}
+}
+
 func TestClaudeUsageManualOnlyStopsQueuedChecks(t *testing.T) {
 	s, _ := usageServer(t, 3)
 	entered, release := make(chan struct{}), make(chan struct{})
