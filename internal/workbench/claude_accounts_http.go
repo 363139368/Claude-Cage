@@ -195,13 +195,11 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 	if s.accountDesktopsSupported() && s.vmRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancel()
-		state, err := s.guest(ctx, "systemctl show --property=ActiveState --value desktop-"+id+".service")
+		stopped, err := s.accountDesktopsStopped(ctx, &list, a)
 		if err != nil {
 			return list, errors.New("无法确认 Desktop 已关闭，请重新连接环境后再撤销账号")
 		}
-		switch strings.TrimSpace(string(state)) {
-		case "inactive", "failed":
-		default:
+		if !stopped {
 			if a.BrowserProfile {
 				return list, errors.New("请先关闭账号浏览器和 Desktop。")
 			}
@@ -416,6 +414,12 @@ func (s *Server) pollClaudeAccounts(list claudeAccountList) {
 	var oldest time.Time
 	for _, a := range list.Accounts {
 		attempt := m.attempted[a.ID]
+		// A login may have completed just before the controller stopped.
+		// Check an unbound profile once after restart, never during login.
+		if a.browserDraft() && attempt.IsZero() && !s.claudeLoginActive(a.ID) {
+			id = a.ID
+			break
+		}
 		if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
 			id, oldest = a.ID, attempt
 		}

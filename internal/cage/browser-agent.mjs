@@ -927,6 +927,17 @@ const server = http.createServer(async (req, res) => {
       res.end('{"ok":true}');
       return;
     }
+    if (req.url === "/account-browser") {
+      // Only the display ID crosses the event stream. OAuth URLs stay local.
+      if (!/^[a-f0-9]{24}$/.test(input.account) || !events.size) {
+        res.writeHead(409);
+        res.end("{}");
+        return;
+      }
+      for (const stream of events) stream.write("event: account-browser\ndata: " + JSON.stringify({ id: input.account }) + "\n\n");
+      res.end('{"ok":true}');
+      return;
+    }
     if (req.url === "/desktop-update") {
       if (events.size === 0) {
         res.writeHead(409);
@@ -981,14 +992,13 @@ const server = http.createServer(async (req, res) => {
       const accountHome = input.account && (input.url === "https://claude.ai" || input.url === "https://claude.ai/");
       if (req.url === "/login-open" || (req.url === "/new" && (input.route || accountHome || isClaudeSignIn(input.url)))) {
         const external = req.url === "/new" && !isClaudeSignIn(input.url);
-        const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
         openingTargets++;
         try {
           return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
             targets.set(tab.targetId, loginBrowser.tab(tab));
             await activate(tab.targetId, true);
             return session(tab.targetId);
-          }, { private: privateLogin, route: input.route, account: input.account, external });
+          }, { private: false, route: input.route, account: input.account, external });
         } finally {
           openingTargets--;
         }

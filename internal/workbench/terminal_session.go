@@ -33,6 +33,7 @@ type terminalSession struct {
 	workspace             string
 	kind, claudeAccountID string
 	loginGuestID          string
+	browserInstanceID     string
 	physicalProfile       string
 	loginRequested        time.Time
 	loginPrefix           int
@@ -113,7 +114,7 @@ func (t *terminalSession) summary() map[string]any {
 	}
 	return map[string]any{"id": t.id, "title": t.title, "closed": closed, "workspace": t.workspace, "kind": t.kind,
 		"claude_account_id": t.claudeAccountID, "claude_account_source": t.claudeAccountSource, "cli_session_id": t.sharedID, "paused": t.paused,
-		"background_login": t.backgroundLogin, "login_notice": t.loginNotice, "cli_starting": t.cliStartupPendingLocked(), "host_input": t.hostInput}
+		"browser_instance_id": t.browserInstanceID, "background_login": t.backgroundLogin, "login_notice": t.loginNotice, "cli_starting": t.cliStartupPendingLocked(), "host_input": t.hostInput}
 }
 
 func (t *terminalSession) cliStartupPendingLocked() bool {
@@ -274,7 +275,7 @@ func (t *terminalSession) subscribe() *terminalSubscription {
 	return t.subscribeLocked(t.history)
 }
 
-const terminalLoginHistory = "请在 Cage 浏览器的临时登录页完成授权。若页面提供验证码，可返回此终端输入。\r\n"
+const terminalLoginHistory = "请在对应的浏览器中完成授权。若页面提供验证码，可返回此终端输入。\r\n"
 
 func (t *terminalSession) subscribeLocked(tail []byte) *terminalSubscription {
 	channel := make(chan []byte, 64)

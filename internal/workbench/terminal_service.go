@@ -28,18 +28,19 @@ var (
 )
 
 type terminalRequest struct {
-	programStatusID string
-	BackgroundLogin bool    `json:"background_login,omitempty"`
-	LoginProxyNode  *string `json:"login_proxy_node,omitempty"`
-	Workspace       string  `json:"workspace"`
-	Kind            string  `json:"kind"`
-	ClaudeAccountID string  `json:"claude_account_id"`
-	AutoHandoff     *bool   `json:"auto_handoff,omitempty"`
-	loginDraft      *claudeSelection
-	afterLogin      *terminalSession
-	sharedID        string
-	requestContext  context.Context
-	hostInput       bool
+	browserInstanceID string
+	programStatusID   string
+	BackgroundLogin   bool    `json:"background_login,omitempty"`
+	LoginProxyNode    *string `json:"login_proxy_node,omitempty"`
+	Workspace         string  `json:"workspace"`
+	Kind              string  `json:"kind"`
+	ClaudeAccountID   string  `json:"claude_account_id"`
+	AutoHandoff       *bool   `json:"auto_handoff,omitempty"`
+	loginDraft        *claudeSelection
+	afterLogin        *terminalSession
+	sharedID          string
+	requestContext    context.Context
+	hostInput         bool
 }
 
 // terminalManager owns host PTYs; subscriptions only borrow their output. The
@@ -98,6 +99,7 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 	session.kind, session.claudeAccountID, session.physicalProfile = kind, selection.ID, selection.GuestID
 	if kind == "claude-login" {
 		session.loginGuestID = selection.GuestID
+		session.browserInstanceID = input.browserInstanceID
 	}
 	if selection.GuestID == "default" {
 		session.claudeAccountSource = "default"
@@ -475,15 +477,15 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			}
 			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.programStatusID)
 			if login {
-				if selection.ID != "" {
-					a, err := s.accountForRoute(selection.ID)
+				if s.accountDesktopsSupported() {
+					a, err := s.prepareAccountBrowser(selection.ID, selection.GuestID)
 					if err != nil {
 						return nil, err
 					}
-					if a.BrowserProfile {
-						if err := s.changeAccountDesktop(s.operationContext(), a.DesktopInstanceID, a, "browser"); err != nil {
-							return nil, err
-						}
+					selection.ID = a.ID
+					input.browserInstanceID = a.BrowserInstanceID
+					if err = s.changeAccountDesktop(s.operationContext(), a.BrowserInstanceID, a, "browser"); err != nil {
+						return nil, err
 					}
 				}
 				if input.loginDraft == nil {

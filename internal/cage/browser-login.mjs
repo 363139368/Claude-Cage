@@ -86,7 +86,7 @@ export class LoginBrowser {
     return { ...raw, login: true, resumeAuthorization, incognito: entry?.private ?? previous?.incognito, url: origin, title: "账号授权" };
   }
 
-  async open(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
+  async open(login, address, activate, { private: privateLogin = false, route, account, external = false } = {}) {
     if (typeof login !== "string" || !/^[a-f0-9-]{16,64}$/.test(login)) throw new Error("登录任务无效");
     const url = new URL(address);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
@@ -100,19 +100,19 @@ export class LoginBrowser {
     let profile, proxy, createdProfile = false;
     const profileKey = key ? (route || "shared") + ":" + key : "";
     // The CLI may open a link automatically before the user clicks that same
-    // link in its terminal. Replacing the private context would sign them out.
+    // link in its terminal. Keep the active page and the callback tied to the same request.
     const previous = this.logins.get(login);
     const request = previous?.authorization;
-    const resume = !external && privateLogin && previous?.private && previous.profileKey === profileKey &&
+    const resume = !external && previous?.private === privateLogin && previous.profileKey === profileKey &&
       request?.url === url.href && previous.targets.has(request.targetId);
     try {
       if (resume) {
         stage = "resume-authorization";
         const { targetId } = request;
         await this.resumeAuthorization(targetId, () => activate({
-          targetId, browserContextId: previous.profile.browserContextId, type: "page", url: url.href,
+          targetId, browserContextId: previous.profile?.browserContextId, type: "page", url: url.href,
         }));
-        return { id: targetId, incognito: true };
+        return { id: targetId, incognito: privateLogin };
       }
       await this.finish(login);
       profile = !privateLogin && profileKey ? this.accountProfiles.get(profileKey) : undefined;

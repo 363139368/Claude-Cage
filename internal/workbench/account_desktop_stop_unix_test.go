@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"al.essio.dev/pkg/shellescape"
 )
 
 type lockedBuffer struct {
@@ -144,7 +146,7 @@ claude-desktop() { ` + appBody + `; }
 			if err != nil {
 				t.Fatal(err)
 			}
-			script = strings.ReplaceAll(script, "/usr/local/lib/desktop-start.sh", helper)
+			script = strings.ReplaceAll(script, "/usr/local/lib/desktop-start.sh", shellescape.Quote(helper))
 
 			stopUnlocker := make(chan struct{})
 			go func() {

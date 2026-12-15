@@ -322,7 +322,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
   const isDraft = !fromTerminal && !profile.email && ["pending", "signed_out", "duplicate"].includes(profile.status);
   const savedLabel = label.trim() || profile.email;
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
-  const canOpenBrowser = desktopNetwork && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
+  const canOpenBrowser = desktopNetwork && !profile.desktop_dedicated_network;
   const codeStatusTitle = profile.code_unlinked ? tr("Code 待授权") : "Code · " + (statusLabels[profile.status] ? tr(statusLabels[profile.status]) : tr("状态未知"));
   const desktopStatusTitle = profile.desktop_status === "ready" ? tr("Desktop 已授权")
     : profile.desktop_status === "identity_conflict" ? tr("Desktop 登录身份不匹配")
@@ -477,10 +477,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
         <Globe2 size={14} />{tr("打开账号浏览器")}
       </button>}
       {fromTerminal ? <span className="claude-profile-source">{tr("普通终端账号")}</span> :
-        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(async () => {
-          if (profile.browser_profile && !(await openAccountBrowser(profile))) return;
-          await login(profile.id, undefined, profile.browser_profile);
-        })}>
+        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(() => login(profile.id))}>
           <TerminalSquare size={14} />{profile.status === "ready" ? tr("重新授权 Code") : tr("授权 Code")}</button>}
       <button type="button" className={`quiet-button claude-config-toggle ${configOpen ? "open" : ""}`} aria-expanded={configOpen} onClick={() => setConfigOpen(!configOpen)}>
         <SlidersHorizontal size={13} />{tr("设置")}

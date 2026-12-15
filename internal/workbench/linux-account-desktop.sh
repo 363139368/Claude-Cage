@@ -79,8 +79,13 @@ if [[ $scope == delete ]]; then
   sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
   if [[ -d $base ]]; then
     exec 9>&-
-    chmod -R u+rwX -- "$base" 2>/dev/null || :
-    rm -rf -- "$base"
+    if [[ $profile == persistent ]]; then
+      # Chromium and its keyring in home/ still belong to the account.
+      rm -rf -- "$base/data" "$base/home/.config/Claude" "$base/home/.cache/Claude" "$base/home/.local/share/Claude"
+    else
+      chmod -R u+rwX -- "$base" 2>/dev/null || :
+      rm -rf -- "$base"
+    fi
   fi
   exit 0
 fi
@@ -99,6 +104,10 @@ else
   [[ $profile == persistent ]]
 fi
 if systemctl is-active --quiet "$unit.service"; then
+  if [[ $action == browser && ! -S "$runtime/account-browser.sock" ]]; then
+    echo '请先关闭该账号的 Desktop，再启用账号浏览器' >&2
+    exit 1
+  fi
   if [[ $action != start || ! -f "$runtime/browser-only" ]]; then exit 0; fi
   # Switch from the standalone browser to Desktop. Both use the existing
   # Chromium directory and the same network scope.

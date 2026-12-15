@@ -4,16 +4,16 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 const id = "b".repeat(24);
 const browserInstance = {
   id, account_id: id, number: 1, label: "研发浏览器", proxy_node_id: "fixture-node",
-  browser_profile: true, browser_only: true, running: true, generation: 1,
+  browser_profile: true, browser_standalone: true, browser_only: true, running: true, generation: 1,
 };
 const actions = [];
 let created = false;
-const { page, browser, errors } = await createWorkbench({
+const { page, browser, errors, state } = await createWorkbench({
   beforeNavigate: async (page, state) => {
     state.status.account_desktops_supported = true;
     state.status.vm_running = state.status.ready = true;
     await page.route("**/api/claude-accounts*", route => route.fulfill({ json: {
-      accounts: created ? [{ ...browserInstance, source: "managed", status: "signed_out", desktop_instance_id: id }] : [],
+      accounts: created ? [{ ...browserInstance, source: "managed", status: "signed_out", browser_instance_id: id }] : [],
       detection_status: "signed_out",
     }}));
     await page.route("**/api/claude-account-browsers", route => {
@@ -26,7 +26,7 @@ const { page, browser, errors } = await createWorkbench({
     }}));
     await page.route("**/api/desktop-instances/" + id + "/browser*", route => {
       const action = new URL(route.request().url()).pathname.split("/").at(-1);
-      if (action !== "browser" && action !== "browser-ip" && action !== "browser-claude") return route.fallback();
+      if (action !== "browser" && action !== "browser-ip" && action !== "browser-claude" && action !== "browser-resume") return route.fallback();
       actions.push(action);
       return route.fulfill({ json: { id: action, running: false } });
     });
@@ -35,10 +35,20 @@ const { page, browser, errors } = await createWorkbench({
     await page.route("**/api/terminals", route => {
       if (route.request().method() !== "POST") return route.fallback();
       const request = route.request().postDataJSON();
-      assert.equal(request.claude_account_id, id);
+      if (request.kind === "claude") {
+        assert.equal(request.claude_account_id, "login");
+        state.terminals = [{ id: "project-login", title: "项目授权", workspace: request.workspace, kind: "claude-login",
+          claude_account_id: id, browser_instance_id: id }];
+        return route.fulfill({ json: state.terminals[0] });
+      }
+      if (request.claude_account_id) assert.equal(request.claude_account_id, id);
+      else {
+        assert.equal(request.login_proxy_node, "");
+        created = true;
+      }
       assert.equal(request.kind, "claude-login");
       assert.equal(request.background_login, true);
-      state.terminals = [{ id: "fixture-login", kind: "claude-login", background_login: true, claude_account_id: id }];
+      state.terminals = [{ id: "fixture-login", kind: "claude-login", background_login: true, claude_account_id: id, browser_instance_id: id }];
       actions.push("code-login");
       return route.fulfill({ json: state.terminals[0] });
     });
@@ -77,7 +87,30 @@ try {
   await pane.getByRole("button", { name: "claude.ai" }).click();
   await pane.getByRole("button", { name: "授权 Code" }).click();
   await pane.getByRole("button", { name: "取消授权" }).waitFor();
-  assert.deepEqual(actions, ["browser", "browser-ip", "browser-claude", "code-login"]);
+  await pane.getByRole("button", { name: "返回 Code 授权页" }).click();
+  await pane.getByRole("button", { name: "取消授权" }).click();
+  await pane.getByRole("button", { name: "取消授权" }).waitFor({ state: "hidden" });
+  assert.deepEqual(actions, ["browser", "browser-ip", "browser-claude", "code-login", "browser-resume"]);
+  const navigation = page.getByRole("navigation", { name: "主导航" });
+  await navigation.getByRole("button", { name: "账号浏览器", exact: true }).click();
+  await navigation.getByRole("button", { name: "#01 研发浏览器", exact: true }).click();
+  await pane.getByRole("button", { name: "授权 Code" }).waitFor();
+  await navigation.getByRole("button", { name: "Claude 账号管理", exact: true }).click();
+  await accountPage.getByRole("button", { name: "授权 Code", exact: true }).click();
+  await pane.getByRole("button", { name: "取消授权" }).waitFor();
+  state.terminals = [];
+  await accountPage.getByRole("button", { name: "添加账号", exact: true }).waitFor();
+  assert.equal(actions.at(-1), "code-login");
+  // A project login is a visible terminal, separate from account enrollment.
+  await page.getByRole("button", { name: /^在 .* 新建终端$/ }).first().click();
+  await page.getByRole("menuitem", { name: /Claude 终端$/ }).press("Enter");
+  await page.getByRole("button", { name: "创建 Claude Code 终端" }).click();
+  await pane.getByRole("button", { name: "返回 Code 授权页" }).click();
+  assert.equal(actions.at(-1), "browser-resume");
+  state.terminals = [{ ...state.terminals[0], kind: "claude", title: "项目继续", browser_instance_id: "" }];
+  await pane.waitFor({ state: "hidden" });
+  await page.locator(".xterm").first().waitFor({ state: "visible" });
+  assert.equal(state.tabs.some(tab => tab.incognito), false);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

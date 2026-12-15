@@ -33,6 +33,7 @@ import {
   addDesktopBeside,
   canDeleteDesktop,
   desktopClipboardState,
+  desktopInstances,
   desktopMergeNoticeTarget,
   desktopTitle as title,
   desktopToolbarStorageKey,
@@ -137,7 +138,9 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     const g = ++generation.current;
     try {
       const next = await api("/desktop-instances");
-      if (g !== generation.current) return;
+      // A newer request owns the rendered list, but the caller may still
+      // need this response to focus a specific authorized instance.
+      if (g !== generation.current) return next;
       const nextDefaultRedirect = next?.redirects?.default || "";
       if (previousDefaultRedirect.current !== null) {
         const merged = desktopMergeNoticeTarget(previousDefaultRedirect.current, next);
@@ -265,7 +268,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     const confirmed = await confirm({
       title: translate("删除 {0}？", title(account)),
       body: account.browser_profile
-        ? translate("删除会清除该实例的浏览器和 Desktop 资料。")
+        ? translate("删除会关闭此实例并清除 Desktop 资料。账号浏览器的登录和网站数据会保留。")
         : account.running
         ? translate("删除会先关闭此 Desktop 实例，并清除该实例在环境内的本地应用数据与登录状态。不会删除 Claude 账号或 Claude Code 会话历史。")
         : translate("删除会移除此 Desktop 实例，并清除该实例在环境内的本地应用数据与登录状态。不会删除 Claude 账号或 Claude Code 会话历史。"),
@@ -323,7 +326,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
   const { catalog, expanded, panes, pending } = model;
   const [creating, setCreating] = useState(false);
   const [accountID, setAccountID] = useState("");
-  const instances = catalog?.instances ?? catalog?.accounts ?? [];
+  const instances = desktopInstances(catalog);
   const multiMode = isMultiDesktopMode(catalog);
   const showDefault = hasDefaultDesktop(catalog);
   const showDelete = canDeleteDesktop(catalog);
@@ -995,6 +998,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
     authorizeAccount,
     enrollmentID,
     enrollmentAccountID,
+    loginBrowsers,
     cancelLogin,
     renderDefault,
     defaultControl,
@@ -1163,10 +1167,12 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
                 title="IP.SB">{tr("查询出口 IP")}</button>
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>
-              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID)}
+              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID) || loginBrowsers.includes(a.id)}
                 onClick={() => authorizeAccount(a.account_id, undefined, true).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
-              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID)}
+              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID) || loginBrowsers.includes(a.id)}
                 onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
+              {((enrollmentID && enrollmentAccountID === a.account_id) || loginBrowsers.includes(a.id)) && <button disabled={run || blocked}
+                onClick={() => model.act(a, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
               {enrollmentID && enrollmentAccountID === a.account_id && <button disabled={run} onClick={() => cancelLogin().catch(error => onStatus(error.message))}>{tr("取消授权")}</button>}
             </span> || undefined}
             toolbarCollapsible={a.number > 0}
