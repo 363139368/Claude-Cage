@@ -1,4 +1,6 @@
-import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
+import React, { useRef, useState, useEffect, useMemo, useCallback, forwardRef, useImperativeHandle } from "react";
+import { accountNamesHidden, useAccountPrivacy } from "./account-privacy";
+import { anonymousDesktop, desktopRowLabel, originalDesktop } from "./account-privacy-state.mjs";
 import {
   ChevronDown,
   ChevronRight,
@@ -58,7 +60,7 @@ function DesktopAccountLabel({ account }) {
     <Monitor size={20} strokeWidth={1.75} aria-hidden="true">
       {account.number > 0 && <AccountIconNumber number={account.number} y={10} />}
     </Monitor>
-    <span className="account-desktop-label">{account.label}</span>
+    <span className="account-desktop-label">{desktopRowLabel(account)}</span>
   </>;
 }
 
@@ -114,6 +116,8 @@ function DesktopCreateForm({ catalog, accountID, onAccountChange, disabled, pend
 }
 
 export function useAccountDesktops(onShow, onHide, notify, confirm, visible, revision, onDefaultRemoved, preload = false) {
+  const hideNames = useAccountPrivacy();
+  const tr = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [catalog, setCatalog] = useState(null);
   const [panes, setPanes] = useState([]);
@@ -142,7 +146,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       if (previousDefaultRedirect.current !== null) {
         const merged = desktopMergeNoticeTarget(previousDefaultRedirect.current, next);
         if (merged) {
-          notifyRef.current(translate("默认 Desktop 与 {0} 为同一账号，已合并到该实例。", title(merged)));
+          notifyRef.current(translate("默认 Desktop 与 {0} 为同一账号，已合并到该实例。", title(accountNamesHidden() ? anonymousDesktop(merged, translate) : merged)));
         }
       }
       previousDefaultRedirect.current = nextDefaultRedirect;
@@ -168,11 +172,13 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   async function act(account, action, beside = false, create = false, anchor = null) {
     if (lock.current) return;
     lock.current = true;
+    account = originalDesktop(account);
     try {
       if (
         action === "stop" &&
         !(await confirm({
-          title: translate("关闭 {0}？", title(account)),
+          title: translate("关闭 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
+          privateTitle: translate("关闭 {0}？", title(anonymousDesktop(account, translate))),
           body: translate(account.browser_profile ? "关闭前请先保存该账号浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。"),
           confirm: translate("关闭实例"),
           anchor,
@@ -263,7 +269,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   async function remove(account, anchor = null) {
     if (lock.current) return false;
     const confirmed = await confirm({
-      title: translate("删除 {0}？", title(account)),
+      title: translate("删除 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
+      privateTitle: translate("删除 {0}？", title(anonymousDesktop(account, translate))),
       body: account.browser_profile
         ? translate("删除会清除该实例的浏览器和 Desktop 资料。")
         : account.running
@@ -299,10 +306,16 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     });
     return Boolean(confirmed);
   }
+  // Project only the view. Account IDs and the controller's stored names are
+  // used for actions and are never replaced by a placeholder in the registry.
+  const visibleCatalog = useMemo(() => !hideNames || !catalog ? catalog : {
+    ...catalog, accounts: catalog.accounts?.map(item => anonymousDesktop(item, tr)), instances: catalog.instances?.map(item => anonymousDesktop(item, tr)),
+  }, [catalog, hideNames, tr]);
+  const visiblePanes = useMemo(() => hideNames ? panes.map(item => anonymousDesktop(item, tr)) : panes, [panes, hideNames, tr]);
   return {
     expanded,
-    catalog,
-    panes,
+    catalog: visibleCatalog,
+    panes: visiblePanes,
     pending,
     act,
     rename,

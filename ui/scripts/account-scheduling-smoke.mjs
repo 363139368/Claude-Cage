@@ -19,6 +19,8 @@ let profiles=[{id:"a",label:"账号 A",email:"a@example.invalid",status:"ready",
 const sid="12345678-1234-4321-aaaa-123456789abc";
 const session={id:sid,workspace:"/Users/shihao/.claude-cage-workspace",title:"调度验证",terminal_available:true,desktop_terminal_id:"first",can_send:true,revision:1,account_id:"a",account_label:"账号 A",switch_policy:"ask",turns:[]};
 const switchCalls=[];
+let candidates=[{id:"c",label:"账号 C"},{id:"b",label:"账号 B"}];
+let sourceID="12345678-1234-4321-aaaa-123456789abd";
 const saving=Promise.withResolvers();
 const account=async(route,body)=>{
   if(body.action==="policy"){
@@ -29,7 +31,7 @@ const account=async(route,body)=>{
     switchCalls.push(body);session.account_id="b";session.account_label="账号 B";session.desktop_terminal_id="second";
     session.account_switch={id:body.request_id,phase:"completed",target_label:"账号 B"};
   }
-  return route.fulfill({json:{session,source_id:"12345678-1234-4321-aaaa-123456789abd",switch_policy:session.switch_policy,supported:true,candidates:[{id:"c",label:"账号 C"},{id:"b",label:"账号 B"}]}});
+  return route.fulfill({json:{session,source_id:sourceID,switch_policy:session.switch_policy,supported:true,candidates}});
 };
 const fixture=await createWorkbench();
 const {browser,page,state,errors}=fixture;
@@ -126,7 +128,22 @@ try{
   assert.equal(await target.evaluate(node=>node.value),"b");
   assert.equal(switchCalls.length,0);
   assert.equal(await switchButton.isDisabled(),true);
-  await phone.getByRole("checkbox",{name:"允许将此会话历史交给所选账号"}).check();
+  const consent=phone.getByRole("checkbox",{name:"允许将此会话历史交给所选账号"});
+  await consent.check();
+  candidates=[{id:"c",label:"账号 C"}];
+  await phone.waitForFunction(el=>el.textContent.includes("账号 C"),await target.elementHandle());
+  assert.equal(await consent.isChecked(),false,"a replacement account must not inherit consent");
+  assert.equal(await switchButton.isDisabled(),true);
+  await consent.check();
+  sourceID="22345678-1234-4321-aaaa-123456789abd";
+  session.account_label="账号 D";
+  session.account_id="d";
+  await phone.getByRole("button",{name:"账号 D · 会话绑定",exact:true}).waitFor();
+  assert.equal(await consent.isChecked(),false,"a different source must require consent");
+  candidates=[{id:"b",label:"账号 B"}];
+  await phone.waitForFunction(el=>el.textContent.includes("账号 B"),await target.elementHandle());
+  assert.equal(switchCalls.length,0);
+  await consent.check();
   await switchButton.click();
   await phone.getByRole("button",{name:"账号 B · 会话绑定",exact:true}).waitFor();
   assert.equal(switchCalls.length,1);assert.equal(switchCalls[0].confirm,true);assert.equal(switchCalls[0].target,"b");
