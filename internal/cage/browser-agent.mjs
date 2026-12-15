@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants }
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
+import { browserLauncher, separateBrowserGroup, stopFailedBrowser } from "./browser-launch.mjs";
 import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
 import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
@@ -56,7 +57,8 @@ function rememberSelection() {
 }
 const downloadPath = "/home/cage-browser/Downloads";
 mkdirSync(downloadPath, { recursive: true });
-const browserBinary = "/usr/bin/chromium";
+const launchBrowser = browserLauncher();
+const startup = new AbortController();
 const splitDirectory = "/usr/local/lib/cage-split";
 const extensionId = createHash("sha256").update(splitDirectory).digest("hex").slice(0, 32)
   .replace(/./g, c => String.fromCharCode(97 + parseInt(c, 16)));
@@ -99,9 +101,7 @@ const flags = [
 ];
 const freshProfile = !existsSync("/home/cage-browser/profile/Default/Sessions");
 if (freshProfile) flags.push("about:blank");
-const chrome = spawn(browserBinary, flags, {
-  stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"],
-});
+let chrome;
 let sequence = 0,
   buffer = Buffer.alloc(0),
   activeId = "",
@@ -276,7 +276,7 @@ async function auditCDP(method, params, ...args) {
     complete();
   }
 }
-chrome.stdio[4].on("data", (chunk) => {
+function receiveCDP(chunk) {
   buffer = Buffer.concat([buffer, chunk]);
   let end;
   while ((end = buffer.indexOf(0)) >= 0) {
@@ -288,6 +288,7 @@ chrome.stdio[4].on("data", (chunk) => {
     } catch {
       continue;
     }
+    if (!event || typeof event !== "object") continue;
     if (event.id) {
       const call = pending.get(event.id);
       if (!call) continue;
@@ -380,7 +381,7 @@ chrome.stdio[4].on("data", (chunk) => {
     if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId)
       uploads.cancelTab(uploadTab);
   }
-});
+}
 // systemd restarts the controller after an unexpected error. Record its kind
 // and source line only: error messages can carry page addresses.
 const fatal = kind => error => {
@@ -390,23 +391,49 @@ const fatal = kind => error => {
 };
 process.on("uncaughtException", fatal("uncaught exception"));
 process.on("unhandledRejection", fatal("unhandled rejection"));
-chrome.on("exit", (code, signal) => {
-  // Record only how Chromium ended; never page addresses or contents.
-  if (!shuttingDown) console.error(`Chromium exited unexpectedly: code=${code} signal=${signal}`);
-  ready = false;
-  for (const p of pending.values()) {
-    clearTimeout(p.timer);
-    p.reject(new Error("Browser stopped"));
-  }
-  pending.clear();
-  process.exit(shuttingDown ? 0 : 1);
-});
-for (const channel of chrome.stdio.slice(3))
-  channel.on("error", (error) => {
-    if (shuttingDown) return;
-    console.error(`Chromium control pipe failed: ${error?.code || error?.name || "unknown"}`);
-    process.exit(1);
+async function startDesktop(browserBinary) {
+  const detached = separateBrowserGroup(browserBinary);
+  const child = chrome = spawn(browserBinary, flags, {
+    stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"], detached,
   });
+  let starting = true;
+  const disconnected = diagnostic => {
+    if (chrome !== child) return;
+    ready = false;
+    for (const p of pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error("Browser stopped"));
+    }
+    pending.clear();
+    if (starting) return;
+    if (!shuttingDown) console.error(diagnostic);
+    process.exit(shuttingDown ? 0 : 1);
+  };
+  const abort = () => disconnected();
+  startup.signal.addEventListener("abort", abort, { once: true });
+  child.on("error", error => disconnected(`Chromium process failed: ${error.code}`));
+  child.once("exit", (code, signal) => disconnected(`Chromium exited unexpectedly: code=${code} signal=${signal}`));
+  try {
+    if (!child.pid) throw new Error("Chromium could not start");
+    for (const channel of child.stdio.slice(3))
+      channel.on("error", error => disconnected(`Chromium control pipe failed: ${error.code || error.name}`));
+    child.stdio[4].on("data", receiveCDP);
+    // After startup let Chromium finish flushing its profile before exiting.
+    child.stdio[4].once("end", () => { if (starting) disconnected(); });
+    // Keep the cold-start allowance separate from ordinary command timeouts.
+    const version = await cdp("Browser.getVersion", {}, undefined, 30000);
+    if (!version?.protocolVersion || !version.product) throw new Error("Invalid browser handshake");
+    starting = false;
+  } catch (error) {
+    chrome = undefined;
+    child.stdio[4]?.off("data", receiveCDP);
+    buffer = Buffer.alloc(0);
+    await stopFailedBrowser(child, detached);
+    throw error;
+  } finally {
+    startup.signal.removeEventListener("abort", abort);
+  }
+}
 async function applyTabColorScheme(sessionId) {
   await cdp("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value: browserTheme }],
@@ -913,14 +940,20 @@ const server = http.createServer(async (req, res) => {
     if (["/phone-browser/open", "/phone-browser/action", "/phone-browser/frame", "/phone-browser/close", "/phone-browser/history"].includes(req.url)) {
       // Load only for a phone operation, keeping desktop startup independent.
       const { PhoneBrowser } = await import("./browser-phone.mjs");
-      phoneBrowser ??= new PhoneBrowser({ binary: browserBinary });
+      phoneBrowser ??= new PhoneBrowser({ launchBrowser });
+      const op = req.url.slice("/phone-browser/".length);
+      const controller = op === "open" ? new AbortController() : null;
+      const cancel = () => controller.abort();
+      if (controller) {
+        if (res.destroyed) return;
+        res.once("close", cancel);
+      }
       try {
-        const op = req.url.slice("/phone-browser/".length);
-        res.end(JSON.stringify(op === "history" ? await phoneBrowser.history(input) : await phoneBrowser.run(op, input)));
+        res.end(JSON.stringify(op === "history" ? await phoneBrowser.history(input) : await phoneBrowser.run(op, input, controller?.signal)));
       } catch (error) {
         res.writeHead([403, 409, 410, 503].includes(error.status) ? error.status : 400);
         res.end(JSON.stringify({ error: error.message }));
-      }
+      } finally { res.off("close", cancel); }
       return;
     }
     if (req.url === "/desktop-focus") {
@@ -1182,9 +1215,7 @@ const server = http.createServer(async (req, res) => {
 server.keepAliveTimeout = 45000;
 server.listen(18500, "127.0.0.1");
 (async () => {
-  // A cold guest can spend several seconds initializing the sandbox and fonts.
-  // Keep ordinary commands bounded separately from this initial handshake.
-  await cdp("Browser.getVersion", {}, undefined, 30000);
+  await launchBrowser(startDesktop, startup.signal);
   await cdp("Target.setDiscoverTargets", { discover: true });
   const { targetInfos } = await cdp("Target.getTargets");
   for (const t of targetInfos) {
@@ -1209,11 +1240,13 @@ server.listen(18500, "127.0.0.1");
     await cdp("Page.navigate", { url: homeURL }, await session(activeId));
   ready = true;
 })().catch(error => {
+  if (shuttingDown) process.exit(0);
   console.error("Browser startup failed:", error.message);
   process.exit(1);
 });
 process.on("SIGTERM", () => {
   shuttingDown = true;
+  startup.abort();
   server.close();
   void phoneBrowser?.dispose();
   void loginBrowser.shutdown().finally(() => cdp("Browser.close")).catch(() => {});
