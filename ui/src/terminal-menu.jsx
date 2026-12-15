@@ -41,7 +41,11 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       close.current();
     };
     const outside = (event) => {
-      if (!node.contains(event.target) && !anchor.contains(event.target)) dismiss();
+      if (node.contains(event.target) || anchor.contains(event.target)) return;
+      // The account list is mounted outside the scrollable sidebar.
+      const list = node.querySelector('[role="combobox"]')?.getAttribute("aria-controls");
+      if (list && document.getElementById(list)?.contains(event.target)) return;
+      dismiss();
     };
     const keydown = (event) => {
       if (event.defaultPrevented) return;
@@ -114,7 +118,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     return <div ref={menu} id="terminal-create-menu" className="terminal-create-menu terminal-create-form"
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
-        <InlineSelect inline aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
+        <InlineSelect aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
           <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>
           {(accounts || []).map(a => <option key={a.id} value={a.id}>
             {`#${String(a.number).padStart(2, "0")} ${a.label}${a.status === "ready" ? "" : " · " + tr("需要登录")}`}

@@ -70,7 +70,7 @@ func TestTerminalConversationWorktreeLaunchAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(script, `"worktree"`) || !strings.Contains(script, `"resume":`) || !startsIn(script, tree) {
+	if strings.Contains(script, `"worktree"`) || !strings.Contains(script, `"worktree_root":"`+tree+`"`) || !strings.Contains(script, `"resume":`) || !startsIn(script, tree) {
 		t.Fatalf("resume must run in the worktree without --worktree: %s", script)
 	}
 	if again := load(stored.ID); again.Worktree != "feature-a" || again.GuestWorkspace != tree {
@@ -86,7 +86,7 @@ func TestTerminalConversationWorktreeLaunchAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(script, `"worktree"`) || !strings.Contains(script, `"resume_transcript"`) || !startsIn(script, tree) {
+	if strings.Contains(script, `"worktree"`) || !strings.Contains(script, `"worktree_root":"`+tree+`"`) || !strings.Contains(script, `"resume_transcript"`) || !startsIn(script, tree) {
 		t.Fatalf("handoff must run in the worktree without --worktree: %s", script)
 	}
 

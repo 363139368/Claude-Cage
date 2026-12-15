@@ -438,6 +438,116 @@ class ChannelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "通过链接指向其他位置"):
             channel.worktree_arguments({"prefix": ["claude"], "worktree": "feature-a"})
 
+    def enter_linked_worktree(self):
+        repository = self.enter_repository()
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "--quiet", "--allow-empty", "-m", "Original work"], check=True)
+        tree = repository / ".claude/worktrees/cage-0123abcd"
+        subprocess.run(["git", "worktree", "add", "--quiet", "--detach", str(tree)], check=True)
+        (tree / "src").mkdir()
+        return repository, tree
+
+    @unittest.skipIf(os.name == "nt", "the managed terminal runs in the POSIX guest")
+    def test_real_worktree_resume_and_switch_reject_replacements_before_launch(self):
+        repository, tree = self.enter_linked_worktree()
+        sibling = tree.with_name("other")
+        subprocess.run(["git", "worktree", "add", "--quiet", "--detach", str(sibling)], check=True)
+        binary = self.home / "bin/claude"
+        binary.parent.mkdir()
+        binary.write_text("#!/bin/sh\nif [ \"$1\" = agents ]; then echo '[]'; exit; fi\npwd -P > cli-started\n")
+        binary.chmod(0o700)
+        env = {**self.env, "PATH": str(binary.parent) + os.pathsep + os.environ["PATH"]}
+        switch_id = str(uuid.uuid4())
+        history = self.root.parent / "cli-account-switches" / switch_id / "history.jsonl"
+        history.parent.mkdir(parents=True)
+        history.write_text("{}\n")
+        for mode in ("resume", "switch"):
+            def launch(directory, allowed):
+                request = {"id": str(uuid.uuid4()), "prefix": ["claude"], "worktree_root": str(tree)}
+                if mode == "resume":
+                    request["resume"] = self.session
+                else:
+                    request.update(resume_transcript=str(history), switch_id=switch_id)
+                result = subprocess.run([sys.executable, "-I", str(source), "launch", json.dumps(request)],
+                                        cwd=directory, env=env, capture_output=True, text=True, timeout=10)
+                marker = directory / "cli-started"
+                if allowed:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(marker.read_text().strip(), str(directory))
+                    marker.unlink()
+                else:
+                    self.assertFalse(marker.exists(), f"{mode} started in {directory.resolve()}")
+                    self.assertIn("工作树", result.stderr)
+                    self.assertFalse((self.root / request["id"] / "state.json").exists())
+            with self.subTest(mode=mode):
+                launch(tree / "src", True)
+                marker = tree / ".git"
+                saved = marker.read_bytes()
+                marker.write_bytes((sibling / ".git").read_bytes())
+                try:
+                    launch(tree, False)
+                finally:
+                    marker.write_bytes(saved)
+                original = tree.with_name("parked")
+                tree.rename(original)
+                tree.symlink_to(repository, target_is_directory=True)
+                try:
+                    launch(tree, False)
+                finally:
+                    tree.unlink()
+                    original.rename(tree)
+                self.assertFalse((repository / "cli-started").exists())
+                # A new repository at the recorded path is not this project's linked worktree.
+                tree.rename(original)
+                subprocess.run(["git", "init", "--quiet", str(tree)], check=True)
+                try:
+                    launch(tree, False)
+                finally:
+                    tree.rename(tree.with_name("unrelated-" + mode))
+                    original.rename(tree)
+                self.assertEqual(history.read_text(), "{}\n")
+
+    def test_switch_from_worktree_subdirectory_keeps_history_in_the_same_tree(self):
+        _, tree = self.enter_linked_worktree()
+        state = {"cli_id": self.session, "config": str(self.home / ".claude"), "workspace": str(tree / "src")}
+        connection = str(uuid.uuid4())
+        request = {**state, "worktree_root": str(tree), "connection": connection,
+                   "target_cli_id": str(uuid.uuid4())}
+        live = [{"pid": 4242, "sessionId": self.session, "cwd": str(tree), "status": "idle", "kind": "interactive"}]
+        for cwd in (str(tree), str(tree / ".." / "other")):
+            path = self.history(self.session, cwd, [{"type": "user", "message": {"content": "start"}},
+                                {"type": "assistant", "cwd": str(tree / "src"), "message": {"content": "done"}}])
+            request["switch_id"] = str(uuid.uuid4())
+            channel.save(self.root / connection / "state.json", state)
+            with self.subTest(cwd=cwd), patch.object(channel, "running_sessions", return_value=live if cwd == str(tree) else []), \
+                    patch.object(channel, "terminate_cli") as terminate:
+                if cwd == str(tree):
+                    result = channel.prepare_account_switch(request)
+                    terminate.assert_called_once_with(4242)
+                    self.assertEqual(Path(result["transcript"]).read_bytes(), path.read_bytes())
+                else:
+                    with self.assertRaisesRegex(ValueError, "历史项目"):
+                        channel.prepare_account_switch(request)
+
+    def test_handoff_refuses_unregistered_worktree_before_stopping_source(self):
+        repository = self.enter_repository()
+        tree = repository / ".claude/worktrees/feature"
+        tree.mkdir(parents=True)
+        config = str(self.home / ".claude")
+        connection = str(uuid.uuid4())
+        state = {"cli_id": self.session, "config": config, "workspace": str(tree)}
+        channel.save(self.root / connection / "state.json", state)
+        request = {**state, "worktree_root": str(tree), "connection": connection,
+                   "target_cli_id": str(uuid.uuid4()), "switch_id": str(uuid.uuid4())}
+        live = [{"pid": 4242, "sessionId": self.session, "cwd": str(tree), "status": "idle", "kind": "interactive"}]
+        with patch.object(channel, "running_sessions", return_value=live), patch.object(channel, "live", return_value=False), \
+                patch.object(channel, "terminate_cli") as terminate:
+            for action in (channel.handoff_session, channel.prepare_account_switch):
+                with self.subTest(action=action.__name__), self.assertRaisesRegex(ValueError, "工作树"):
+                    action(request)
+            terminate.assert_not_called()
+        self.assertEqual(channel.read_json(self.root / connection / "state.json"), state)
+
     def test_session_start_records_the_worktree_directory(self):
         connection = str(uuid.uuid4())
         tree = self.project + "/.claude/worktrees/feature-a"

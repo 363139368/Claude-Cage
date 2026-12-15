@@ -36,7 +36,7 @@ func TestNormalizeTerminalWorktreeRequest(t *testing.T) {
 	// A blank name is generated before any login so a completed login replays it.
 	blank := terminalRequest{Kind: "claude", ClaudeAccountID: "login", Worktree: text("")}
 	if err := normalizeTerminalWorktree(&blank, "claude"); err != nil || blank.Worktree == nil ||
-		!strings.HasPrefix(*blank.Worktree, "cage-") || !validTerminalWorktree(*blank.Worktree) {
+		strings.Contains(strings.ToLower(*blank.Worktree), "cage") || !validTerminalWorktree(*blank.Worktree) {
 		t.Fatalf("blank name not generated safely: %v %v", blank.Worktree, err)
 	}
 	again := terminalRequest{Kind: "claude", Worktree: text("")}
@@ -122,6 +122,7 @@ func TestTerminalWorktreeLaunchDirectory(t *testing.T) {
 		{name: "fresh worktree", record: worktreeRecord("feature-a", "", false, ""), directory: base, flag: "feature-a"},
 		{name: "never entered, no history", record: worktreeRecord("feature-a", base, false, ""), directory: base, flag: "feature-a"},
 		{name: "entered, no history", record: worktreeRecord("feature-a", tree, false, ""), directory: tree},
+		{name: "lost after changing directory", record: worktreeRecord("feature-a", base+"/other", false, ""), err: errTerminalWorktreeLost},
 		{name: "resume", record: worktreeRecord("feature-a", tree, true, ""), directory: tree},
 		{name: "resume in subdirectory", record: worktreeRecord("feature-a", tree+"/src", true, ""), directory: tree + "/src"},
 		{name: "account handoff", record: worktreeRecord("feature-a", tree, false, "/h/history.jsonl"), directory: tree},

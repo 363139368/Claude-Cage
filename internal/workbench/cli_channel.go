@@ -857,6 +857,7 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 		record.Connection = record.Switch.ID
 	}
 	payload := map[string]any{"id": record.Connection, "session_id": record.CLIID, "prefix": prefix, "config": record.GuestConfig}
+	record.bindTerminalWorktree(payload)
 	if s.codexWindow() != "" && !isClientMountPath(workspace) {
 		payload["codex_enabled"] = true
 	}

@@ -35,7 +35,7 @@ func validTerminalWorktree(name string) bool {
 	return terminalWorktreeName.MatchString(name) && strings.Trim(name, "0123456789") != ""
 }
 
-func generatedTerminalWorktree() string { return "cage-" + randomToken()[:8] }
+func generatedTerminalWorktree() string { return "task-" + randomToken()[:8] }
 
 // normalizeTerminalWorktree accepts the worktree option of a new official
 // Claude Code terminal. An empty requested name receives a generated one here,
@@ -96,6 +96,14 @@ func terminalWorktreeRoot(base, name string) string {
 	return strings.TrimRight(base, "/") + "/.claude/worktrees/" + name
 }
 
+// The guest checks the registered Git worktree before stopping a source
+// process or opening its history. Only a fresh launch needs --worktree.
+func (r *mobileRecord) bindTerminalWorktree(request map[string]any) {
+	if r.Worktree != "" {
+		request["worktree_root"] = terminalWorktreeRoot(guestPath(r.Workspace), r.Worktree)
+	}
+}
+
 // terminalWorktreeLaunch chooses the guest directory and, only for a fresh
 // launch whose worktree was never entered, the --worktree name. A session the
 // CLI already reported inside its worktree reopens there without the flag; a
@@ -116,7 +124,7 @@ func terminalWorktreeLaunch(record *mobileRecord, base string) (directory, workt
 	if path.IsAbs(directory) && cliWorkspaceWithin(directory, terminalWorktreeRoot(base, record.Worktree)) {
 		return directory, "", nil
 	}
-	if record.Resume || record.ResumeTranscript != "" {
+	if record.Resume || record.ResumeTranscript != "" || directory != base {
 		return "", "", errTerminalWorktreeLost
 	}
 	return base, record.Worktree, nil

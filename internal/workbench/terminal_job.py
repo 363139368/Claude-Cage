@@ -242,19 +242,15 @@ def worktree_shell_directory(channel, request):
     into <project>/.claude/worktrees/<name>. If it never got there, or the
     official CLI removed that worktree on exit, no shell is opened in the base
     working tree in its place."""
-    name = request.get("worktree")
     state = channel["read_json"](channel["ROOT"] / channel["identifier"](request["id"]) / "state.json", {})
     location = state.get("workspace")
     if not isinstance(location, str) or not location:
         return None
-    expected = Path.cwd().resolve() / ".claude" / "worktrees" / name
+    expected = request.get("worktree_root") or Path.cwd() / ".claude" / "worktrees" / request["worktree"]
     try:
-        directory = Path(location).resolve(strict=True)
-        if expected.resolve() == expected and directory.is_relative_to(expected) and directory.is_dir():
-            return str(directory)
-    except (OSError, RuntimeError):
+        return str(channel["checked_worktree_directory"](expected, location))
+    except ValueError:
         return None
-    return None
 
 
 def main():
@@ -265,12 +261,18 @@ def main():
     code = job.run()
     status = code if code >= 0 else 128 - code
     if not job.closing:
-        if request.get("worktree"):
+        if request.get("worktree") or request.get("worktree_root"):
             directory = worktree_shell_directory(channel, request)
             if directory is None:
                 print("独立工作树未建立或已不存在，未打开普通终端，也未使用主工作区。", file=sys.stderr, flush=True)
                 return status
-            os.chdir(directory)
+            try:
+                os.chdir(directory)
+                if os.getcwd() != directory:
+                    raise OSError
+            except OSError:
+                print("工作树位置已变化，未打开普通终端。", file=sys.stderr, flush=True)
+                return status
         os.umask(shell_umask)
         fallback_shell(channel, request, status)
     return status
