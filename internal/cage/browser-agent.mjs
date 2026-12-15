@@ -13,7 +13,7 @@ import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn, magicLinkPage, verif
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
 import { BrowserExtensions, extensionUploadLimit } from "./browser-extensions.mjs";
-import { BrowserHistory } from "./browser-history.mjs";
+import { BrowserHistory, navigationEntry } from "./browser-history.mjs";
 import { BrowserClipboard } from "./browser-clipboard.mjs";
 import { BrowserVisibility, rememberOpener, targetAfterClose } from "./browser-visibility.mjs";
 import { BrowserWheel, createActivitySignal, createPointerProbe } from "./browser-wheel.mjs";
@@ -469,8 +469,7 @@ function scheduleSplitMeasure() {
         const [metrics, history] = await Promise.all([
           cdp("Page.getLayoutMetrics", {}, sid), cdp("Page.getNavigationHistory", {}, sid),
         ]);
-        return { width: metrics.cssLayoutViewport.clientWidth, back: history.currentIndex > 0,
-          forward: history.currentIndex < history.entries.length - 1 };
+        return { width: metrics.cssLayoutViewport.clientWidth, ...navigationState(history) };
       }));
       if (pair !== splitView) return;
       const fraction = pages[0].width / (pages[0].width + pages[1].width);
@@ -592,6 +591,9 @@ async function activate(id, focus = false) {
     await cdp("Target.activateTarget", { targetId: id }).catch(() => {});
   }
   await session(id);
+  // A download popup can close during session attachment. Its opener is
+  // still active, or targetDestroyed has already selected a live tab.
+  if (!targets.has(id)) throw new Error("Tab no longer exists");
   activeId = id;
   void refreshNavigation();
   rememberSelection();
@@ -713,6 +715,9 @@ async function tabState() {
   await refreshNavigation();
   return publicState();
 }
+function navigationState(history) {
+  return { back: !!navigationEntry(history, -1), forward: !!navigationEntry(history, 1) };
+}
 async function refreshNavigation() {
   const id = activeId, sequence = ++navigationSequence;
   if (!targets.has(id)) return;
@@ -720,11 +725,7 @@ async function refreshNavigation() {
     const history = await cdp("Page.getNavigationHistory", {}, await session(id));
     // A slow response for an earlier navigation must not replace newer state.
     if (id !== activeId || sequence !== navigationSequence || !targets.has(id)) return;
-    navigation = {
-      id,
-      back: history.currentIndex > 0,
-      forward: history.currentIndex < history.entries.length - 1,
-    };
+    navigation = { id, ...navigationState(history) };
     broadcastState();
   } catch {
     // Keep the last confirmed state while the browser is temporarily unavailable.
@@ -1191,7 +1192,7 @@ const server = http.createServer(async (req, res) => {
         case "/forward": {
           const sid = await session(id),
             h = await cdp("Page.getNavigationHistory", {}, sid),
-            entry = h.entries[h.currentIndex + (req.url === "/back" ? -1 : 1)];
+            entry = navigationEntry(h, req.url === "/back" ? -1 : 1);
           if (entry)
             await cdp(
               "Page.navigateToHistoryEntry",

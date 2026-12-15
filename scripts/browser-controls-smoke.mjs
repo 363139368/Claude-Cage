@@ -138,6 +138,8 @@ try {
   await waitFor(() => eventState?.active === original, "initial browser events");
   assert.equal(eventState.back, false);
   assert.equal(eventState.forward, false);
+  await api("/back", { id: original });
+  assert.equal((await api("/tabs")).tabs.find(t => t.id === original).url, origin + "/first");
   const second = await api("/new", { url: origin + "/second" });
   await waitFor(() => reports.get("/second"), "new tab");
   assert.equal(reports.get("/second").webdriver, false);
@@ -159,6 +161,7 @@ try {
   await waitFor(() => eventState?.active === spa.id && eventState.back === true && eventState.forward === false, "pushState history via events only");
   await api("/back", { id: spa.id });
   await waitFor(() => eventState?.active === spa.id && eventState.back === false && eventState.forward === true, "same-document back via events only");
+  assert.equal((await api("/tabs")).tabs.find(t => t.id === spa.id).url, origin + "/spa");
   await api("/activate", { id: second.id });
   await waitFor(() => eventState?.active === second.id && eventState.back === false && eventState.forward === false, "fresh tab history isolation");
   await api("/activate", { id: original });
