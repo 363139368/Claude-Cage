@@ -8,7 +8,7 @@ import http from "node:http";
 import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
 import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn, magicLinkPage, verificationStatus } from "./browser-login.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
 import { BrowserExtensions, extensionUploadLimit } from "./browser-extensions.mjs";
@@ -47,7 +47,7 @@ try {
 } catch {}
 function rememberSelection() {
   const tab = targets.get(activeId);
-  if (tab && !tab.login && !tab.incognito && !tab.routeScoped)
+  if (tab && !tab.login && !tab.incognito && !tab.routeScoped && !magicLinkPage(tab.url))
     try {
       writeFileSync(selectionFile, JSON.stringify({ url: tab.url }), {
         mode: 0o600,
@@ -64,7 +64,7 @@ const splitURL = `chrome-extension://${extensionId}/control.html`;
 const settingsURL = `chrome-extension://${extensionId}/settings.html`;
 const extensionRepairURL = "chrome://extensions/?cage-browser-controller";
 const isSettingsTab = tab => tab.url === settingsURL || tab.url.startsWith(settingsURL + "#");
-const publicURL = tab => isSettingsTab(tab) ? "cage://settings" + new URL(tab.url).hash : tab.url;
+const publicURL = tab => isSettingsTab(tab) ? "cage://settings" + new URL(tab.url).hash : magicLinkPage(tab.url) || tab.url;
 let splitView = null, splitSession, splitTarget, splitOpening, resizeTimer;
 const favicons = new Map(), faviconRequests = new Map(), documents = new Map();
 
@@ -705,7 +705,7 @@ async function refreshNavigation() {
 }
 function displayTitle(tab) {
   if (isSettingsTab(tab)) return "设置";
-  if (tab.login) return "账号授权";
+  if (tab.login || magicLinkPage(tab.url)) return "账号授权";
   if (tab.url === "about:blank") return "新标签页";
   const title = tab.title;
   if (
@@ -733,6 +733,7 @@ function publicState() {
       id: t.targetId,
       incognito: Boolean(t.incognito),
       login: Boolean(t.login),
+      emailVerification: t.emailVerification || Boolean(magicLinkPage(t.url)) || undefined,
       resumeAuthorization: t.resumeAuthorization || undefined,
       title: displayTitle(t),
       url: publicURL(t),
@@ -1022,6 +1023,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === "/split") return setSplit(input);
       if (req.url === "/settings") return browserSettings(input.mode || "general");
+      if (req.url === "/login-status") {
+        const tab = targets.get(input.id);
+        if (!tab || !(tab.emailVerification || magicLinkPage(tab.url))) return {};
+        return verificationStatus(cdp, await session(input.id));
+      }
       if (req.url === "/info") {
         const { product, protocolVersion } = await cdp("Browser.getVersion");
         return { product, protocolVersion };

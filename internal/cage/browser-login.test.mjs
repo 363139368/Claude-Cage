@@ -4,7 +4,26 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountLoginCookies } from "./browser-cookies.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { magicLinkPage, verificationStatus, LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+
+test("email verification exposes only the last same-origin HTTP failure", async () => {
+  const url = "https://claude.ai/magic-link?token=private#private";
+  assert.equal(magicLinkPage(url), "https://claude.ai/magic-link");
+  assert.equal(magicLinkPage("https://claude.ai.example.test/magic-link"), "");
+  assert.equal(magicLinkPage("http://claude.ai/magic-link"), "");
+  const entries = [
+    { name: "https://claude.ai/api/auth/verify_magic_link?token=private", responseStatus: 400 },
+    { name: "https://other.test/api/auth/verify_magic_link", responseStatus: 403 },
+    { name: "https://claude.ai/api/auth/other", responseStatus: 500 },
+  ];
+  const evaluate = async (_, { expression }) => ({ result: {
+    value: Function("location", "performance", "return " + expression)(new URL(url), { getEntriesByType: () => [...entries] }),
+  } });
+  assert.deepEqual(await verificationStatus(evaluate, "tab"), { status: 400 });
+  entries.push({ ...entries[0], responseStatus: 200 });
+  assert.deepEqual(await verificationStatus(evaluate, "tab"), {});
+  assert.deepEqual(await verificationStatus(async () => ({ result: { value: "private" } }), "tab"), {});
+});
 
 test("login redirects and popups stay private, closing one login leaves the other open", async () => {
   const closed = [];

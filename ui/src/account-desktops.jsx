@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
+import { LoginReturn } from "./login-return";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
@@ -1154,6 +1155,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
           const route = a.proxy_node_id ? node?.name || tr("已绑定节点不可用") : tr("跟随环境出口");
           const blocked = Boolean(a.proxy_node_id && (!node || node.blocked_reason || node.relay_required));
           const run = Boolean(model.pending) || !ready || desktopUpdating;
+          const authorizing = (enrollmentID && enrollmentAccountID === a.account_id) || loginBrowsers.includes(a.id);
           return <DesktopPane
             key={a.id}
             account={a}
@@ -1167,11 +1169,12 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
                 title="IP.SB">{tr("查询出口 IP")}</button>
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>
-              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID) || loginBrowsers.includes(a.id)}
+              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID) || authorizing}
                 onClick={() => authorizeAccount(a.account_id, undefined, true).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
-              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID) || loginBrowsers.includes(a.id)}
+              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID) || authorizing}
                 onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
-              {((enrollmentID && enrollmentAccountID === a.account_id) || loginBrowsers.includes(a.id)) && <button disabled={run || blocked}
+              {authorizing && <LoginReturn />}
+              {authorizing && <button disabled={run || blocked}
                 onClick={() => model.act(a, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
               {enrollmentID && enrollmentAccountID === a.account_id && <button disabled={run} onClick={() => cancelLogin().catch(error => onStatus(error.message))}>{tr("取消授权")}</button>}
             </span> || undefined}

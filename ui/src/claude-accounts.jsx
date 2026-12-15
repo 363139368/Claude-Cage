@@ -502,7 +502,7 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
   </article>;
 }
 
-export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
@@ -704,6 +704,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
         <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>
     </form>}
     {enrollmentID && <div className="claude-add-profile"><span role="status">{tr("正在等待 Claude 授权…")}</span>
+      {returnToLogin && <button type="button" onClick={returnToLogin}>{tr("返回登录窗口")}</button>}
       <button type="button" onClick={() => setOpenLoginTerminal(enrollmentID)}>{tr("打开授权终端")}</button>
       <button onClick={() => perform(cancelLogin)}>{tr("取消授权")}</button></div>}
     {enrollmentID && openLoginTerminal === enrollmentID && <Modal title="Claude 账号登录" wide onClose={() => setOpenLoginTerminal("")}>

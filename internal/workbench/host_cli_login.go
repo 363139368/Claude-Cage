@@ -148,9 +148,13 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 	case <-t.done:
 	}
 	t.mu.Lock()
+	notice := t.loginNotice
 	success, guest, account := t.exitOK && !t.dismissed, t.loginGuestID, t.claudeAccountID
 	t.mu.Unlock()
 	if !success {
+		if notice != "" {
+			return errors.New(notice)
+		}
 		return errors.New("Claude 账号授权未完成")
 	}
 	reading, err := s.probeCodeLogin(ctx, guest, account)

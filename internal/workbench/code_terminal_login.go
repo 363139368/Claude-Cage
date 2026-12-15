@@ -55,8 +55,7 @@ func (s *Server) startCodeLogin(input terminalRequest, expectedID string) (*term
 			return
 		}
 		login.mu.Lock()
-		if existingProfile && !login.exitOK {
-			login.loginNotice = "本次登录未完成。"
+		if (existingProfile || login.browserInstanceID != "") && !login.exitOK {
 			login.mu.Unlock()
 			return
 		}

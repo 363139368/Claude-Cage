@@ -55,15 +55,15 @@ type terminalManager struct {
 	exits    atomic.Uint64 // finished sessions, for cached session lists
 }
 
-func (m *terminalManager) startSession(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func()) (*terminalSession, error) {
+func (m *terminalManager) startSession(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession)) (*terminalSession, error) {
 	return m.startSessionWithPTY(cmd, workspace, kind, selection, finished, func() (terminalPTY, error) { return startTerminal(cmd, 100, 30) })
 }
 
-func (m *terminalManager) startSessionWithPTY(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(), start func() (terminalPTY, error)) (*terminalSession, error) {
+func (m *terminalManager) startSessionWithPTY(cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession), start func() (terminalPTY, error)) (*terminalSession, error) {
 	return m.startReplacing(terminalRequest{}, cmd, workspace, kind, selection, finished, start)
 }
 
-func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(), start func() (terminalPTY, error)) (*terminalSession, error) {
+func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, workspace, kind string, selection claudeSelection, finished func(*terminalSession), start func() (terminalPTY, error)) (*terminalSession, error) {
 	previous, background := input.afterLogin, input.BackgroundLogin
 	var evicted []*terminalSession
 	m.mu.Lock()
@@ -119,7 +119,7 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 		session.run()
 		m.exits.Add(1)
 		if finished != nil {
-			finished()
+			finished(session)
 		}
 		if background {
 			m.mu.Lock()
@@ -433,7 +433,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	}
 	script := terminalScript(guestPath(workspace), input.Kind, launchCommand, input.programStatusID)
 	var selection claudeSelection
-	var finished func()
+	var finished func(*terminalSession)
 	if managed {
 		login := input.Kind == "claude-login"
 		if input.loginDraft != nil {
@@ -489,18 +489,14 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 					}
 				}
 				if input.loginDraft == nil {
-					finished = func() {
-						ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*claudeAccountProbeTimeout)
-						defer cancel()
-						_ = s.confirmClaudeLogin(ctx, selection.ID)
-					}
+					finished = s.finishAccountLogin
 				}
 			}
 		}
 	}
 	ordinaryShell := !managed && !componentUpdate
 	if ordinaryShell {
-		finished = s.refreshShellLoginWatch
+		finished = func(*terminalSession) { s.refreshShellLoginWatch() }
 	}
 	var conversation *mobileRecord
 	if input.Kind == "claude" && sharedCLILauncher(command) {

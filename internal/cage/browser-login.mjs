@@ -18,6 +18,30 @@ export function isClaudeSignIn(address, explicitLogin = false) {
   } catch { return false; }
 }
 
+// Mail clients can open the link as an ordinary tab, outside a login target.
+export function magicLinkPage(address) {
+  if (!/^https:\/\/claude\.(ai|com)\/(?:cai\/)?magic-link\/?(?:[?#]|$)/.test(address)) return "";
+  return address.split(/[?#]/, 1)[0];
+}
+
+// Read only on request. No network interception, response bodies or polling.
+export async function verificationStatus(cdp, sessionId) {
+  const { result } = await cdp("Runtime.evaluate", {
+    expression: `(() => {
+      if (!(${magicLinkPage})(location.href)) return 0;
+      for (const entry of performance.getEntriesByType("resource").reverse()) {
+        const url = new URL(entry.name);
+        if (url.origin === location.origin && url.pathname.startsWith("/api/") &&
+            url.pathname.endsWith("/verify_magic_link")) return entry.responseStatus;
+      }
+      return 0;
+    })()`,
+    returnByValue: true,
+  }, sessionId);
+  const status = result?.value;
+  return Number.isInteger(status) && status >= 400 && status < 600 ? { status } : {};
+}
+
 // Chrome accepts TCP proxy URLs. The only upstream of this loopback listener
 // is the selected account's Unix socket; the relay resolves every name there.
 async function accountProxy(route) {
@@ -83,7 +107,7 @@ export class LoginBrowser {
         ["https://claude.ai", "https://claude.com"].includes(origin) &&
         /^\/(?:cai\/)?(?:new\/?)?$/.test(url.pathname));
     } catch {}
-    return { ...raw, login: true, resumeAuthorization, incognito: entry?.private ?? previous?.incognito, url: origin, title: "账号授权" };
+    return { ...raw, login: true, emailVerification: Boolean(magicLinkPage(raw.url)), resumeAuthorization, incognito: entry?.private ?? previous?.incognito, url: origin, title: "账号授权" };
   }
 
   async open(login, address, activate, { private: privateLogin = false, route, account, external = false } = {}) {

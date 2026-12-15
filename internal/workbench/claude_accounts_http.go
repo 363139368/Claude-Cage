@@ -475,6 +475,27 @@ func (m *claudeAccountManager) finish(id string, call *claudeRefresh, err error)
 
 // A poll begun before login completed might have observed the previous
 // identity. Wait for it before requesting a post-login observation.
+func (s *Server) finishAccountLogin(session *terminalSession) {
+	session.mu.Lock()
+	id, notice := session.claudeAccountID, session.loginNotice
+	failed := session.browserInstanceID != "" && (!session.exitOK || session.dismissed)
+	session.mu.Unlock()
+	// Reauthorization can leave old credentials valid. A persistent browser
+	// has its own account already and no pending draft to resolve on failure.
+	if failed {
+		m := &s.claudeAccounts
+		m.mu.Lock()
+		if m.loginAccount == id {
+			m.loginNotice = notice
+		}
+		m.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*claudeAccountProbeTimeout)
+	defer cancel()
+	_ = s.confirmClaudeLogin(ctx, id)
+}
+
 func (s *Server) confirmClaudeLogin(ctx context.Context, id string) error {
 	m := &s.claudeAccounts
 	err := s.refreshClaude(ctx, id, true)

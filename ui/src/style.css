@@ -1123,6 +1123,8 @@ button.large {
   color: var(--ink);
   margin: 0;
 }
+.login-return { display: grid; gap: 8px; }
+.login-return button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal-check {
   display: flex;
   align-items: center;

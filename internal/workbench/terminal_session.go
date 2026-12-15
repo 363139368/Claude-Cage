@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"sync"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
 var errTerminalInputFull = errors.New("terminal input queue is full")
@@ -275,7 +277,7 @@ func (t *terminalSession) subscribe() *terminalSubscription {
 	return t.subscribeLocked(t.history)
 }
 
-const terminalLoginHistory = "请在对应的浏览器中完成授权。若页面提供验证码，可返回此终端输入。\r\n"
+const terminalLoginHistory = "邮箱验证码请填回原登录网页。只有 Claude Code 授权码才填入终端。\r\n"
 
 func (t *terminalSession) subscribeLocked(tail []byte) *terminalSubscription {
 	channel := make(chan []byte, 64)
@@ -307,7 +309,7 @@ func (s *terminalSubscription) Close() {
 func (t *terminalSession) run() {
 	writerDone := make(chan struct{})
 	go func() { defer close(writerDone); t.writeInput() }()
-	t.read()
+	failure := t.read()
 	// An SSH process can remain alive after its output side closes. Once no
 	// output can be read, terminate and reap it before completing the session.
 	t.stopPTY()
@@ -320,6 +322,10 @@ func (t *terminalSession) run() {
 	}
 	t.mu.Lock()
 	t.exitOK = waitErr == nil
+	if t.kind == "claude-login" && !t.exitOK && !t.dismissed {
+		t.loginNotice = failure.notice()
+		diagnostics.Log("warn", "accounts", "Claude login failed: stage="+string(failure))
+	}
 	t.exitCode = hostCLIExitCode(waitErr)
 	for channel := range t.clients {
 		close(channel)
@@ -329,7 +335,66 @@ func (t *terminalSession) run() {
 	close(t.done)
 }
 
-func (t *terminalSession) read() {
+type loginFailure string
+
+func (stage loginFailure) notice() string {
+	switch stage {
+	case "callback":
+		return "授权回调未通过，请从原窗口重新授权。"
+	case "exchange":
+		return "Claude Code 换取凭据失败，请重新授权。"
+	case "network":
+		return "无法连接 Claude 授权服务，请检查账号网络。"
+	case "denied":
+		return "Claude 拒绝了本次授权。"
+	default:
+		return "本次登录未完成。"
+	}
+}
+
+// Match only the CLI's error prefix, never bare words in URLs or pasted codes.
+// An index into public text is enough across PTY reads. Keep no login output.
+const loginErrorPrefix = "Couldn't log in: "
+
+var loginErrors = [...]struct {
+	text  string
+	stage loginFailure
+}{
+	{loginErrorPrefix + "No authorization code received", "callback"},
+	{loginErrorPrefix + "Invalid state parameter", "callback"},
+	{loginErrorPrefix + "listen EADDRINUSE", "callback"},
+	{loginErrorPrefix + "Token exchange failed", "exchange"},
+	{loginErrorPrefix + "Failed to exchange", "exchange"},
+	{loginErrorPrefix + "invalid_grant", "exchange"},
+	{loginErrorPrefix + "access_denied", "denied"},
+	{loginErrorPrefix + "sign_in_not_permitted", "denied"},
+	{loginErrorPrefix + "getaddrinfo ENOTFOUND", "network"},
+	{loginErrorPrefix + "getaddrinfo EAI_AGAIN", "network"},
+}
+
+type loginErrorMatcher [len(loginErrors)]int
+
+func (m *loginErrorMatcher) observe(chunk []byte) loginFailure {
+	for _, b := range chunk {
+		for i, rule := range loginErrors {
+			pattern := rule.text
+			if b != pattern[m[i]] {
+				m[i] = 0
+			}
+			if b == pattern[m[i]] {
+				m[i]++
+				if m[i] == len(pattern) {
+					return rule.stage
+				}
+			}
+		}
+	}
+	return "unknown"
+}
+
+func (t *terminalSession) read() loginFailure {
+	failure := loginFailure("unknown")
+	var matcher loginErrorMatcher
 	buffer := make([]byte, 16<<10)
 	for {
 		n, err := t.file.Read(buffer)
@@ -340,6 +405,8 @@ func (t *terminalSession) read() {
 			}
 			if t.kind != "claude-login" {
 				t.recordOutputLocked(buffer[:n])
+			} else if failure == "unknown" {
+				failure = matcher.observe(buffer[:n])
 			}
 			var chunk []byte
 			if len(t.clients) != 0 {
@@ -356,7 +423,7 @@ func (t *terminalSession) read() {
 			t.mu.Unlock()
 		}
 		if err != nil {
-			break
+			return failure
 		}
 	}
 }
