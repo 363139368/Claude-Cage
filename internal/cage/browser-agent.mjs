@@ -565,6 +565,9 @@ async function activate(id, focus = false) {
     await cdp("Target.activateTarget", { targetId: id }).catch(() => {});
   }
   await session(id);
+  // A download popup can close during session attachment. Its opener is
+  // still active, or targetDestroyed has already selected a live tab.
+  if (!targets.has(id)) throw new Error("Tab no longer exists");
   activeId = id;
   void refreshNavigation();
   rememberSelection();

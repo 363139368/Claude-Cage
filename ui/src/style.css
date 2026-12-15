@@ -2615,6 +2615,8 @@ svg {
 }
 .status-bar {
   height: 32px;
+  position: relative;
+  container: status-bar / inline-size;
   background: var(--paper);
   padding: 0 14px;
   color: var(--muted);
@@ -2651,6 +2653,39 @@ svg {
 }
 .status-feedback {
   max-width: 35vw;
+}
+/* Narrow windows and wide sidebars can leave no room for a message. */
+@container status-bar (max-width: 60rem) {
+  .status-bar .status-feedback.transient {
+    display: flex;
+    position: absolute;
+    z-index: 5;
+    inset-inline: 12px;
+    bottom: calc(100% + 8px);
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    align-items: center;
+    padding: 7px 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
+    pointer-events: none;
+  }
+  .status-feedback.transient:not(.error) {
+    color: var(--ink);
+  }
+  .status-feedback.transient .safety-checklist-link {
+    pointer-events: auto;
+  }
+}
+@container status-bar (max-width: 46rem) {
+  .status-network-speed {
+    display: none;
+  }
 }
 .welcome {
   position: absolute;
