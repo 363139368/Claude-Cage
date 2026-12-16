@@ -1,4 +1,4 @@
-package agentcli
+package command
 
 import (
 	"os"

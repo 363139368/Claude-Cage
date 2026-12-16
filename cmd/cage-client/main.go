@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/agentcli"
+	"github.com/Lee-xeo/Claude-Cage/internal/agentcli/command"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -24,7 +24,7 @@ import (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
-		os.Exit(agentcli.ClientMain(os.Args[2:], os.Stdin, os.Stdout))
+		os.Exit(command.ClientMain(os.Args[2:], os.Stdin, os.Stdout))
 	}
 	if err := run(os.Args[1:]); err != nil {
 		diagnostics.Log("error", "client", err.Error())
