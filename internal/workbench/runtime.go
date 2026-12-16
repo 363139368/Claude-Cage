@@ -354,7 +354,7 @@ func (s *Server) runCage(args ...string) error {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return context.Canceled
 		}
-		action := map[string]string{"setup": "准备 Linux 环境", "vm-start": "启动环境", "down": "停止环境", "stop": "停止环境"}[args[0]]
+		action := map[string]string{"setup": "准备 Linux 环境", "vm-start": "启动环境", "container-runtime": "恢复容器连接", "down": "停止环境", "stop": "停止环境"}[args[0]]
 		if action == "" {
 			action = "执行环境操作"
 		}
@@ -459,6 +459,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 	if _, err := validateWorkspace(s.environmentDir(), s.profile); err != nil {
 		return err
 	}
+	reconnectContainer := false
 	if containerenv.Configured(s.profile) {
 		environment, err := containerenv.Load(s.profile)
 		if err != nil {
@@ -476,6 +477,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 			_ = s.closeProxyGate(failure.Message)
 			return failure
 		}
+		reconnectContainer = !rebuild && environment.NeedsNetworkRecovery(s.operationContext(), state)
 	} else {
 		// A container's share is sshfs over a quoted path, a VM's is Lima's.
 		if err := mountableEnvironmentDir(s.environmentDir()); err != nil {
@@ -506,6 +508,18 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 			_ = s.closeProxyGate(e.Error())
 			return e
 		}
+		// Proxy recovery and location checks both need a live gate. Restore
+		// only the isolated worker first, with a fresh closed gate. Continue
+		// through normal startup below so guest services and checks still run.
+		if reconnectContainer {
+			if err := cfg.CheckRunning(filepath.Join(s.profile, "state")); err != nil {
+				return err
+			}
+			s.setMessage("正在恢复容器文件共享与网络检查…")
+			if err := s.runCage("container-runtime", "start"); err != nil {
+				return err
+			}
+		}
 		configPath := filepath.Join(managedproxy.Dir(s.profile), "config.yaml")
 		// DNS settings saved since the core started reach it here: the save
 		// already restarts the environment, so reloading the core now adds no
@@ -522,7 +536,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 		}
 	}
 
-	if !rebuild {
+	if !rebuild && !reconnectContainer {
 		attachErr := s.attach()
 		if guestComponentsUnavailable(attachErr) {
 			return s.synchronizeEnvironment()

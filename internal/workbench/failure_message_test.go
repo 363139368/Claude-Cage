@@ -12,6 +12,17 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
+func TestExecutionFailureExplainsContainerShareWithoutGuessingFromEOF(t *testing.T) {
+	err := errors.New("exit status 1")
+	got := executionFailure("启动环境", err, "容器文件共享连接失败\n/private/should-not-leak").Error()
+	if !strings.Contains(got, "文件共享") || !strings.Contains(got, "FUSE") || !strings.Contains(got, "重试") || strings.Contains(got, "/private/") {
+		t.Fatalf("missing safe share recovery advice: %s", got)
+	}
+	if got := executionFailure("启动环境", err, "EOF").Error(); strings.Contains(got, "FUSE") {
+		t.Fatalf("generic disconnect was attributed to a mount: %s", got)
+	}
+}
+
 func TestExecutionFailureNamesWindowsHypervisorPreflight(t *testing.T) {
 	for _, line := range []string{host.HypervisorNotReady, host.HypervisorPlatformMissing} {
 		output := "校验系统材料 696.8 / 696.8 MiB（100%）\nStarting agent-vm setup...\n" + line + "\n"
