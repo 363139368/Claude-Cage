@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,20 +19,21 @@ import (
 // controller authenticates through the native launch ticket; offline recovery
 // exports host logs only. No raw configuration is exported.
 func ExportDiagnostics(configPath, destination string) error {
-	return ExportDiagnosticsForConnection(configPath, "", destination)
+	return (NativeFiles{ConfigPath: configPath}).ExportDiagnostics(destination)
 }
 
-func ExportDiagnosticsForConnection(configPath, connectionID, destination string) error {
-	return exportDiagnostics(configPath, connectionID, destination, false)
+func (ft NativeFiles) ExportDiagnostics(destination string) error {
+	return ft.exportDiagnostics(destination, false)
 }
 
 // ExportAgentDiagnostics pins the owning local workload and uses its native
 // launcher proof. The output is exclusive even if another writer races it.
 func ExportAgentDiagnostics(configPath, destination string) error {
-	return exportDiagnostics(configPath, "local", destination, true)
+	return (NativeFiles{ConfigPath: configPath, ConnectionID: "local"}).exportDiagnostics(destination, true)
 }
 
-func exportDiagnostics(configPath, connectionID, destination string, agentLocal bool) error {
+func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) error {
+	configPath, connectionID := ft.ConfigPath, ft.ConnectionID
 	if !filepath.IsAbs(destination) {
 		return errors.New("请选择本机绝对保存路径")
 	}
@@ -69,16 +69,7 @@ func exportDiagnostics(configPath, connectionID, destination string, agentLocal 
 		}
 		defer c.Close()
 		if !agentLocal {
-			parsed, e := url.Parse(c.Launch.URL)
-			if e != nil {
-				return e
-			}
-			ticket := parsed.Fragment
-			code, e := c.Call("POST", "/api/session", map[string]string{"token": ticket}, nil)
-			if e != nil || code != 200 {
-				return errors.New("无法创建诊断导出会话，请重新打开 Cage")
-			}
-			if _, err := c.BindConnection(connectionID); err != nil {
+			if _, err := ft.bind(c); err != nil {
 				return err
 			}
 		}

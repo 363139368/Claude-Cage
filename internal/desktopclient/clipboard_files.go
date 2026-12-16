@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/clipboardfiles"
@@ -47,7 +45,7 @@ func ReceiveClipboardArchive(response *http.Response, cache clipboardfiles.Cache
 }
 
 // Native helpers stream bytes directly, keeping host paths out of the WebView.
-func ClipboardFilesForConnection(configPath, connectionID, operation string, args []string) (map[string]any, error) {
+func (ft NativeFiles) ClipboardFiles(operation string, args []string) (map[string]any, error) {
 	cache, err := clipboardfiles.UserCacheStore()
 	if err != nil {
 		return nil, err
@@ -59,19 +57,11 @@ func ClipboardFilesForConnection(configPath, connectionID, operation string, arg
 		}
 		return cache.Control(request)
 	}
-	client, err := ConnectController(filepath.Dir(configPath))
+	client, _, err := ft.open()
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
-	entry, _ := url.Parse(client.Launch.URL)
-	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || status != http.StatusOK {
-		return nil, errors.New("无法连接剪贴板会话")
-	}
-	if _, err = client.BindConnection(connectionID); err != nil {
-		return nil, err
-	}
 	client.HTTP.Timeout = 30 * time.Minute
 	path := client.Origin + "/api/clipboard/files"
 	var body io.Reader

@@ -305,6 +305,17 @@ func TestNativeSaveUsesAuthenticatedControllerAndPersistsChosenPath(t *testing.T
 	if err = desktopclient.RememberDownload(s.profile, desktopclient.SavedDownload{ID: testBrowserFileID, Name: "source.mp4", Path: source}, false); err != nil {
 		t.Fatal(err)
 	}
+	// A client launched with the same profile must never consume the
+	// full application's files, even if the picker supplied a local ID.
+	for _, conn := range []string{"", "local"} {
+		leaked := filepath.Join(directory, "wrong-client-"+conn+".mp4")
+		if _, err := desktopclient.RemoteFiles(s.configPath, conn).BrowserFile("save", testBrowserFileID, leaked); err == nil {
+			t.Errorf("client accepted the local controller for %q", conn)
+		}
+		if _, err := os.Stat(leaked); !os.IsNotExist(err) {
+			t.Error("local download reached the wrong client")
+		}
+	}
 	result, err := desktopclient.BrowserFile(s.configPath, "save", testBrowserFileID, destination)
 	if err != nil || result.Path != destination {
 		t.Fatal(result, err)

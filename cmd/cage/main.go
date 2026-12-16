@@ -414,7 +414,7 @@ func run() int {
 		if len(args) != 3 || args[1] != "--json" {
 			return fail(fmt.Errorf("diagnostics --json /absolute/path.zip"))
 		}
-		if err := desktopclient.ExportDiagnosticsForConnection(workbench.DesktopHelperConfig(path, connection), connection, args[2]); err != nil {
+		if err := workbench.DesktopFiles(path, connection).ExportDiagnostics(args[2]); err != nil {
 			diagnostics.Log("error", "command", err.Error())
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "error", "message": err.Error()})
 			return 1
@@ -443,7 +443,7 @@ func run() int {
 		if len(args) < 4 || args[1] != "--json" {
 			return fail(fmt.Errorf("clipboard-files --json --connection ID send|receive PATH..."))
 		}
-		result, err := desktopclient.ClipboardFilesForConnection(workbench.DesktopHelperConfig(path, connectionID), connectionID, args[2], args[3:])
+		result, err := workbench.DesktopFiles(path, connectionID).ClipboardFiles(args[2], args[3:])
 		if err != nil {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"message": err.Error()})
 			return 1
@@ -455,7 +455,7 @@ func run() int {
 		if len(args) != 3 || args[1] != "--json" {
 			return fail(fmt.Errorf("desktop-file --json --connection ID REQUEST"))
 		}
-		result, err := desktopclient.DesktopFileForConnection(workbench.DesktopHelperConfig(path, connectionID), connectionID, args[2])
+		result, err := workbench.DesktopFiles(path, connectionID).DesktopFile(args[2])
 		if err != nil {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "error", "message": err.Error()})
 			return 1
@@ -467,7 +467,7 @@ func run() int {
 		if connectionID == "" || len(args) != 4 || args[1] != "--json" || (args[2] != "read" && args[2] != "write") {
 			return fail(fmt.Errorf("share-project --json --connection ID read|write DIRECTORY"))
 		}
-		result, err := desktopclient.ShareNativeCloudProject(workbench.DesktopHelperConfig(path, connectionID), connectionID, args[3], args[2] == "read")
+		result, err := workbench.DesktopFiles(path, connectionID).ShareNativeCloudProject(args[3], args[2] == "read")
 		if err != nil {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "error", "message": err.Error()})
 			return 1
@@ -479,7 +479,7 @@ func run() int {
 		if len(args) < 5 || args[1] != "--json" {
 			return fail(fmt.Errorf("upload-files --json browser|desktop|terminal ID PATH..."))
 		}
-		result, err := desktopclient.UploadHostFilesForConnection(workbench.DesktopHelperConfig(path, connectionID), connectionID, args[2], args[3], args[4:])
+		result, err := workbench.DesktopFiles(path, connectionID).UploadHostFiles(args[2], args[3], args[4:])
 		if err != nil {
 			diagnostics.Log("error", "command", err.Error())
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "error", "message": err.Error()})
@@ -496,7 +496,7 @@ func run() int {
 		if len(args) == 5 {
 			destination = args[4]
 		}
-		result, err := desktopclient.BrowserFileForConnection(workbench.DesktopHelperConfig(path, connectionID), connectionID, args[2], args[3], destination)
+		result, err := workbench.DesktopFiles(path, connectionID).BrowserFile(args[2], args[3], destination)
 		if err != nil {
 			diagnostics.Log("error", "command", err.Error())
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "error", "message": err.Error()})

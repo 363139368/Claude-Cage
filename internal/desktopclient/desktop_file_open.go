@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,26 +22,17 @@ type DesktopFileOpen struct {
 	Handled bool   `json:"handled,omitempty"`
 }
 
-// DesktopFileForConnection consumes one pending app request. The web bridge
+// DesktopFile consumes one pending app request. The web bridge
 // supplies only an opaque ID; the authenticated local controller owns its path.
-func DesktopFileForConnection(configPath, connectionID, id string) (map[string]any, error) {
+func (ft NativeFiles) DesktopFile(id string) (map[string]any, error) {
 	if !BrowserFileID.MatchString(id) {
 		return nil, errors.New("文件打开标识无效")
 	}
-	client, err := ConnectController(filepath.Dir(configPath))
+	client, connection, err := ft.open()
 	if err != nil {
 		return nil, err
 	}
 	defer client.Close()
-	entry, _ := url.Parse(client.Launch.URL)
-	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || status != 200 {
-		return nil, errors.New("无法连接文件操作会话")
-	}
-	connection, err := client.BindConnection(connectionID)
-	if err != nil {
-		return nil, err
-	}
 	var request DesktopFileOpen
 	err = DesktopOpenCall(client, map[string]string{"id": id, "stage": "claim"}, &request)
 	if err != nil {

@@ -15,17 +15,17 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
-// DesktopHelperConfig routes native calls that captured a selected connection.
+// DesktopFiles routes native calls that captured a selected connection.
 // Plain CLI operations and older clients using the legacy "local" identity
 // continue to address the original workload profile.
-func DesktopHelperConfig(fullConfig, connection string) string {
+func DesktopFiles(fullConfig, connection string) desktopclient.NativeFiles {
 	if connection != "" && connection != "local" {
 		entry := desktopclient.DesktopConfigPath(fullConfig)
 		if _, err := os.Lstat(filepath.Join(filepath.Dir(entry), "control.json")); !os.IsNotExist(err) {
-			return entry
+			return desktopclient.NativeFiles{ConfigPath: entry, ConnectionID: connection}
 		}
 	}
-	return fullConfig
+	return desktopclient.NativeFiles{ConfigPath: fullConfig, ConnectionID: connection}
 }
 
 func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error) {

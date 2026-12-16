@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -111,30 +110,21 @@ func RememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 // BrowserFile is called by native dialogs, which supply the chosen path. HTTP
 // clients can stream known downloads but cannot supply an arbitrary host path.
 func BrowserFile(configPath, action, id, destination string) (SavedDownload, error) {
-	return BrowserFileForConnection(configPath, "", action, id, destination)
+	return (NativeFiles{ConfigPath: configPath}).BrowserFile(action, id, destination)
 }
 
-func BrowserFileForConnection(configPath, connectionID, action, id, destination string) (SavedDownload, error) {
+func (ft NativeFiles) BrowserFile(action, id, destination string) (SavedDownload, error) {
 	var result SavedDownload
 	if !BrowserFileID.MatchString(id) || (action != "save" && action != "open" && action != "reveal") {
 		return result, errors.New("下载操作无效")
 	}
-	client, err := ConnectController(filepath.Dir(configPath))
+	client, connection, err := ft.open()
 	if err != nil {
 		return result, err
 	}
 	defer client.Close()
 	client.HTTP.Timeout = 30 * time.Minute
-	entry, _ := url.Parse(client.Launch.URL)
-	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || status != 200 {
-		return result, errors.New("无法连接下载会话")
-	}
-	connection, err := client.BindConnection(connectionID)
-	if err != nil {
-		return result, err
-	}
-	profile := filepath.Dir(configPath)
+	profile := filepath.Dir(ft.ConfigPath)
 	if connection.DesktopGateway && connection.Mode == "local" {
 		profile = filepath.Dir(profile)
 	}
@@ -150,7 +140,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 		}
 		result = saved
 	} else {
-		status, err = client.Call("GET", "/api/browser/files/downloads/"+id, nil, &item)
+		status, err := client.Call("GET", "/api/browser/files/downloads/"+id, nil, &item)
 		if err != nil || status != 200 {
 			return result, errors.New("下载文件不可用，请确认 Cage 已解锁且下载已完成")
 		}

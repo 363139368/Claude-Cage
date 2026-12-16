@@ -6,8 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -28,22 +26,13 @@ type ClientShareRequest struct {
 
 // Only a native picker helper holding the private controller credential may
 // create a grant. A browser session can enumerate or revoke its own grants.
-func ShareNativeCloudProject(configPath, connection, path string, readonly bool) (ClientProjectShare, error) {
+func (ft NativeFiles) ShareNativeCloudProject(path string, readonly bool) (ClientProjectShare, error) {
 	var result ClientProjectShare
-	client, err := ConnectController(filepath.Dir(configPath))
+	client, current, err := ft.open()
 	if err != nil {
 		return result, err
 	}
 	defer client.Close()
-	entry, _ := url.Parse(client.Launch.URL)
-	code, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || code != http.StatusOK {
-		return result, errors.New("无法连接本机 Cage")
-	}
-	current, err := client.BindConnection(connection)
-	if err != nil {
-		return result, err
-	}
 	if current.Mode != "remote" {
 		return result, errors.New("请先选择远程 Cage")
 	}
