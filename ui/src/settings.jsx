@@ -140,6 +140,7 @@ export function SettingsPanel({
       exit_policy: canonicalExitPolicy(value.exit_policy),
     };
     if (!copy.egress_interface) delete copy.egress_interface;
+    if (!copy.auto_dismiss_host_terminals) delete copy.auto_dismiss_host_terminals;
     return JSON.stringify(copy);
   };
   const changed = settingsSnapshot(draft) !== settingsSnapshot(current);
@@ -778,6 +779,14 @@ export function SettingsPanel({
                     </span>
                     <input type="checkbox" role="switch" checked={Boolean(draft.transfer_allow_unclean)}
                       onChange={(event) => update("transfer_allow_unclean", event.target.checked)} />
+                  </label>
+                  <label className="settings-row settings-switch-row">
+                    <span className="settings-row-copy">
+                      <strong>{tr("本机启动的 Claude 正常退出后关闭标签")}</strong>
+                      <small>{tr("默认关闭。停止、断开连接或锁定时保留已结束的标签。")}</small>
+                    </span>
+                    <input type="checkbox" role="switch" checked={Boolean(draft.auto_dismiss_host_terminals)}
+                      onChange={(event) => update("auto_dismiss_host_terminals", event.target.checked)} />
                   </label>
                 </div>
                 <h4>{tr("键盘习惯")}</h4>
