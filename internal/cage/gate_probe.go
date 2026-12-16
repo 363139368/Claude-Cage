@@ -334,7 +334,7 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 	if allProxyConnectFailed {
 		return "", usererror.New("代理连接", detail, "未能通过所选代理建立连接，请检查代理核心与节点状态；外网保持关闭。", ErrProxyConnectFailed)
 	}
-	return "", errors.New("通过所选代理查询出口 IP 失败：" + detail + "。未能确认出口时，外网保持关闭。")
+	return "", errors.New("通过所选代理查询出口 IP 失败：" + detail + "。请检查所选代理，稍后重新检测。未能确认出口时，外网保持关闭。")
 }
 
 // coreDialFailure returns why the managed proxy core could not reach a node
@@ -688,14 +688,14 @@ func queryExitIPServiceTimed(ctx context.Context, client *http.Client, service e
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return "", snapshot(), fmt.Errorf("查询出口 IP 失败：检测服务返回 HTTP %d。请检查所选代理，稍后重新检测；外网保持关闭。", resp.StatusCode)
+		return "", snapshot(), fmt.Errorf("检测服务返回 HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4097))
 	if err != nil {
 		return "", snapshot(), usererror.Wrap("读取出口检测响应", err, "请稍后重新检测。")
 	}
 	if len(body) > 4096 {
-		return "", snapshot(), errors.New("查询出口 IP 失败：检测服务没有返回有效的 IP 记录。请更换可用节点或稍后重新检测；外网保持关闭。")
+		return "", snapshot(), errors.New("检测服务没有返回有效的 IP 记录")
 	}
 	text := strings.TrimSpace(string(body))
 	if service.trace {

@@ -618,8 +618,9 @@ func TestExitProbeGroupsOnlyMatchingFailures(t *testing.T) {
 	}
 	message := err.Error()
 	if strings.Count(message, "HTTP 403") != 1 || strings.Count(message, "HTTP 429") != 1 ||
-		!strings.Contains(message, "主检测服务、备用乙：查询出口 IP 失败：检测服务返回 HTTP 403") ||
-		!strings.Contains(message, "备用甲：查询出口 IP 失败：检测服务返回 HTTP 429") ||
+		strings.Count(message, "外网保持关闭") != 1 ||
+		!strings.Contains(message, "主检测服务、备用乙：检测服务返回 HTTP 403") ||
+		!strings.Contains(message, "备用甲：检测服务返回 HTTP 429") ||
 		strings.Contains(message, "。；") || strings.Contains(message, "。。") {
 		t.Fatalf("expected one reason per affected group, got %s", message)
 	}
