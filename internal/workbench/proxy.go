@@ -699,8 +699,8 @@ type proxyApplyOptions struct {
 	// must survive a proxy restart within environment startup.
 	resumeVersion *uint64
 	selectExit    bool
-	// A recovered container can have a closed gate but no guest services
-	// yet. The normal startup check follows the first successful attach.
+	// Startup checks the network after guest services are ready. Keep the
+	// gate closed until then, including while repairing an interrupted update.
 	checkAfterAttach bool
 }
 

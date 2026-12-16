@@ -526,7 +526,10 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 		// further outage and its resolvers match guest DNS and the check.
 		if !managedproxy.BindingMatches(configPath, name) || proxyDNSOutdated(p, cfg) || !managedproxy.Running(s.operationContext(), s.profile, p) {
 			// Every core start changes the report generation, including recovery.
-			if e = s.applyProxy(p, cfg, proxyApplyOptions{checkAfterAttach: reconnectContainer}); e != nil {
+			// The proxy can be restarted while the guest still needs service
+			// installation or manifest repair, including on a second retry.
+			// Each successful start path below checks the network after attach.
+			if e = s.applyProxy(p, cfg, proxyApplyOptions{checkAfterAttach: true}); e != nil {
 				return e
 			}
 			cfg, e = loadConfig(s.configPath)
