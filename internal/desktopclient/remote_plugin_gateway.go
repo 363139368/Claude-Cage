@@ -255,11 +255,11 @@ func (s *Endpoint) RouteRemotePluginView(w http.ResponseWriter, r *http.Request)
 			kind = "application/octet-stream"
 		}
 	}
-	own := s.Origin() + HostViewPrefix + plugin + "/"
+	own := s.Origin + HostViewPrefix + plugin + "/"
 	header := w.Header()
 	header.Del("X-Frame-Options")
 	header.Set("Content-Security-Policy", "default-src 'none'; script-src "+own+"; style-src "+own+" 'unsafe-inline'; img-src "+own+
-		" data:; font-src "+own+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors "+s.Origin()+
+		" data:; font-src "+own+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors "+s.Origin+
 		"; sandbox allow-scripts")
 	header.Set("Access-Control-Allow-Origin", "*")
 	header.Set("X-Content-Type-Options", "nosniff")

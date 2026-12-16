@@ -1,0 +1,105 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
+)
+
+// Exercise the real listener on a private profile. A subprocess keeps signal
+// handlers and diagnostic streams out of the test runner.
+func TestClientListener(t *testing.T) {
+	if len(os.Args) > 1 && os.Args[len(os.Args)-1] == "--serve-test-client" {
+		if err := run([]string{"serve"}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	profile := t.TempDir()
+	config := filepath.Join(profile, "client-settings.json")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestClientListener$", "--", "--serve-test-client")
+	cmd.Env = append(os.Environ(), host.ConfigEnv+"="+config)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- cmd.Wait(); close(stopped) }()
+	defer func() { cancel(); <-stopped }()
+	var client *desktopclient.Controller
+	for {
+		c, err := desktopclient.ConnectController(profile)
+		if err == nil {
+			client = c
+			break
+		}
+		if !errors.Is(err, desktopclient.ErrControllerUnavailable) {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-stopped:
+			t.Fatalf("client exited before launch: %v", err)
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	defer client.Close()
+	if !client.Launch.ClientOnly || client.Launch.DesktopGateway || !desktopclient.SameControllerConfig(config, client.Launch.ConfigPath) {
+		t.Fatal("launcher did not bind the requested client profile")
+	}
+	entry, err := url.Parse(client.Launch.URL)
+	if err != nil || entry.Fragment == "" {
+		t.Fatal("missing launch ticket")
+	}
+	call := func(path string, input, output any, want int) {
+		t.Helper()
+		method := http.MethodGet
+		if input != nil {
+			method = http.MethodPost
+		}
+		code, err := client.Call(method, path, input, output)
+		if err != nil || code != want {
+			t.Fatalf("%s %s: got %d (%v), want %d", method, path, code, err, want)
+		}
+	}
+	call("/api/client/context", nil, nil, http.StatusUnauthorized)
+	ticket := map[string]string{"token": entry.Fragment}
+	call("/api/session", ticket, nil, http.StatusOK)
+	call("/api/session", ticket, nil, http.StatusUnauthorized)
+	var current desktopclient.ClientContext
+	call("/api/client/context", nil, &current, http.StatusOK)
+	if !current.ClientOnly || current.DesktopGateway {
+		t.Fatal("client advertised a local workload")
+	}
+	call("/api/client/hosts", nil, nil, http.StatusOK)
+	call("/api/client/local", struct{}{}, nil, http.StatusConflict)
+	call("/api/remote/manifest", nil, nil, http.StatusNotFound)
+	call("/api/host-cli", nil, nil, http.StatusForbidden)
+	call("/api/desktop-local/status", struct{}{}, nil, http.StatusNotFound)
+	call("/api/start", struct{}{}, nil, http.StatusConflict)
+	if _, err = desktopclient.WorkloadLauncher(nil, nil, nil).PrepareUpdate(config, false); err == nil {
+		t.Fatal("workload updater accepted the remote client's control record")
+	}
+	result, err := desktopclient.RemoteLauncher().PrepareUpdate(config, true)
+	if err != nil || result.Status != "prepared" {
+		t.Fatalf("client handoff failed: %s (%v)", result.Status, err)
+	}
+	if err = <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"control.json", filepath.Base(config), "state", "account.json"} {
+		if _, err := os.Lstat(filepath.Join(profile, name)); !os.IsNotExist(err) {
+			t.Errorf("unexpected client file %s: %v", name, err)
+		}
+	}
+}

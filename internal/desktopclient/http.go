@@ -116,7 +116,7 @@ func RequestError(w http.ResponseWriter, err error) {
 }
 
 func (s *Endpoint) CookieName() string {
-	u, _ := url.Parse(s.Origin())
+	u, _ := url.Parse(s.Origin)
 	return CookieName + "_" + u.Port()
 }
 

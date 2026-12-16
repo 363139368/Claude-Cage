@@ -51,12 +51,12 @@ type agentNativeQueue struct {
 
 // This queue belongs to the window listener, not the selected workload. It
 // invokes the exact installed native bridge, including its platform checks.
-func (s *Endpoint) AgentNativeRoutes(mux RouteRegistrar) {
-	mux.HandleFunc("GET /api/agent/native", s.agentNative)
-	mux.HandleFunc("POST /api/agent/native", s.agentNative)
-	mux.HandleFunc("POST /api/agent/native/window", s.agentNativeWindow)
-	mux.HandleFunc("GET /api/agent/native/{id}", s.agentNative)
-	mux.HandleFunc("POST /api/agent/native/{id}/complete", s.agentNative)
+func (current EndpointSource) agentNativeRoutes(mux RouteRegistrar) {
+	current.handle(mux, "GET /api/agent/native", (*Endpoint).agentNative)
+	current.handle(mux, "POST /api/agent/native", (*Endpoint).agentNative)
+	current.handle(mux, "POST /api/agent/native/window", (*Endpoint).agentNativeWindow)
+	current.handle(mux, "GET /api/agent/native/{id}", (*Endpoint).agentNative)
+	current.handle(mux, "POST /api/agent/native/{id}/complete", (*Endpoint).agentNative)
 }
 
 func (s *Endpoint) agentNative(w http.ResponseWriter, r *http.Request) {

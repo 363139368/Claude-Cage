@@ -6,17 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
-	"net/url"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -27,7 +23,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
-	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/hostimage"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
@@ -172,70 +167,26 @@ type Server struct {
 
 func randomToken() string { return desktopclient.RandomToken() }
 
-func Serve(configPath string) error { return serve(configPath, false, "") }
-
-func ServeClient(configPath string) error { return serve(configPath, true, "") }
+func Serve(configPath string) error {
+	return desktopclient.WithListener(configPath, func(l *desktopclient.Listener) error { return serve(l, "") })
+}
 
 // ServeDesktop is the desktop window's connection gateway. Its control lock and
 // logs live separately from the workload it may later attach to.
 func ServeDesktop(fullConfigPath string) error {
-	return serve(desktopConfigPath(fullConfigPath), false, fullConfigPath)
+	return desktopclient.WithListener(desktopConfigPath(fullConfigPath), func(l *desktopclient.Listener) error { return serve(l, fullConfigPath) })
 }
 
-func serve(configPath string, clientOnly bool, fullConfigPath string) (returned error) {
-	store := diagnostics.New(filepath.Dir(configPath))
-	diagnostics.SetDefault(store)
-	if err := store.Clean(); err != nil {
-		return err
-	}
-
-	diagnostics.Log("info", "controller", "service starting")
-	defer func() { diagnostics.Log("info", "controller", "service stopped") }()
-	profile := filepath.Dir(configPath)
-	if err := host.EnsurePrivateDir(profile); err != nil {
-		return err
-	}
-	lock, err := desktopclient.OpenControllerLock(profile, os.O_CREATE|os.O_RDWR)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
-	if err = desktopclient.WaitForControllerProbe(func() error { return desktopclient.LockController(lock) }, desktopclient.ControllerLockContended); err != nil {
-		if desktopclient.ControllerLockContended(err) {
-			return errors.New("此配置已有工作台服务正在运行")
-		}
-		return fmt.Errorf("无法锁定工作台控制文件: %w", err)
-	}
-	if err := host.ProtectFile(lock.Name()); err != nil {
-		return err
-	}
-	// Holding the lock proves any connection record belongs to a controller
-	// that exited uncleanly. Remove it before listening: a caller that sees
-	// the lock held would otherwise send that controller's token to this
-	// listener and treat the 401 as an unauthenticated live owner.
-	if err := desktopclient.RemoveStaleControlRecord(profile); err != nil {
-		return err
-	}
-	if err := store.ImportLegacy(filepath.Dir(configPath)); err != nil {
-		diagnostics.Log("warn", "diagnostics", "legacy log import failed: "+err.Error())
-	}
-	exe, err := host.Executable()
-	if err != nil {
-		return err
-	}
-	listener, port, err := desktopclient.ListenController(profile)
-	if err != nil {
-		diagnostics.Log("error", "controller", err.Error())
-		return err
-	}
-	defer listener.Close()
-	s := &Server{profile: profile, configPath: configPath, exe: exe, clientOnly: clientOnly, origin: fmt.Sprintf("http://localhost:%d", port), token: randomToken(), session: randomToken(), preferences: Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, ProjectFileCache: true}}
+func serve(l *desktopclient.Listener, fullConfigPath string) (returned error) {
+	profile, configPath, exe := l.Profile, l.ConfigPath, l.Executable
+	var err error
+	s := &Server{profile: profile, configPath: configPath, exe: exe, origin: l.Origin, token: l.Token, session: l.Session, preferences: Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, ProjectFileCache: true}}
 	s.desktopEntry = fullConfigPath != ""
 	s.appUpdateConfigPath = configPath
 	if fullConfigPath != "" {
 		s.appUpdateConfigPath = fullConfigPath
 	}
-	workload := !s.desktopEntry && !clientOnly
+	workload := !s.desktopEntry
 	if s.desktopEntry {
 		if err = importDesktopConnections(filepath.Dir(fullConfigPath), profile); err != nil {
 			return err
@@ -243,7 +194,6 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		s.remote = desktopclient.NewDesktopGateway(profile, NewDesktopLocalController(fullConfigPath, exe))
 	} else {
 		s.remote = desktopclient.NewGateway(profile)
-		s.remote.ClientOnly = clientOnly
 	}
 	s.remote.UIApprovalAsk = s.clientState.UIApprovals.Ask
 	defer s.clientState.UIApprovals.Close()
@@ -315,61 +265,25 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		}
 		defer s.stopPhone()
 	}
-	s.identity, err = desktopclient.CurrentController()
+	s.identity, err = l.Publish()
 	if err != nil {
 		return err
 	}
-	if err = writePrivate(filepath.Join(profile, "control.json"), desktopclient.ControlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: s.identity}); err != nil {
-		return err
-	}
 	s.controlPublished = true
+	var watch func(<-chan struct{})
 	if !workload {
 		defer os.Remove(filepath.Join(profile, "control.json"))
+		watch = s.watchDesktopOwners
 	}
-	serverErrors := store.Stream("http", "error")
-	defer serverErrors.Close()
-	server := &http.Server{ErrorLog: log.New(serverErrors, "", 0), Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
-	defer server.Close()
-	shutdownDone := make(chan struct{})
-	var shutdownOnce sync.Once
-	s.shutdown = func() {
-		shutdownOnce.Do(func() {
-			defer close(shutdownDone)
-			s.beginClose()
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			_ = server.Shutdown(ctx)
-			_ = server.Close()
-		})
-	}
-	signals, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stopSignals()
-	serveDone := make(chan struct{})
-	defer close(serveDone)
-	if s.desktopEntry {
-		go s.watchDesktopOwners(serveDone)
-	}
-	go func() {
-		select {
-		case <-signals.Done():
-			s.shutdown()
-		case <-serveDone:
-		}
-	}()
-	err = server.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
-		<-shutdownDone
-		return nil
-	}
-	return err
+	return l.Serve(func(shutdown func()) http.Handler {
+		s.shutdown = shutdown
+		return s.handler()
+	}, s.beginClose, watch)
 }
 func (s *Server) handler() http.Handler {
-	mux := desktopclient.NewDiscoverableMux()
-	mux.HandleFunc("GET /api/agent/routes", func(w http.ResponseWriter, r *http.Request) {
-		jsonReply(w, mux.Routes())
-	})
+	client := desktopclient.EndpointSource(s.endpoint)
+	mux := client.Routes()
 	s.agentRoutes(mux)
-	s.endpoint().AgentNativeRoutes(mux)
 	s.mobileCLIRoutes(mux)
 	s.mobileSurfaceRoutes(mux)
 	mux.HandleFunc("GET /api/agent-awake", s.agentAwakeSettings)
@@ -378,39 +292,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/mobile-pair", s.pairPhone)
 	mux.HandleFunc("DELETE /api/mobile-pair", s.removePhone)
 	mux.HandleFunc("POST /api/mobile/device", s.reportPhoneDevice)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { jsonReply(w, map[string]bool{"ready": true}) })
-	mux.HandleFunc("POST /api/launch", func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Token         string `json:"token"`
-			RemoteDesktop bool   `json:"remote_desktop,omitempty"`
-			TrustedView   bool   `json:"trusted_view,omitempty"`
-		}
-		if !readJSON(w, r, &input) {
-			return
-		}
-		if !desktopclient.EqualSecret(input.Token, s.token) {
-			http.Error(w, "Launcher refused", http.StatusUnauthorized)
-			return
-		}
-		// Only the desktop entry hands its window the trusted-view proof. A
-		// workload controller keeps that proof in launcher cookie jars.
-		if input.TrustedView && (!s.desktopEntry || input.RemoteDesktop) {
-			http.Error(w, "Launcher refused", http.StatusBadRequest)
-			return
-		}
-		scope := desktopclient.TicketPlain
-		switch {
-		case input.RemoteDesktop:
-			scope = desktopclient.TicketRemoteDesktop
-		case input.TrustedView:
-			scope = desktopclient.TicketTrustedView
-		}
-		ticket := s.endpoint().IssueScopedTicket(scope)
-		jsonReply(w, desktopclient.LaunchResponse{ConfigPath: s.configPath, ClientOnly: s.clientOnly, DesktopGateway: s.desktopEntry, SessionID: desktopclient.DesktopSessionID(), URL: s.origin + "/?launch=" + randomToken()[:8] + "#" + ticket, Controller: s.identity})
-	})
-	if s.desktopEntry || s.clientOnly {
-		mux.HandleFunc("POST /api/handoff", s.endpoint().HandoffEntry)
-	} else {
+	if !s.desktopEntry && !s.clientOnly {
 		mux.HandleFunc("POST /api/handoff", s.handoff)
 		mux.HandleFunc("POST /api/desktop-local/trusted-login", s.localTrustedLogin)
 		mux.HandleFunc("POST /api/desktop-local/{action}", s.desktopLocalControl)
@@ -418,27 +300,6 @@ func (s *Server) handler() http.Handler {
 	if s.desktopEntry {
 		mux.HandleFunc("POST /api/desktop-owner", s.registerDesktopOwner)
 	}
-	mux.HandleFunc("POST /api/session", func(w http.ResponseWriter, r *http.Request) {
-		var v struct {
-			Token string `json:"token"`
-		}
-		if !readJSON(w, r, &v) {
-			return
-		}
-		scope, ok := s.endpoint().ConsumeScopedTicket(v.Token)
-		if !ok {
-			http.Error(w, "访问凭证无效，请从 Cage 应用重新打开。", http.StatusUnauthorized)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		switch scope {
-		case desktopclient.TicketRemoteDesktop:
-			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-remote-desktop", Value: desktopclient.RemoteDesktopProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		case desktopclient.TicketTrustedView:
-			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		}
-		jsonReply(w, map[string]bool{"ok": true})
-	})
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/host-cli", s.hostCLI)
 	mux.HandleFunc("GET /api/environment/initialization", s.initialization)
@@ -447,7 +308,6 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/directories", s.projectDirectories)
 	mux.HandleFunc("POST /api/input", s.remoteInput)
 	mux.HandleFunc("GET /api/diagnostics", s.diagnosticStatus)
-	mux.HandleFunc("POST /api/diagnostics/events", s.endpoint().DiagnosticEvent)
 	mux.HandleFunc("GET /api/diagnostics/export", s.diagnosticExport)
 	mux.HandleFunc("GET /api/claude-accounts", s.listClaudeAccounts)
 	mux.HandleFunc("POST /api/claude-accounts", s.mutateClaudeAccounts)
@@ -477,14 +337,6 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/host-tools/approvals/{id}", s.endpoint().HostApprovalRespond)
 	mux.HandleFunc("POST /api/host-tools/client-bridge", s.remoteClientPluginBridge)
 	mux.HandleFunc("GET "+desktopclient.HostPluginIconPath, s.hostPluginIcon)
-	mux.HandleFunc("GET /api/client/about", s.endpoint().AppAbout)
-	mux.HandleFunc("POST /api/client/about", s.endpoint().AppAbout)
-	mux.HandleFunc("GET /api/client/language", s.endpoint().InterfaceLanguage)
-	mux.HandleFunc("POST /api/client/language", s.endpoint().InterfaceLanguage)
-	mux.HandleFunc("GET /api/client/notifications", s.endpoint().NotificationPreferences)
-	mux.HandleFunc("POST /api/client/notifications", s.endpoint().NotificationPreferences)
-	mux.HandleFunc("GET /api/client/approvals/events", s.endpoint().HostApprovalEvents)
-	mux.HandleFunc("POST /api/client/approvals/{id}", s.endpoint().HostApprovalRespond)
 	mux.HandleFunc("GET /api/notifications/events", s.notificationEvents)
 	mux.HandleFunc("POST /api/projects/open", s.openProject)
 	mux.HandleFunc("POST /api/projects/save", s.saveProject)
@@ -538,8 +390,6 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/browser/preferences", s.browserPreferences)
 	mux.HandleFunc("POST /api/browser/preferences", s.browserPreferences)
 	mux.HandleFunc("POST /api/browser/extensions/upload", s.browserExtensionUpload)
-	mux.HandleFunc("GET /api/client/browser-extensions", s.endpoint().LocalBrowserExtensions)
-	mux.HandleFunc("POST /api/client/browser-extensions", s.endpoint().LocalBrowserExtensions)
 	mux.HandleFunc("POST /api/browser/{action}", s.browser)
 	mux.HandleFunc("POST /api/input/image", s.imageInput)
 	mux.HandleFunc("POST /api/input/text", s.textInput)
@@ -594,157 +444,80 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/terminals/{id}/login-link", s.terminalLoginLink)
 	mux.HandleFunc("POST /api/terminals/{id}/metadata", s.terminalSessionMetadata)
 	mux.HandleFunc("GET /api/terminals/{id}/stream", s.terminalStream)
-	mux.Handle("GET /", desktopclient.WebHandler())
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		origin, err := url.Parse(s.origin)
-		if err != nil || r.Host != origin.Host {
-			http.Error(w, "Host refused", 403)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src "+s.origin+desktopclient.HostViewPrefix+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
-		if (r.Method != "GET" && r.Method != "HEAD") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-			if r.Header.Get("Origin") != s.origin {
-				http.Error(w, "Origin refused", 403)
-				return
-			}
-		}
-		// A plugin's page belongs to the currently selected workload (local or
-		// sandbox-proxied from the active remote host), and sets its own headers.
-		if strings.HasPrefix(r.URL.Path, desktopclient.HostViewPrefix) {
-			if s.endpoint().RouteRemotePluginView(w, r) {
-				return
-			}
-			s.servePluginView(w, r)
-			return
-		}
-		// Launcher-token routes are handled only by this listener, never by a
-		// selected workload. They perform their own authentication.
-		if strings.HasPrefix(r.URL.Path, "/api/desktop-local/") || r.URL.Path == "/api/desktop-owner" {
-			if (strings.HasPrefix(r.URL.Path, "/api/desktop-local/") && (s.desktopEntry || s.clientOnly)) || (r.URL.Path == "/api/desktop-owner" && !s.desktopEntry) {
-				http.NotFound(w, r)
-				return
-			}
-			mux.ServeHTTP(w, r)
-			return
-		}
-		if r.URL.Path == "/api/remote/manifest" && (s.desktopEntry || s.clientOnly) {
-			http.NotFound(w, r)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" && r.URL.Path != "/api/launch" && r.URL.Path != "/api/handoff" {
-			c, e := r.Cookie(s.cookieName())
-			if e != nil || !desktopclient.EqualSecret(c.Value, s.session) {
-				http.Error(w, "请从 Cage 应用重新打开工作台", 401)
-				return
-			}
-		}
-		// Shell preferences and metadata belong to this computer, even while an
-		// SSH workload is selected. They use local session authentication.
-		if r.URL.Path == "/api/client/about" || r.URL.Path == "/api/client/language" || r.URL.Path == "/api/client/notifications" ||
-			r.URL.Path == "/api/client/approvals/events" || strings.HasPrefix(r.URL.Path, "/api/client/approvals/") {
-			mux.ServeHTTP(w, r)
-			return
-		}
-		if !s.desktopEntry && !s.clientOnly && strings.HasPrefix(r.URL.Path, "/api/") {
-			if _, err := guestos.LoadInstallation(s.profile); err != nil {
-				http.Error(w, "安装记录无法读取，请保留现有数据", http.StatusConflict)
-				return
-			}
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/agent/native") || r.URL.Path == "/api/agent/routes" {
-			mux.ServeHTTP(w, r)
-			return
-		}
-		if r.URL.Path == "/api/host-cli" {
-			if s.desktopEntry || s.clientOnly || !desktopclient.EqualSecret(r.Header.Get(hostCLIHeader), hostCLIProof(s.token)) {
-				http.Error(w, "Local CLI authentication required", http.StatusForbidden)
-				return
-			}
-		} else if strings.HasPrefix(r.URL.Path, "/api/mobile/") {
-			// Device trust is scoped to this host. Never forward a paired phone
-			// into a different host selected by the desktop SSH client.
-			if s.desktopEntry && !s.clientOnly && s.remote != nil && s.remote.Desktop != nil && r.Header.Get(desktopclient.ConnectionHeader) != "" {
-				// The desktop's own viewer pins the selected local workload's
-				// connection generation. routeRemote checks the acquired target.
-				if s.endpoint().RouteRemote(w, r) {
-					return
-				}
-			}
-			if s.clientOnly || s.desktopEntry {
-				http.Error(w, "请连接运行 Cage 环境的主机", http.StatusConflict)
-				return
-			}
-		} else if s.endpoint().RouteRemote(w, r) {
-			return
-		}
-		ctx, finish, err := s.beginActivity(r.Context())
-		if err != nil {
-			http.Error(w, "后台正在更新，请重新打开 Cage。", http.StatusServiceUnavailable)
-			return
-		}
-		defer finish()
-		r = r.WithContext(ctx)
-		accountRoute := r.URL.Path == "/api/account" || strings.HasPrefix(r.URL.Path, "/api/account/")
-		bootstrapRoute := r.URL.Path == "/api/session" || r.URL.Path == "/api/launch" || r.URL.Path == "/api/handoff" || r.URL.Path == "/api/remote/manifest"
-		trustedDesktop := s.hasTrustedView(r)
-		phoneRoom := s.pairedPhoneRoom(r)
-		if strings.HasPrefix(r.URL.Path, "/api/") && !accountRoute && !bootstrapRoute && !strings.HasPrefix(r.URL.Path, "/api/diagnostics") && !(r.Method == "GET" && r.URL.Path == "/api/appearance") {
-			epoch, access := s.account.accessStateFor(trustedDesktop, phoneRoom != nil)
-			if access != accountAccessGranted {
-				if access == accountAccessDesktopOnly {
-					w.Header().Set("X-Cage-Recovery", "desktop-account-mobile-access")
-					http.Error(w, s.account.desktopOnlyMobileMessage(), http.StatusLocked)
-					return
-				}
-				if access == accountAccessLocked && phoneRoom == nil && s.account.exists() && s.lockedAgentRead(w, r) {
-					return
-				}
-				s.account.markMissingAccount(w)
-				http.Error(w, "Cage 已锁定，请先登录", http.StatusLocked)
-				return
-			}
-			ctx, cancel := context.WithCancel(r.Context())
-			ctx = context.WithValue(ctx, accountEpochKey{}, epoch)
-			stop := context.AfterFunc(epoch, cancel)
-			defer func() { stop(); cancel() }()
-			if phoneRoom != nil {
-				stopPhone := context.AfterFunc(phoneRoom, cancel)
-				defer stopPhone()
-			}
-			r = r.WithContext(ctx)
-		}
-		defer interruptHTTPOnCancel(w, r)()
-		response := &diagnosticResponse{ResponseWriter: w}
-		w = response
-		defer func() {
-			if response.status >= 400 && r.URL.Path != "/api/diagnostics/events" {
-				_ = diagnostics.New(s.profile).Record("warn", "http", fmt.Sprintf("%s %s returned %d", r.Method, r.Pattern, response.status))
-			}
-		}()
-		defer func() {
-			if failure := recover(); failure != nil {
-				diagnostics.Log("error", "http", fmt.Sprintf("handler panic: %v\n%s", failure, debug.Stack()))
-				panic(failure)
-			}
-		}()
-		if !storageRecoveryRoute(r) {
-			if err := s.requireStorageReady(); err != nil {
-				http.Error(w, err.Error(), http.StatusConflict)
-				return
-			}
-		}
-		if r.Method != "GET" && r.Method != "HEAD" {
-			// Writes may change session records; do not reuse a discovery
-			// made before or during them.
-			s.invalidateConversationDiscovery()
-			defer s.invalidateConversationDiscovery()
-		}
-		mux.ServeHTTP(w, r)
+	return client.Handler(mux, &desktopclient.LocalRoutes{
+		PluginView:        s.servePluginView,
+		CheckInstallation: func() error { _, err := guestos.LoadInstallation(s.profile); return err },
+		AuthenticateCLI: func(r *http.Request) bool {
+			return desktopclient.EqualSecret(r.Header.Get(hostCLIHeader), hostCLIProof(s.token))
+		},
+		Serve: func(w http.ResponseWriter, r *http.Request) { s.serveLocal(mux, w, r) },
 	})
+}
+
+func (s *Server) serveLocal(mux http.Handler, w http.ResponseWriter, r *http.Request) {
+	ctx, finish, err := s.beginActivity(r.Context())
+	if err != nil {
+		http.Error(w, "后台正在更新，请重新打开 Cage。", http.StatusServiceUnavailable)
+		return
+	}
+	defer finish()
+	r = r.WithContext(ctx)
+	accountRoute := r.URL.Path == "/api/account" || strings.HasPrefix(r.URL.Path, "/api/account/")
+	bootstrapRoute := r.URL.Path == "/api/session" || r.URL.Path == "/api/launch" || r.URL.Path == "/api/handoff" || r.URL.Path == "/api/remote/manifest"
+	trustedDesktop := s.hasTrustedView(r)
+	phoneRoom := s.pairedPhoneRoom(r)
+	if strings.HasPrefix(r.URL.Path, "/api/") && !accountRoute && !bootstrapRoute && !strings.HasPrefix(r.URL.Path, "/api/diagnostics") && !(r.Method == "GET" && r.URL.Path == "/api/appearance") {
+		epoch, access := s.account.accessStateFor(trustedDesktop, phoneRoom != nil)
+		if access != accountAccessGranted {
+			if access == accountAccessDesktopOnly {
+				w.Header().Set("X-Cage-Recovery", "desktop-account-mobile-access")
+				http.Error(w, s.account.desktopOnlyMobileMessage(), http.StatusLocked)
+				return
+			}
+			if access == accountAccessLocked && phoneRoom == nil && s.account.exists() && s.lockedAgentRead(w, r) {
+				return
+			}
+			s.account.markMissingAccount(w)
+			http.Error(w, "Cage 已锁定，请先登录", http.StatusLocked)
+			return
+		}
+		ctx, cancel := context.WithCancel(r.Context())
+		ctx = context.WithValue(ctx, accountEpochKey{}, epoch)
+		stop := context.AfterFunc(epoch, cancel)
+		defer func() { stop(); cancel() }()
+		if phoneRoom != nil {
+			stopPhone := context.AfterFunc(phoneRoom, cancel)
+			defer stopPhone()
+		}
+		r = r.WithContext(ctx)
+	}
+	defer interruptHTTPOnCancel(w, r)()
+	response := &diagnosticResponse{ResponseWriter: w}
+	w = response
+	defer func() {
+		if response.status >= 400 && r.URL.Path != "/api/diagnostics/events" {
+			_ = diagnostics.New(s.profile).Record("warn", "http", fmt.Sprintf("%s %s returned %d", r.Method, r.Pattern, response.status))
+		}
+	}()
+	defer func() {
+		if failure := recover(); failure != nil {
+			diagnostics.Log("error", "http", fmt.Sprintf("handler panic: %v\n%s", failure, debug.Stack()))
+			panic(failure)
+		}
+	}()
+	if !storageRecoveryRoute(r) {
+		if err := s.requireStorageReady(); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
+	if r.Method != "GET" && r.Method != "HEAD" {
+		// Writes may change session records; do not reuse a discovery
+		// made before or during them.
+		s.invalidateConversationDiscovery()
+		defer s.invalidateConversationDiscovery()
+	}
+	mux.ServeHTTP(w, r)
 }
 func readJSON(w http.ResponseWriter, r *http.Request, v any, limits ...int64) bool {
 	return desktopclient.ReadJSON(w, r, v, limits...)

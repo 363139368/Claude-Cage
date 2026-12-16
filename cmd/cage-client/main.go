@@ -20,7 +20,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/uilocale"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
-	"github.com/Lee-xeo/Claude-Cage/internal/workbench"
 )
 
 func main() {
@@ -71,7 +70,7 @@ func run(args []string) error {
 		}
 		return printJSON(uilocale.Native(filepath.Dir(config)))
 	case "serve":
-		return workbench.ServeClient(config)
+		return desktopclient.Serve(config)
 	case "log-relay":
 		if len(args) != 2 || args[1] != "controller" {
 			return errors.New("unsupported client service")

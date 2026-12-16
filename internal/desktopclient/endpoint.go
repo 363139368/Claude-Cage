@@ -24,7 +24,7 @@ type Endpoint struct {
 	Remote                                   *Gateway
 	Profile, ConfigPath, AppUpdateConfigPath string
 	Token, Session                           string
-	Origin                                   func() string
+	Origin                                   string
 	Identity                                 ControllerIdentity
 	DesktopEntry, ClientOnly                 bool
 	Lifetime                                 func() context.Context
