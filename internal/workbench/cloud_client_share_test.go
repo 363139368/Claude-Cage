@@ -90,7 +90,7 @@ func TestNativeCloudShareGrantAndRevocation(t *testing.T) {
 		t.Fatal("stale native picker", w.Code)
 	}
 	w := request("POST", "project-shares", body(token), "selected")
-	var grant ClientProjectShare
+	var grant desktopclient.ClientProjectShare
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &grant) != nil {
 		t.Fatal("grant:", w.Code, w.Body.String())
 	}

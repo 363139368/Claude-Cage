@@ -64,7 +64,7 @@ func TestHostCLIProtocolRunsNativeArgvAndPipes(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, e := agentConnect(ctx, s.configPath)
+	c, e := desktopclient.AgentConnect(ctx, s.configPath)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -102,7 +102,7 @@ func TestHostCLIMatchesNativeProfileDirectoryAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "config.json")
-	if !sameControllerConfig(path, filepath.Join(alias, "config.json")) || sameControllerConfig(path, filepath.Join(alias, "other.json")) || sameControllerConfig(path, filepath.Join(t.TempDir(), "config.json")) {
+	if !desktopclient.SameControllerConfig(path, filepath.Join(alias, "config.json")) || desktopclient.SameControllerConfig(path, filepath.Join(alias, "other.json")) || desktopclient.SameControllerConfig(path, filepath.Join(t.TempDir(), "config.json")) {
 		t.Fatal("incorrect controller configuration identity")
 	}
 }
@@ -136,7 +136,7 @@ func TestHostCLIFirstLoginWaitsForVerifiedManagedAccount(t *testing.T) {
 			t.Cleanup(s.terminals.close)
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
-			client, err := agentConnect(ctx, s.configPath)
+			client, err := desktopclient.AgentConnect(ctx, s.configPath)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -185,7 +185,7 @@ func TestHostCLICancelStopsPipeGuestUnderBackpressure(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	client, err := agentConnect(ctx, s.configPath)
+	client, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func checkDetachedCLI(t *testing.T, name string) {
 	t.Cleanup(s.terminals.close)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c, err := agentConnect(ctx, s.configPath)
+	c, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +536,7 @@ func TestHostCLICloseOnDisconnectEndsOnlyOwnedSession(t *testing.T) {
 	t.Cleanup(s.terminals.close)
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	c, err := agentConnect(ctx, s.configPath)
+	c, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -739,7 +739,7 @@ func TestHostCLIDebianPassiveProject(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 70*time.Second)
 	defer cancel()
-	client, err := agentConnect(ctx, s.configPath)
+	client, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}

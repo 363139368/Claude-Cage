@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"encoding/json"
@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
 )
 
@@ -32,7 +31,7 @@ func openSelectedHostFiles(paths []string) ([]selectedHostFile, error) {
 		}
 	}
 	for _, path := range paths {
-		if !filepath.IsAbs(path) || !browserFileName(filepath.Base(path)) {
+		if !filepath.IsAbs(path) || !BrowserFileName(filepath.Base(path)) {
 			closeFiles()
 			return nil, errors.New("所选文件路径或名称无效")
 		}
@@ -47,7 +46,7 @@ func openSelectedHostFiles(paths []string) ([]selectedHostFile, error) {
 			return nil, errors.New("无法读取所选文件，请检查文件权限")
 		}
 		after, err := file.Stat()
-		if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) || after.Size() > browserFileLimit {
+		if err != nil || !after.Mode().IsRegular() || !os.SameFile(before, after) || after.Size() > BrowserFileLimit {
 			file.Close()
 			closeFiles()
 			return nil, errors.New("所选文件已变化或超过 2 GB，请重新选择")
@@ -104,7 +103,7 @@ func UploadHostFiles(configPath, target, id string, paths []string) (map[string]
 }
 
 func UploadHostFilesForConnection(configPath, connectionID, target, id string, paths []string) (map[string]any, error) {
-	if (target != "browser" && target != "desktop" && target != "terminal") || !validFileTargetID(target, id) {
+	if (target != "browser" && target != "desktop" && target != "terminal") || !ValidFileTargetID(target, id) {
 		return nil, errors.New("文件上传目标无效")
 	}
 	files, err := openSelectedHostFiles(paths)
@@ -116,7 +115,7 @@ func UploadHostFilesForConnection(configPath, connectionID, target, id string, p
 			file.file.Close()
 		}
 	}()
-	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
+	client, err := ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
@@ -46,7 +47,7 @@ func TestDiagnosticExportsIncludeSeparateDesktopLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	output := filepath.Join(t.TempDir(), "offline.zip")
-	if err := ExportDiagnostics(filepath.Join(profile, "config.json"), output); err != nil {
+	if err := desktopclient.ExportDiagnostics(filepath.Join(profile, "config.json"), output); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(output)
@@ -90,7 +91,7 @@ func TestDiagnosticMergeRejectsPathsOutsideFixedExport(t *testing.T) {
 		if err := writer.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := diagnosticBundleWithDesktop(input.Bytes(), t.TempDir()); err == nil {
+		if _, err := desktopclient.DiagnosticBundleWithDesktop(input.Bytes(), t.TempDir()); err == nil {
 			t.Fatalf("untrusted ZIP entry accepted: %q", name)
 		}
 	}

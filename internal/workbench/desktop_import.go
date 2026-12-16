@@ -55,21 +55,21 @@ func importDesktopConnections(full, entry string) error {
 			to := filepath.Join(entry, "remote-downloads", instance.Name())
 			for _, file := range files {
 				id := strings.TrimSuffix(file.Name(), ".json")
-				if !file.Type().IsRegular() || !browserFileID.MatchString(id) {
+				if !file.Type().IsRegular() || !desktopclient.BrowserFileID.MatchString(id) {
 					continue
 				}
-				record, err := readSavedDownload(from, id)
+				record, err := desktopclient.ReadSavedDownload(from, id)
 				if err != nil || record.InstanceID != instance.Name() {
 					continue
 				}
-				current, err := readSavedDownload(to, id)
+				current, err := desktopclient.ReadSavedDownload(to, id)
 				if err == nil && !record.SavedAt.After(current.SavedAt) {
 					continue
 				}
 				if err != nil && !os.IsNotExist(err) {
 					return err
 				}
-				if err = writePrivate(savedDownloadPath(to, id), record); err != nil {
+				if err = writePrivate(desktopclient.SavedDownloadPath(to, id), record); err != nil {
 					return err
 				}
 			}

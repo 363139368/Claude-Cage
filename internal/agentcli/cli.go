@@ -16,6 +16,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
@@ -240,7 +241,7 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 			result, err := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/diagnostics/export", nil, "", *output)
 			return finish(result, err)
 		}
-		if err := workbench.ExportAgentDiagnostics(path, *output); err != nil {
+		if err := desktopclient.ExportAgentDiagnostics(path, *output); err != nil {
 			return finish(nil, err)
 		}
 		return finish(map[string]string{"path": *output}, nil)

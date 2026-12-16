@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 )
+
+const testBrowserFileID = "532718ab-7472-433c-b7d6-9cc506f48ea0"
 
 func hostUploadFixture(t *testing.T, paths []string) []selectedHostFile {
 	t.Helper()
@@ -64,7 +66,7 @@ func TestHostFileUploadRejectsFoldersLinksAndOversizeBeforeStreaming(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = file.Truncate(browserFileLimit + 1); err != nil {
+	if err = file.Truncate(BrowserFileLimit + 1); err != nil {
 		t.Fatal(err)
 	}
 	file.Close()

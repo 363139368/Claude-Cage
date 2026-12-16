@@ -150,11 +150,11 @@ func TestRemoteDownloadsAreScopedToPersistentInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	saved := SavedDownload{ID: testBrowserFileID, InstanceID: first.InstanceID, Name: "project.zip", Path: filepath.Join(t.TempDir(), "project.zip")}
-	if err := rememberDownload(one, saved, false); err != nil {
+	saved := desktopclient.SavedDownload{ID: testBrowserFileID, InstanceID: first.InstanceID, Name: "project.zip", Path: filepath.Join(t.TempDir(), "project.zip")}
+	if err := desktopclient.RememberDownload(one, saved, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readSavedDownload(two, saved.ID); !os.IsNotExist(err) {
+	if _, err := desktopclient.ReadSavedDownload(two, saved.ID); !os.IsNotExist(err) {
 		t.Fatal("another host inherited the local file", err)
 	}
 	if _, err := desktopclient.ClientDownloadProfile(profile, ClientContext{Mode: "remote", InstanceID: "../../private"}); err == nil {

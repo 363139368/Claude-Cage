@@ -354,10 +354,10 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 			if response.StatusCode >= 300 && response.StatusCode < 400 {
 				return errors.New("remote redirects are refused")
 			}
-			if downloadID := strings.TrimSuffix(strings.TrimPrefix(response.Request.URL.Path, "/api/browser/files/downloads/"), "/content"); strings.HasSuffix(response.Request.URL.Path, "/content") && browserFileID.MatchString(downloadID) {
+			if downloadID := strings.TrimSuffix(strings.TrimPrefix(response.Request.URL.Path, "/api/browser/files/downloads/"), "/content"); strings.HasSuffix(response.Request.URL.Path, "/content") && desktopclient.BrowserFileID.MatchString(downloadID) {
 				name := "download"
 				_, parameters, err := mime.ParseMediaType(response.Header.Get("Content-Disposition"))
-				if err == nil && browserDownloadName(parameters["filename"]) {
+				if err == nil && desktopclient.BrowserDownloadName(parameters["filename"]) {
 					name = parameters["filename"]
 				}
 				response.Header.Set("Content-Type", "application/octet-stream")

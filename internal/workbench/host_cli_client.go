@@ -331,7 +331,7 @@ func connectHostCage(ctx context.Context, config string, ensure bool) (*desktopc
 			return nil, err
 		}
 	}
-	c, err := agentConnect(ctx, config)
+	c, err := desktopclient.AgentConnect(ctx, config)
 	if err == nil {
 		c.ConnectionID = "local"
 		c.HTTP.Timeout = 2 * time.Minute

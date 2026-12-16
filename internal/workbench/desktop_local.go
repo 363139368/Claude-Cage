@@ -141,7 +141,7 @@ func (d *desktopLocal) Attach(ctx context.Context, controllerID string) (*remote
 	}
 	defer c.Close()
 	want, err := desktopclient.CurrentController()
-	if err != nil || !want.Matches(c.Launch.Controller) || !sameControllerConfig(c.Launch.ConfigPath, d.config) || c.Launch.ClientOnly || c.Launch.DesktopGateway {
+	if err != nil || !want.Matches(c.Launch.Controller) || !desktopclient.SameControllerConfig(c.Launch.ConfigPath, d.config) || c.Launch.ClientOnly || c.Launch.DesktopGateway {
 		return nil, errors.New("本机后台身份已变化，请重新选择")
 	}
 	bootstrap, cancel := context.WithTimeout(ctx, desktopclient.LocalBootstrapTimeout)

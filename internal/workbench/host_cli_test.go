@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // The opt-in travels only when set, so default requests keep their exact
@@ -472,7 +474,7 @@ func TestHostCLILoginUsesGuestBrowserAndSelectsVerifiedAccount(t *testing.T) {
 	defer s.browserControl.close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	client, err := agentConnect(ctx, s.configPath)
+	client, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,7 +536,7 @@ func TestHostCLILoginDoesNotFallBackWhenAccountBrowserFails(t *testing.T) {
 		}
 		return errors.New("test profile unavailable")
 	}
-	client, err := agentConnect(ctx, s.configPath)
+	client, err := desktopclient.AgentConnect(ctx, s.configPath)
 	if err != nil {
 		t.Fatal(err)
 	}

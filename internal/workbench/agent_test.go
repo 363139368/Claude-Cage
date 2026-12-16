@@ -87,7 +87,7 @@ func TestAgentMissingAccountAsksForCreate(t *testing.T) {
 	if !errors.As(err, &ae) || ae.Code != "account_missing" || ae.NextAction != "account.create" || ae.HTTPStatus != 423 {
 		t.Fatalf("missing account: %#v", err)
 	}
-	if w := request(s, "GET", "/api/settings", "", "", true); w.Code != 423 || w.Header().Get("X-Cage-Recovery") != accountMissingRecovery {
+	if w := request(s, "GET", "/api/settings", "", "", true); w.Code != 423 || w.Header().Get("X-Cage-Recovery") != desktopclient.AccountMissingRecovery {
 		t.Fatalf("missing account response: %d %q", w.Code, w.Header().Get("X-Cage-Recovery"))
 	}
 	if _, err := AgentCall(context.Background(), s.configPath, "status", nil); !errors.As(err, &ae) || ae.Code != "account_missing" {
@@ -432,7 +432,7 @@ func TestAgentNativeDiagnosticExport(t *testing.T) {
 			s := agentTestController(t)
 			s.account.lock()
 			path := filepath.Join(t.TempDir(), "diagnostics.zip")
-			if err := ExportAgentDiagnostics(s.configPath, path); err != nil {
+			if err := desktopclient.ExportAgentDiagnostics(s.configPath, path); err != nil {
 				t.Fatal(err)
 			}
 			before, err := os.ReadFile(path)
@@ -457,7 +457,7 @@ func TestAgentNativeDiagnosticExport(t *testing.T) {
 					}
 				}
 			}
-			if err := ExportAgentDiagnostics(s.configPath, path); err == nil {
+			if err := desktopclient.ExportAgentDiagnostics(s.configPath, path); err == nil {
 				t.Fatal("overwrote previous diagnostic")
 			}
 			after, _ := os.ReadFile(path)
@@ -631,7 +631,7 @@ func TestAgentReleasesDesktopOnboardingWithoutQuittingWindow(t *testing.T) {
 }
 
 func TestAgentAuthenticationFailureOpensDesktop(t *testing.T) {
-	if e := agentHTTPError(401); e.Code != "authentication_failed" || e.NextAction != "open_desktop" {
+	if e := desktopclient.AgentHTTPError(401); e.Code != "authentication_failed" || e.NextAction != "open_desktop" {
 		t.Fatalf("rejected session points at a controller restart: %+v", e)
 	}
 }

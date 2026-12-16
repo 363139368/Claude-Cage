@@ -1,13 +1,11 @@
 package workbench
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,73 +21,12 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
-// ClientProjectShare is a desktop-local grant. Only ID crosses the tunnel.
-type ClientProjectShare struct {
-	ID        string `json:"id"`
-	Path      string `json:"path"`
-	GuestPath string `json:"guest_path"`
-	Readonly  bool   `json:"readonly"`
-}
-
-type clientShareRequest struct {
-	Token    string `json:"token"`
-	Path     string `json:"path"`
-	Readonly *bool  `json:"readonly"`
-}
-
 type clientProjectGrant struct {
-	ClientProjectShare
+	desktopclient.ClientProjectShare
 	session *remotehost.Session
 	cancel  context.CancelFunc
 	done    chan struct{}
 	ready   bool // protected by remoteGateway.mu
-}
-
-// Only a native picker helper holding the private controller credential may
-// create a grant. A browser session can enumerate or revoke its own grants.
-func ShareNativeCloudProject(configPath, connection, path string, readonly bool) (ClientProjectShare, error) {
-	var result ClientProjectShare
-	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
-	if err != nil {
-		return result, err
-	}
-	defer client.Close()
-	entry, _ := url.Parse(client.Launch.URL)
-	code, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || code != http.StatusOK {
-		return result, errors.New("无法连接本机 Cage")
-	}
-	current, err := client.BindConnection(connection)
-	if err != nil {
-		return result, err
-	}
-	if current.Mode != "remote" {
-		return result, errors.New("请先选择远程 Cage")
-	}
-	client.HTTP.Timeout = 35 * time.Second
-	body, err := json.Marshal(clientShareRequest{Token: client.Record.Token, Path: path, Readonly: &readonly})
-	if err != nil {
-		return result, err
-	}
-	req, err := http.NewRequest("POST", client.Origin+"/api/client/project-shares", bytes.NewReader(body))
-	if err != nil {
-		return result, err
-	}
-	req.Header.Set("Origin", client.Origin)
-	req.Header.Set("Content-Type", "application/json")
-	response, err := client.HTTP.Do(req)
-	if err != nil {
-		return result, errors.New("共享本机项目失败，请核对连接")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		data, _ := io.ReadAll(io.LimitReader(response.Body, 1024))
-		return result, errors.New("无法共享本机项目：" + strings.TrimSpace(string(data)))
-	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 32<<10)).Decode(&result); err != nil {
-		return result, errors.New("本机 Cage 返回了无效的共享结果，请重新查看共享列表")
-	}
-	return result, nil
 }
 
 func (g *remoteGateway) clientShareSession(id string) (*remotehost.Session, error) {
@@ -136,7 +73,7 @@ func (s *Server) clientProjectShareRequest(w http.ResponseWriter, r *http.Reques
 	}
 	switch {
 	case path == "project-shares" && r.Method == http.MethodGet:
-		shares := []ClientProjectShare{}
+		shares := []desktopclient.ClientProjectShare{}
 		g.mu.Lock()
 		for _, entry := range g.clientShares {
 			if entry.session == session && entry.ready {
@@ -147,7 +84,7 @@ func (s *Server) clientProjectShareRequest(w http.ResponseWriter, r *http.Reques
 		sort.Slice(shares, func(i, j int) bool { return shares[i].Path < shares[j].Path })
 		jsonReply(w, map[string]any{"shares": shares})
 	case path == "project-shares" && r.Method == http.MethodPost:
-		var in clientShareRequest
+		var in desktopclient.ClientShareRequest
 		if !readJSON(w, r, &in, 16<<10) {
 			return
 		}
@@ -219,8 +156,8 @@ func (s *Server) clientProjectRoot(path string) (string, error) {
 	return root, nil
 }
 
-func (s *Server) createClientProjectShare(request context.Context, session *remotehost.Session, path string, readonly bool) (ClientProjectShare, error) {
-	var empty ClientProjectShare
+func (s *Server) createClientProjectShare(request context.Context, session *remotehost.Session, path string, readonly bool) (desktopclient.ClientProjectShare, error) {
+	var empty desktopclient.ClientProjectShare
 	// On Windows SameFile may lazily resolve an identity returned by os.Stat.
 	// Keep a directory handle until the restricted service has pinned it too.
 	picked, err := os.OpenRoot(path)
@@ -251,7 +188,7 @@ func (s *Server) createClientProjectShare(request context.Context, session *remo
 	}
 	ctx, cancel := context.WithCancel(session.Context)
 	id := randomToken()[:32]
-	view := ClientProjectShare{ID: id, Path: root, GuestPath: clientMountRoot + "/" + id, Readonly: readonly}
+	view := desktopclient.ClientProjectShare{ID: id, Path: root, GuestPath: clientMountRoot + "/" + id, Readonly: readonly}
 	entry := &clientProjectGrant{ClientProjectShare: view, session: session, cancel: cancel, done: make(chan struct{})}
 	g := s.remote
 	g.mu.Lock()
@@ -323,7 +260,7 @@ func (s *Server) createClientProjectShare(request context.Context, session *remo
 	defer finish()
 	stop := context.AfterFunc(startup, cancel)
 	defer stop()
-	failed := func() (ClientProjectShare, error) {
+	failed := func() (desktopclient.ClientProjectShare, error) {
 		cancel()
 		<-entry.done
 		return empty, errors.New("云端未确认项目挂载，请检查 Cage 是否已解锁、环境是否已启动")

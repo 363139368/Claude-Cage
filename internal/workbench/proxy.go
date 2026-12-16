@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
@@ -214,7 +215,7 @@ func (s *Server) proxyMutation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := checkProxyInput(action, input); err != nil {
-		w.Header().Set("X-Cage-Recovery", agentCapabilitiesRecovery)
+		w.Header().Set("X-Cage-Recovery", desktopclient.AgentCapabilitiesRecovery)
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

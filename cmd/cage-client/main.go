@@ -121,7 +121,7 @@ func run(args []string) error {
 		if len(args) != 3 || args[1] != "--json" {
 			return errors.New("diagnostics --json /absolute/path.zip")
 		}
-		if err := workbench.ExportDiagnosticsForConnection(config, connection, args[2]); err != nil {
+		if err := desktopclient.ExportDiagnosticsForConnection(config, connection, args[2]); err != nil {
 			return err
 		}
 		return printJSON(map[string]string{"status": "ok"}, nil)
@@ -129,12 +129,12 @@ func run(args []string) error {
 		if len(args) != 6 || args[1] != "--json" || args[2] != "--connection" || args[3] == "" || (args[4] != "read" && args[4] != "write") {
 			return errors.New("share-project --json --connection ID read|write DIRECTORY")
 		}
-		return printJSON(workbench.ShareNativeCloudProject(config, args[3], args[5], args[4] == "read"))
+		return printJSON(desktopclient.ShareNativeCloudProject(config, args[3], args[5], args[4] == "read"))
 	case "desktop-file":
 		if len(args) != 5 || args[1] != "--json" || args[2] != "--connection" || args[3] == "" {
 			return errors.New("desktop-file --json --connection ID REQUEST")
 		}
-		return printJSON(workbench.DesktopFileForConnection(config, args[3], args[4]))
+		return printJSON(desktopclient.DesktopFileForConnection(config, args[3], args[4]))
 	case "clipboard-files", "upload-files", "browser-file":
 		if len(args) < 4 || args[1] != "--json" {
 			return errors.New("invalid file command")
@@ -151,13 +151,13 @@ func run(args []string) error {
 			if len(args) < 4 {
 				return errors.New("clipboard-files --json --connection ID send|receive PATH...")
 			}
-			return printJSON(workbench.ClipboardFilesForConnection(config, connection, args[2], args[3:]))
+			return printJSON(desktopclient.ClipboardFilesForConnection(config, connection, args[2], args[3:]))
 		}
 		if args[0] == "upload-files" {
 			if len(args) < 5 {
 				return errors.New("no selected files")
 			}
-			return printJSON(workbench.UploadHostFilesForConnection(config, connection, args[2], args[3], args[4:]))
+			return printJSON(desktopclient.UploadHostFilesForConnection(config, connection, args[2], args[3], args[4:]))
 		}
 		if len(args) < 4 || len(args) > 5 {
 			return errors.New("invalid download command")
@@ -166,7 +166,7 @@ func run(args []string) error {
 		if len(args) == 5 {
 			destination = args[4]
 		}
-		return printJSON(workbench.BrowserFileForConnection(config, connection, args[2], args[3], destination))
+		return printJSON(desktopclient.BrowserFileForConnection(config, connection, args[2], args[3], destination))
 	case "app-update":
 		return printJSON(map[string]any{"phase": "manual", "currentVersion": version.Version, "message": "轻量客户端使用独立安装包更新；连接配置会保留，云端任务不受影响。"}, nil)
 	default:
