@@ -117,6 +117,8 @@ try {
   const progress = sidebar.getByRole("button", { name: "正在上传部署包 47%" });
   await progress.waitFor({ timeout: 4000 });
   assert.ok(await progress.isDisabled(), "connecting again would abort deployment");
+  assert.equal(await page.getByRole("heading", { name: "重新连接 SSH 主机" }).count(), 0, "an upload is still connected");
+  assert.equal(await sidebar.getByText("连接已断开。请重新连接并核对云端任务。").count(), 0);
   assert.equal(await sidebar.getByRole("button", { name: "连接此主机" }).count(), 0);
   assert.ok(await sidebar.getByRole("button", { name: "添加远程主机" }).isDisabled(), "adding another host would move the upload controls");
   assert.equal(cancelled, undefined);

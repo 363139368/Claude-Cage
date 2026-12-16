@@ -226,6 +226,7 @@ function Environment({ context, refresh, children }) {
   const candidate = gateway ? context.candidate : null;
   const attempt = candidate?.connection || (!gateway ? context.connection : null);
   const verifying = attempt?.state === "connecting";
+  const remoteLost = remote && !active && (gateway || !verifying);
   const connection = attempt?.state === "failed" && attempt.connection_id && attempt.connection_id === obsoleteFailure
     ? null : attempt;
   const connectionHostID = connection?.host_id || candidate?.host_id;
@@ -824,7 +825,7 @@ function Environment({ context, refresh, children }) {
                     )}
                   </div>
                 )}
-              {remote && !active && !connection?.message && (
+              {remoteLost && !connection?.message && (
                 <p className="ssh-help" role="status">
                   {tr("连接已断开。请重新连接并核对云端任务。")}
                 </p>
@@ -865,7 +866,7 @@ function Environment({ context, refresh, children }) {
               <h1>
                 {localLost
                   ? tr("重新连接本机工作台")
-                  : remote && !active
+                  : remoteLost
                     ? tr("重新连接 SSH 主机")
                     : defaultLocal ? tr("本机工作台连接未完成") : windowOnlyChooser ? tr("选择工作环境") : tr("连接 SSH 主机")}
               </h1>
