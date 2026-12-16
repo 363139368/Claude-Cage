@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
@@ -14,7 +15,7 @@ import (
 
 func TestExecutionFailureExplainsContainerShareWithoutGuessingFromEOF(t *testing.T) {
 	err := errors.New("exit status 1")
-	got := executionFailure("启动环境", err, "容器文件共享连接失败\n/private/should-not-leak").Error()
+	got := executionFailure("启动环境", err, containerenv.ErrShareStartup.Error()+"\n/private/should-not-leak").Error()
 	if !strings.Contains(got, "文件共享") || !strings.Contains(got, "FUSE") || !strings.Contains(got, "重试") || strings.Contains(got, "/private/") {
 		t.Fatalf("missing safe share recovery advice: %s", got)
 	}

@@ -74,6 +74,9 @@ export const backendMessageKeys = [
   ...browserControlFailureCodes,
   // A running VM whose base share unmounted. Restart is not implied.
   "share.unmounted",
+  "容器文件共享连接失败",
+  "请重试启动。若仍失败，请管理员检查服务器的 FUSE 挂载和 AppArmor 拒绝记录。",
+
   "客机磁盘空间不足，无法保存浏览器主页。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重新检测。",
   "无法读取客机磁盘用量",
   "安装包缓存未能清理，请确认 APT 空闲后重新盘点",

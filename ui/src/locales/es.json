@@ -1,4 +1,6 @@
 {
+  "容器文件共享连接失败": "No se pudo conectar al recurso compartido de archivos del contenedor",
+  "请重试启动。若仍失败，请管理员检查服务器的 FUSE 挂载和 AppArmor 拒绝记录。": "Vuelve a iniciar el entorno. Si el problema persiste, pide al administrador que revise los montajes FUSE y los registros de denegaciones de AppArmor en el servidor.",
   "运行中 {0} · Claude {1} · 本机控制 {2} · 已结束 {3}": "En ejecución {0} · Claude {1} · Desde este equipo {2} · Finalizadas {3}",
   "清除已结束的终端": "Cerrar terminales finalizadas",
   "停止全部运行中的终端": "Detener todas las terminales en ejecución",

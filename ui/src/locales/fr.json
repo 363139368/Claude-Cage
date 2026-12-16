@@ -1,4 +1,6 @@
 {
+  "容器文件共享连接失败": "Échec de la connexion au partage de fichiers du conteneur",
+  "请重试启动。若仍失败，请管理员检查服务器的 FUSE 挂载和 AppArmor 拒绝记录。": "Réessayez de démarrer. Si le problème persiste, demandez à l’administrateur de vérifier les montages FUSE et les refus consignés par AppArmor sur le serveur.",
   "运行中 {0} · Claude {1} · 本机控制 {2} · 已结束 {3}": "En cours {0} · Claude {1} · Depuis cet ordinateur {2} · Terminés {3}",
   "清除已结束的终端": "Fermer les terminaux terminés",
   "停止全部运行中的终端": "Arrêter tous les terminaux en cours",

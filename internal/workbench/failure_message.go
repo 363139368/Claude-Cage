@@ -64,7 +64,7 @@ const windowsQEMUHelp = "请重新运行 Cage 安装程序以恢复随附的 QEM
 func executionFailure(action string, err error, output string) error {
 	lower := strings.ToLower(output)
 	if strings.Contains(output, containerenv.ErrShareStartup.Error()) {
-		return usererror.New(action, containerenv.ErrShareStartup.Error(), "请重试启动。若仍失败，请检查服务器上的 FUSE 和容器网络日志，并请管理员核对 AppArmor 是否拒绝了挂载。", err)
+		return usererror.New(action, containerenv.ErrShareStartup.Error(), "请重试启动。若仍失败，请管理员检查服务器的 FUSE 挂载和 AppArmor 拒绝记录。", err)
 	}
 	if strings.Contains(lower, "unix_path_max") ||
 		strings.Contains(lower, "vm name too long") ||

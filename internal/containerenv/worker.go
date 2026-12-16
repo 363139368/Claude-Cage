@@ -44,7 +44,28 @@ var errSharedDirectoryChanged = errors.New("下载目录与运行中的文件共
 // back to the parent, never arbitrary SSH stderr or an earlier log entry.
 var ErrShareStartup = errors.New("容器文件共享连接失败")
 
-const ShareStartupExitCode = 74
+const shareStartupExitCode = 74
+
+func NetworkWorkerExitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	if errors.Is(err, ErrShareStartup) {
+		return shareStartupExitCode
+	}
+	return 1
+}
+
+func workerStartupError(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == shareStartupExitCode {
+		return ErrShareStartup
+	}
+	if err == nil {
+		err = io.ErrUnexpectedEOF
+	}
+	return fmt.Errorf("容器网络服务退出，请查看容器网络日志: %w", err)
+}
 
 // NeedsNetworkRecovery identifies a container left running when its
 // worker exited before publishing a working file share. A live gate, a
@@ -207,14 +228,7 @@ func (r *Runtime) Start(ctx context.Context, configPath string, log io.Writer) e
 	for {
 		select {
 		case err := <-done:
-			var exit *exec.ExitError
-			if errors.As(err, &exit) && exit.ExitCode() == ShareStartupExitCode {
-				return ErrShareStartup
-			}
-			if err == nil {
-				err = io.ErrUnexpectedEOF
-			}
-			return fmt.Errorf("容器网络服务退出，请查看容器网络日志: %w", err)
+			return workerStartupError(err)
 		case <-ctx.Done():
 			_ = command.Process.Kill()
 			<-done
