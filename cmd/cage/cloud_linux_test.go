@@ -26,12 +26,13 @@ func TestCloudServerFirstDeployment(t *testing.T) {
 	}
 	profile := filepath.Join(dir, "profile")
 	config := filepath.Join(profile, "config.json")
+	env := []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH"), cage.ConfigEnv + "=" + config}
 	invoke := func(input string, ok bool, args ...string) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		c := exec.CommandContext(ctx, bin, args...)
-		c.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH"), cage.ConfigEnv + "=" + config}
+		c.Env = env
 		c.Stdin = strings.NewReader(input)
 		out, err := c.CombinedOutput()
 		if ctx.Err() != nil || ok != (err == nil) {
@@ -89,5 +90,48 @@ func TestCloudServerFirstDeployment(t *testing.T) {
 	invoke(data, true, "container-configure", "--json")
 	if got := invoke("", true, "name"); strings.TrimSpace(got) == "" {
 		t.Fatal("configured container has no name")
+	}
+
+	// After serving starts, losing the container profile must not let a
+	// missing VM on disk count as a stopped environment or a closed gate.
+	serverCtx, cancel := context.WithCancel(context.Background())
+	server := exec.CommandContext(serverCtx, bin, "serve")
+	server.Env = env
+	var logs bytes.Buffer
+	server.Stdout, server.Stderr = &logs, &logs
+	if err := server.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		_ = server.Wait()
+		if t.Failed() {
+			t.Logf("controller: %.400s", logs.String())
+		}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(profile, "control.json")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cloud controller unavailable")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	invoke(`{"username":"Tester","password":"temporary-test-password","confirm_password":"temporary-test-password"}`,
+		true, "agent", "call", "account.create", "--input", "-")
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"network.pause", "environment.stop"} {
+		out := invoke("", false, "agent", "call", op, "--wait", "5s")
+		if !strings.Contains(out, `"status":"error"`) || strings.Contains(out, "account_locked") {
+			t.Errorf("%s should report that the runtime cannot be verified: %.300s", op, out)
+		}
+		if op == "environment.stop" && !strings.Contains(out, "恢复原有容器配置") {
+			t.Errorf("missing recovery advice: %.400s", out)
+		}
 	}
 }

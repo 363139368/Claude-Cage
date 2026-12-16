@@ -698,6 +698,11 @@ func (s *Server) stopEnvironment() (returned error) {
 	// Internal restarts keep the already validated core alive. Explicit stop
 	// releases it above only after the environment has stopped successfully.
 	if err := s.runCage("stop", "--keep-proxy"); err != nil {
+		if cage.ContainerOnly {
+			if _, loadErr := containerenv.Load(s.profile); loadErr != nil {
+				return usererror.New("停止环境", "无法读取容器配置，尚未确认环境已停止", "请恢复原有容器配置后重试。", err)
+			}
+		}
 		return err
 	}
 	return nil

@@ -168,9 +168,9 @@ func checkCloudCommand(profile, command string) error {
 	case "update", "app-update", "install-cli", "prepare-update", "desktop", "serve-desktop", "hostagent", "--debug":
 		return cage.ErrContainerOnly
 	}
-	if !containerenv.Configured(profile) {
+	_, err := containerenv.Load(profile)
+	if os.IsNotExist(err) {
 		return cage.ErrContainerOnly
 	}
-	_, err := containerenv.Load(profile)
 	return err
 }
