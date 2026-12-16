@@ -3,6 +3,7 @@ package workbench
 import (
 	"net/http"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/appupdate/managed"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
@@ -10,7 +11,7 @@ import (
 // changes. The workload owns its lifetime, accounts and environment.
 func (s *Server) endpoint() *desktopclient.Endpoint {
 	return &desktopclient.Endpoint{
-		State: &s.clientState, Remote: s.remote, Profile: s.profile,
+		Updater: managed.Updater(), State: &s.clientState, Remote: s.remote, Profile: s.profile,
 		ConfigPath: s.configPath, AppUpdateConfigPath: s.appUpdateConfigPath,
 		Origin: func() string { return s.origin }, Token: s.token, Session: s.session,
 		Identity: s.identity, DesktopEntry: s.desktopEntry, ClientOnly: s.clientOnly,

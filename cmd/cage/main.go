@@ -22,7 +22,7 @@ import (
 
 	agentvm "github.com/Lee-xeo/Claude-Cage"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/appupdate"
+	"github.com/Lee-xeo/Claude-Cage/internal/appupdate/managed"
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/cli"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
@@ -429,7 +429,7 @@ func run() int {
 		return relay(path, args[1])
 	}
 	if args[0] == "app-update" {
-		return appupdate.Run(path, args[1:], os.Stdout)
+		return managed.Updater().Run(path, args[1:], os.Stdout)
 	}
 	connectionID := ""
 	if (args[0] == "clipboard-files" || args[0] == "upload-files" || args[0] == "browser-file" || args[0] == "desktop-file" || args[0] == "share-project") && len(args) >= 3 && args[2] == "--connection" {

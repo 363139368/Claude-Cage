@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"sync"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/appupdate"
 )
 
 // State is private to one local listener. In particular, tickets, approval
@@ -17,6 +19,7 @@ type State struct {
 }
 
 type Endpoint struct {
+	Updater appupdate.Updater
 	*State
 	Remote                                   *Gateway
 	Profile, ConfigPath, AppUpdateConfigPath string

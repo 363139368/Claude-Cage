@@ -3,7 +3,6 @@ package desktopclient
 import (
 	"net/http"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/appupdate"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
 )
 
@@ -16,5 +15,5 @@ func (s *Endpoint) AppAbout(w http.ResponseWriter, r *http.Request) {
 	if path == "" {
 		path = s.ConfigPath
 	}
-	JSONReply(w, appupdate.CheckAbout(r.Context(), path))
+	JSONReply(w, s.Updater.CheckAbout(r.Context(), path))
 }
