@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -296,12 +294,8 @@ func checkProxyInput(action string, in proxyInput) error {
 			default:
 				return errors.New("reality_mlkem 只能选择 source、on 或 off")
 			}
-			server := strings.Trim(strings.TrimSpace(in.Server), "[]")
-			if len(server) > 253 || net.ParseIP(server) == nil && !nodeHostname.MatchString(server) {
-				return errors.New("服务器地址无效，请填写 IP 地址或域名")
-			}
-			if in.ServerPort < 1 || in.ServerPort > 65535 {
-				return errors.New("节点端口应为 1–65535")
+			if _, err := managedproxy.NormalizeNodeAddress(in.Server, in.ServerPort); err != nil {
+				return err
 			}
 		}
 	case "select":
@@ -523,7 +517,7 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			}
 		}
 		if in.Server != "" {
-			if err := node.SetAddress(strings.Trim(strings.TrimSpace(in.Server), "[]"), in.ServerPort); err != nil {
+			if err := node.SetAddress(in.Server, in.ServerPort); err != nil {
 				return err
 			}
 		}
@@ -817,8 +811,6 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	}
 	return nil
 }
-
-var nodeHostname = regexp.MustCompile(`^(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?i:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$`)
 
 // Delay targets. A single target can time out through a working node (for
 // example when the exit's route to one CDN is degraded), so a timeout on the
