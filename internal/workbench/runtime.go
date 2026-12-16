@@ -23,7 +23,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/hostimage"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 )
 
@@ -329,7 +328,7 @@ func (s *Server) runCage(args ...string) error {
 			cmd.Dir = s.profile
 		}
 	}
-	cmd.Env = append(vm.ChildEnv(), cage.ConfigEnv+"="+s.configPath)
+	cmd.Env = append(workloadChildEnv(), cage.ConfigEnv+"="+s.configPath)
 	execution := s.jobs.execution()
 	if len(args) == 1 && args[0] == "setup" {
 		cmd.Env = append(cmd.Env, "CAGE_SETUP_PROGRESS=1")

@@ -28,7 +28,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
 )
@@ -154,7 +153,7 @@ type deviceResetHooks struct {
 	runGuestReset  func(context.Context, map[string]any) ([]byte, error)
 	stopEnv        func() error
 	startEnv       func(bool) error
-	currentLima    func(context.Context, string) (vm.IdentityInfo, error)
+	currentLima    func(context.Context, string) (guestprofile.IdentityInfo, error)
 	rotateLima     func(context.Context, string, *guestidentity.Identity) (*guestidentity.Identity, bool, error)
 	archiveDirSize func(string) int64
 }
@@ -235,53 +234,6 @@ func (s *Server) deviceResetLastResultPath() string {
 
 func (s *Server) deviceResetLimaHome() string {
 	return filepath.Join(s.profile, "state", "lima")
-}
-
-// withEnvironmentLima runs fn with the Lima home and state directory that
-// cmd/cage uses for this profile. With moved storage (the packaged Windows
-// default CageData included) state is a directory junction: a plain
-// profile/state/lima home makes Lima resolve it, and the VM looks missing.
-func (s *Server) withEnvironmentLima(fn func(*vm.Lima) error) error {
-	location, err := cage.GetStorageLocation(s.profile)
-	if err != nil {
-		return err
-	}
-	home, err := cage.ProfileLimaHome(s.profile, location.Custom)
-	if err != nil {
-		return err
-	}
-	state := filepath.Join(s.profile, "state")
-	if location.Custom {
-		state = filepath.Dir(home)
-	}
-	return vm.WithLimaAt(home, state, location.Custom, fn)
-}
-
-func (s *Server) hookCurrentLima(ctx context.Context, name string) (vm.IdentityInfo, error) {
-	if s.deviceReset.currentLima != nil {
-		return s.deviceReset.currentLima(ctx, name)
-	}
-	var info vm.IdentityInfo
-	err := s.withEnvironmentLima(func(l *vm.Lima) error {
-		var readErr error
-		info, readErr = l.CurrentIdentity(ctx, name)
-		return readErr
-	})
-	return info, err
-}
-
-func (s *Server) hookRotateLima(ctx context.Context, name string, next *guestidentity.Identity) (*guestidentity.Identity, bool, error) {
-	if s.deviceReset.rotateLima != nil {
-		return s.deviceReset.rotateLima(ctx, name, next)
-	}
-	var previous *guestidentity.Identity
-	var vzReset bool
-	err := s.withEnvironmentLima(func(l *vm.Lima) error {
-		var rotateErr error
-		previous, vzReset, rotateErr = l.RotateIdentity(ctx, name, next)
-		return rotateErr
-	})
-	return previous, vzReset, err
 }
 
 func (s *Server) hookStopEnv() error {

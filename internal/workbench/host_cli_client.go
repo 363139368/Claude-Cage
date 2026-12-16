@@ -23,7 +23,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cagecmd"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
 // Terminals is absent from services that predate it.
@@ -152,7 +151,7 @@ func launchHostCLIDesktop(config string, windowOnly bool) error {
 	}
 	return desktopclient.StartDetached(desktopclient.WindowVisible, func() *exec.Cmd {
 		cmd := exec.Command(command, args...)
-		cmd.Env = append(vm.Environ(), launchEnv...)
+		cmd.Env = append(workloadEnv(), launchEnv...)
 		return cmd
 	})
 }

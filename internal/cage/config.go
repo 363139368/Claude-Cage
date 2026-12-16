@@ -21,6 +21,8 @@ import (
 
 const ConfigEnv = host.ConfigEnv
 
+var ErrContainerOnly = errors.New("此云端服务仅支持容器环境。请使用完整版管理已有虚拟机。")
+
 type Config struct {
 	GuestProfile    *guestprofile.Profile `json:"-"`
 	ProxyURL        string                `json:"proxy_url"`

@@ -12,7 +12,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
 // DesktopFiles routes native calls that captured a selected connection.
@@ -64,7 +63,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 		return desktopclient.StartDetached(desktopclient.WindowHidden, func() *exec.Cmd {
 			cmd := exec.Command(exe, "serve-desktop")
 			cmd.Dir = profile
-			cmd.Env = append(vm.ChildEnv(), cage.ConfigEnv+"="+fullConfig)
+			cmd.Env = append(workloadChildEnv(), cage.ConfigEnv+"="+fullConfig)
 			return cmd
 		})
 	})

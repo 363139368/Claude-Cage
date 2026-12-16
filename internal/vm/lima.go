@@ -508,13 +508,8 @@ func (l *Lima) Clone(ctx context.Context, from, to string) error {
 	return err
 }
 
-// IdentityInfo describes the current persisted hardware/machine identity of a
-// Lima instance without starting it.
-type IdentityInfo struct {
-	VMType          string
-	Identity        *guestidentity.Identity
-	HasVZIdentifier bool
-}
+// IdentityInfo is the hardware identity read from a Lima instance.
+type IdentityInfo = guestprofile.IdentityInfo
 
 // WithLimaAt runs fn on the VMs of the Lima home home, as cmd/cage passes it
 // to Lima: logical is set when home must stay unresolved

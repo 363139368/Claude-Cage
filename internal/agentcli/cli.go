@@ -54,7 +54,12 @@ func (localWorkload) Start(ctx context.Context, path string) error {
 	return workbench.AgentStartService(ctx, path)
 }
 
-func (localWorkload) Inspect(ctx context.Context) any { return inspectHost(ctx) }
+func (localWorkload) Inspect(ctx context.Context) any {
+	if cage.ContainerOnly {
+		return hostVirtualizationCheck(ctx, "")
+	}
+	return inspectHost(ctx)
+}
 
 // environmentCheck reads status. A ready environment whose gate is closed
 // refuses guest connections, so it is not reported as ready (#761).
@@ -115,7 +120,7 @@ func hostVirtualizationCheck(ctx context.Context, profile string) map[string]any
 	check := func(code, status, next, message string) map[string]any {
 		return map[string]any{"code": code, "status": status, "next_action": next, "message": message, "platform": runtime.GOOS + "/" + runtime.GOARCH}
 	}
-	if containerenv.Configured(profile) {
+	if cage.ContainerOnly || containerenv.Configured(profile) {
 		return check("host_virtualization_not_applicable", "not_applicable", "",
 			"此配置使用容器运行时，不启动本机虚拟机，不检查本机硬件虚拟化。")
 	}

@@ -8,14 +8,13 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
 type DesktopOptions = desktopclient.DesktopOptions
 
 type DesktopResult = desktopclient.DesktopResult
 
-var workloadLauncher = desktopclient.WorkloadLauncher(vm.ChildEnv, controllerHasVM, stopAndHandoff)
+var workloadLauncher = desktopclient.WorkloadLauncher(workloadChildEnv, controllerHasVM, stopAndHandoff)
 
 func stopAndHandoff(c *desktopclient.Controller) error {
 	legacy := c.Launch.Controller.Protocol == 0
