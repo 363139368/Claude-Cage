@@ -71,7 +71,8 @@ func TestCLIChannelUsesSharedControlSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	var found []terminalConversation
-	if err := s.runCLIChannel(ctx, "discover", map[string]any{"accounts": []string{"default"}, "workspaces": []string{"/work"}}, &found); err == nil {
+	input := map[string]any{"accounts": []string{"default"}, "workspaces": map[string]string{"/work": "/work"}}
+	if err := s.runCLIChannel(ctx, "discover", input, &found); err == nil {
 		t.Fatal("could not verify session ownership but discovery reported success")
 	}
 	events, err := diagnostics.New(s.profile).EventsSince(time.Time{}, "cli-channel")
@@ -86,7 +87,8 @@ func TestCLIChannelUsesSharedControlSession(t *testing.T) {
 	if err := os.Remove(state); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.runCLIChannel(ctx, "discover", map[string]any{"accounts": []string{"default"}, "workspaces": []string{"/work"}, "fresh": true}, &found); err != nil || starts.Load() != 1 {
+	input["fresh"] = true
+	if err := s.runCLIChannel(ctx, "discover", input, &found); err != nil || starts.Load() != 1 {
 		t.Fatalf("failed discovery poisoned the shared connection: %v (%d starts)", err, starts.Load())
 	}
 }
