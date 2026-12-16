@@ -357,10 +357,11 @@ func run() int {
 		}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		if err := environment.ServeNetwork(ctx, path); err != nil {
-			return fail(err)
+		err = environment.ServeNetwork(ctx, path)
+		if err != nil {
+			fail(err)
 		}
-		return 0
+		return containerenv.NetworkWorkerExitCode(err)
 	}
 	if args[0] == "container-tap" {
 		if len(args) > 2 {
