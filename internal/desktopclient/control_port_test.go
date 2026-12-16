@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"encoding/json"
@@ -16,19 +16,19 @@ func TestListenControllerFallsBackWhenPreferredPortsAreTaken(t *testing.T) {
 			l.Close()
 		}
 	}()
-	for port := controllerFirstPort; port < controllerFirstPort+controllerPortCount; port++ {
-		l, err := listenLoopback(port)
+	for port := ControllerFirstPort; port < ControllerFirstPort+ControllerPortCount; port++ {
+		l, err := ListenLoopback(port)
 		if err != nil {
 			continue // Already unavailable, which is the condition under test.
 		}
 		held = append(held, l)
 	}
 	profile := t.TempDir()
-	first, port, err := listenController(profile)
+	first, port, err := ListenController(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if port >= controllerFirstPort && port < controllerFirstPort+controllerPortCount {
+	if port >= ControllerFirstPort && port < ControllerFirstPort+ControllerPortCount {
 		t.Fatalf("listener used preferred port %d although all were held", port)
 	}
 	var record controllerPortRecord
@@ -37,7 +37,7 @@ func TestListenControllerFallsBackWhenPreferredPortsAreTaken(t *testing.T) {
 		t.Fatalf("fallback port was not remembered: %s %v", b, err)
 	}
 	first.Close()
-	second, again, err := listenController(profile)
+	second, again, err := ListenController(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,12 +49,12 @@ func TestListenControllerFallsBackWhenPreferredPortsAreTaken(t *testing.T) {
 
 func TestListenControllerKeepsProfileOriginsWhenStartingInReverseOrder(t *testing.T) {
 	firstProfile, secondProfile := t.TempDir(), t.TempDir()
-	first, firstPort, err := listenController(firstProfile)
+	first, firstPort, err := ListenController(firstProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, secondPort, err := listenController(secondProfile)
+	second, secondPort, err := ListenController(secondProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestListenControllerKeepsProfileOriginsWhenStartingInReverseOrder(t *testin
 	}
 	_ = first.Close()
 	_ = second.Close()
-	restarted, port, err := listenController(secondProfile)
+	restarted, port, err := ListenController(secondProfile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestListenControllerKeepsProfileOriginsWhenStartingInReverseOrder(t *testin
 	if port != secondPort {
 		t.Fatalf("starting the second profile first changed its port from %d to %d", secondPort, port)
 	}
-	restartedFirst, port, err := listenController(firstProfile)
+	restartedFirst, port, err := ListenController(firstProfile)
 	if err != nil {
 		t.Fatal(err)
 	}

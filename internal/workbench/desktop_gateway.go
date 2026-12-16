@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -40,12 +41,6 @@ var (
 	errViewChanged        = errors.New("工作环境已切换，请刷新后重试")
 	errCandidateChanged   = errors.New("候选连接已取消或发生变化，请重新选择")
 )
-
-type desktopCandidate struct {
-	ID         string                     `json:"id"`
-	Mode       string                     `json:"mode"`
-	Connection remotehost.ConnectionState `json:"connection"`
-}
 
 // One target per connection generation. An SSH candidate has its own manager,
 // so opening a second host never closes or reroutes the current workbench.
@@ -112,11 +107,11 @@ func (t *desktopTarget) close() {
 	}
 }
 
-func (t *desktopTarget) candidate() *desktopCandidate {
+func (t *desktopTarget) candidate() *desktopclient.DesktopCandidate {
 	if t == nil {
 		return nil
 	}
-	return &desktopCandidate{ID: t.id, Mode: t.mode, Connection: t.state()}
+	return &desktopclient.DesktopCandidate{ID: t.id, Mode: t.mode, Connection: t.state()}
 }
 
 type desktopGateway struct {
@@ -190,7 +185,7 @@ func (d *desktopGateway) checkGeneration(id string) error {
 }
 
 // The selected route stays available throughout the candidate handshake.
-func (d *desktopGateway) prepare(in switchRequest) (*desktopCandidate, error) {
+func (d *desktopGateway) prepare(in switchRequest) (*desktopclient.DesktopCandidate, error) {
 	d.change.Lock()
 	defer d.change.Unlock()
 	if err := d.checkGeneration(in.ConnectionID); err != nil {
@@ -527,7 +522,7 @@ func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Requ
 	var err error
 	switch path {
 	case "candidate":
-		var c *desktopCandidate
+		var c *desktopclient.DesktopCandidate
 		c, err = d.prepare(in)
 		if err == nil {
 			w.Header().Set("Content-Type", "application/json")

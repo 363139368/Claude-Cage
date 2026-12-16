@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -13,30 +12,18 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
-// Only the local launcher possesses the controller token. Its independent
-// cookie jar carries this proof; the browser and SSH tickets never receive it.
-func trustedViewProof(token string) string {
-	digest := sha256.Sum256([]byte("trusted desktop view\x00" + token))
-	return hex.EncodeToString(digest[:])
-}
 func (s *Server) hasTrustedView(r *http.Request) bool {
 	c, err := r.Cookie(s.cookieName() + "-desktop")
-	return err == nil && equalSecret(c.Value, trustedViewProof(s.token))
-}
-
-// remoteDesktopProof authenticates a desktop client that established its
-// session via SSH server-entry. Browsers and paired phones never receive it.
-func remoteDesktopProof(token string) string {
-	digest := sha256.Sum256([]byte("trusted remote desktop\x00" + token))
-	return hex.EncodeToString(digest[:])
+	return err == nil && equalSecret(c.Value, desktopclient.TrustedViewProof(s.token))
 }
 
 func (s *Server) hasRemoteDesktopView(r *http.Request) bool {
 	c, err := r.Cookie(s.cookieName() + "-remote-desktop")
-	return err == nil && equalSecret(c.Value, remoteDesktopProof(s.token))
+	return err == nil && equalSecret(c.Value, desktopclient.RemoteDesktopProof(s.token))
 }
 
 // hasPluginControlView reports whether r comes from the local desktop window or
@@ -84,19 +71,19 @@ func (d *desktopGateway) trustedLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请返回当前本机工作台", 409)
 		return
 	}
-	c, err := openController(local.profile)
+	c, err := desktopclient.OpenController(local.profile)
 	if err != nil {
 		http.Error(w, "本机后台无法连接", 503)
 		return
 	}
-	defer c.close()
-	if c.origin != session.Origin {
+	defer c.Close()
+	if c.Origin != session.Origin {
 		http.Error(w, "本机后台已切换", 409)
 		return
 	}
-	in.Token, in.InstanceID = c.record.Token, session.Manifest.InstanceID
+	in.Token, in.InstanceID = c.Record.Token, session.Manifest.InstanceID
 	var reply trustedLoginReply
-	status, err := c.callContext(r.Context(), "POST", "/api/desktop-local/trusted-login", in, &reply)
+	status, err := c.CallContext(r.Context(), "POST", "/api/desktop-local/trusted-login", in, &reply)
 	if err != nil || status != http.StatusOK {
 		http.Error(w, "本机后台未接受登录请求，请确认已更新 Cage", 409)
 		return

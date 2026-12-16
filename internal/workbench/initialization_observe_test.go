@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // initializationAs sends a trusted local initialization request with the
@@ -22,7 +24,7 @@ func initializationAs(s *Server, initiator, action string) *httptest.ResponseRec
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set(jobInitiatorHeader, initiator)
 	r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
-	r.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	r.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)})
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
 	return w

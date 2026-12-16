@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
@@ -73,7 +74,7 @@ func (f *gatewayLocalFixture) ReleaseOwnedIdle(context.Context, DesktopLocalStat
 	return f.owned, nil
 }
 
-func candidateState(t *testing.T, d *desktopGateway, want string) *desktopCandidate {
+func candidateState(t *testing.T, d *desktopGateway, want string) *desktopclient.DesktopCandidate {
 	t.Helper()
 	deadline := time.Now().Add(time.Second * 5)
 	for time.Now().Before(deadline) {
@@ -91,7 +92,7 @@ func gatewayRequest(s *Server, path, generation string) *httptest.ResponseRecord
 	r := httptest.NewRequest("GET", s.origin+path, nil)
 	r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 	if generation != "" {
-		r.Header.Set(connectionHeader, generation)
+		r.Header.Set(desktopclient.ConnectionHeader, generation)
 	}
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)

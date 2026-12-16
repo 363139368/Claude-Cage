@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
@@ -89,7 +90,7 @@ func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 	}
 	defer lock.Close()
 	for attempts := 0; ; attempts++ {
-		if err = lockController(lock); err == nil {
+		if err = desktopclient.LockController(lock); err == nil {
 			break
 		}
 		if attempts >= 40 {
@@ -97,7 +98,7 @@ func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
-	defer unlockController(lock)
+	defer desktopclient.UnlockController(lock)
 	if firstOnly {
 		if _, err = readSavedDownload(profile, saved.ID); err == nil {
 			return nil
@@ -144,18 +145,18 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 	if !browserFileID.MatchString(id) || (action != "save" && action != "open" && action != "reveal") {
 		return result, errors.New("下载操作无效")
 	}
-	client, err := connectController(filepath.Dir(configPath))
+	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return result, err
 	}
-	defer client.close()
-	client.client.Timeout = 30 * time.Minute
-	entry, _ := url.Parse(client.launch.URL)
-	status, err := client.call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
+	defer client.Close()
+	client.HTTP.Timeout = 30 * time.Minute
+	entry, _ := url.Parse(client.Launch.URL)
+	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
 	if err != nil || status != 200 {
 		return result, errors.New("无法连接下载会话")
 	}
-	connection, err := client.bindConnection(connectionID)
+	connection, err := client.BindConnection(connectionID)
 	if err != nil {
 		return result, err
 	}
@@ -163,7 +164,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 	if connection.DesktopGateway && connection.Mode == "local" {
 		profile = filepath.Dir(profile)
 	}
-	saveProfile, err := clientDownloadProfile(profile, connection)
+	saveProfile, err := desktopclient.ClientDownloadProfile(profile, connection)
 	if err != nil {
 		return result, err
 	}
@@ -175,7 +176,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 		}
 		result = saved
 	} else {
-		status, err = client.call("GET", "/api/browser/files/downloads/"+id, nil, &item)
+		status, err = client.Call("GET", "/api/browser/files/downloads/"+id, nil, &item)
 		if err != nil || status != 200 {
 			return result, errors.New("下载文件不可用，请确认 Cage 已解锁且下载已完成")
 		}
@@ -194,10 +195,10 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 			return result, errors.New("所选保存文件夹已不可用")
 		}
 		destination = filepath.Join(parent, filepath.Base(destination))
-		request, _ := http.NewRequest("GET", client.origin+"/api/browser/files/downloads/"+id+"/content", nil)
-		request.Header.Set("Origin", client.origin)
-		client.client.Timeout = 30 * time.Minute
-		response, err := client.client.Do(request)
+		request, _ := http.NewRequest("GET", client.Origin+"/api/browser/files/downloads/"+id+"/content", nil)
+		request.Header.Set("Origin", client.Origin)
+		client.HTTP.Timeout = 30 * time.Minute
+		response, err := client.HTTP.Do(request)
 		if err != nil {
 			return result, errors.New("无法读取下载文件，请重试")
 		}

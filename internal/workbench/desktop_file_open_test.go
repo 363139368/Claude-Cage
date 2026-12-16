@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestDesktopFilePathsStayInProjectGrants(t *testing.T) {
@@ -212,15 +214,15 @@ func TestDesktopFileOpenAdmissionRejectsUntrustedRequests(t *testing.T) {
 func TestDesktopFileErrorsReachNativeCaller(t *testing.T) {
 	origin := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Origin") != origin || r.Header.Get(connectionHeader) != "connection-one" {
+		if r.Header.Get("Origin") != origin || r.Header.Get(desktopclient.ConnectionHeader) != "connection-one" {
 			t.Error("missing file operation origin or connection binding")
 		}
 		http.Error(w, "只能打开 Cage 项目目录中的文件和文件夹", 400)
 	}))
 	defer server.Close()
 	origin = server.URL
-	client := &controllerClient{origin: server.URL, client: server.Client()}
-	client.client.Transport = connectionTransport{base: http.DefaultTransport, id: "connection-one"}
+	client := &desktopclient.Controller{Origin: server.URL, HTTP: server.Client()}
+	client.HTTP.Transport = desktopclient.ConnectionTransport{Base: http.DefaultTransport, Id: "connection-one"}
 	err := desktopOpenCall(client, map[string]string{"id": testBrowserFileID, "stage": "claim"}, nil)
 	if err == nil || err.Error() != "只能打开 Cage 项目目录中的文件和文件夹" {
 		t.Fatal("native caller lost useful error", err)

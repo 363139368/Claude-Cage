@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktop"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/hostbridge"
 )
 
@@ -234,7 +235,7 @@ func TestHostApprovalHTTPEndpointsRequireTrustedView(t *testing.T) {
 		rec = httptest.NewRecorder()
 		req = httptest.NewRequest(method, "/api/client/approvals/abc", bytes.NewBufferString(`{"scope":"once"}`))
 		req.SetPathValue("id", "abc")
-		req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+		req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)})
 		req.Header.Set(jobInitiatorHeader, jobInitiatorAgent)
 		if method == http.MethodGet {
 			s.hostApprovalEvents(rec, req)
@@ -259,7 +260,7 @@ func TestHostApprovalHTTPEndpointsRequireTrustedView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cookie := &http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)}
+	cookie := &http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)}
 	sseReq.AddCookie(cookie)
 
 	resp, err := ts.Client().Do(sseReq)

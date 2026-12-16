@@ -18,10 +18,12 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/google/uuid"
+
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/clipboardfiles"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
-	"github.com/google/uuid"
 )
 
 const clipboardWireLimit = 30 << 20
@@ -620,21 +622,21 @@ func ClipboardFilesForConnection(configPath, connectionID, operation string, arg
 		}
 		return cache.Control(request)
 	}
-	client, err := connectController(filepath.Dir(configPath))
+	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return nil, err
 	}
-	defer client.close()
-	entry, _ := url.Parse(client.launch.URL)
-	status, err := client.call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
+	defer client.Close()
+	entry, _ := url.Parse(client.Launch.URL)
+	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
 	if err != nil || status != http.StatusOK {
 		return nil, errors.New("无法连接剪贴板会话")
 	}
-	if _, err = client.bindConnection(connectionID); err != nil {
+	if _, err = client.BindConnection(connectionID); err != nil {
 		return nil, err
 	}
-	client.client.Timeout = 30 * time.Minute
-	path := client.origin + "/api/clipboard/files"
+	client.HTTP.Timeout = 30 * time.Minute
+	path := client.Origin + "/api/clipboard/files"
 	var body io.Reader
 	method := "POST"
 	if (operation == "receive" || operation == "release") && len(args) == 1 && browserFileID.MatchString(args[0]) {
@@ -642,13 +644,13 @@ func ClipboardFilesForConnection(configPath, connectionID, operation string, arg
 		method = "GET"
 		if operation == "release" {
 			method = http.MethodDelete
-			client.client.Timeout = 5 * time.Second
+			client.HTTP.Timeout = 5 * time.Second
 		}
 	} else if operation == "send" {
 		var settings struct {
 			Allow bool `json:"transfer_allow_unclean"`
 		}
-		code, err := client.call("GET", "/api/settings", nil, &settings)
+		code, err := client.Call("GET", "/api/settings", nil, &settings)
 		if err != nil || code != http.StatusOK {
 			return nil, errors.New("无法确认文件元数据传递设置")
 		}
@@ -665,9 +667,9 @@ func ClipboardFilesForConnection(configPath, connectionID, operation string, arg
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Origin", client.origin)
+	request.Header.Set("Origin", client.Origin)
 	request.Header.Set("Content-Type", "application/x-tar")
-	response, err := client.client.Do(request)
+	response, err := client.HTTP.Do(request)
 	if err != nil {
 		return nil, errors.New("剪贴板文件传递中断，请重新复制")
 	}

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
@@ -21,7 +22,7 @@ func launchWindowSession(t *testing.T, s *Server, launchBody string) []*http.Coo
 	if w.Code != http.StatusOK {
 		t.Fatalf("launch %s = %d: %s", launchBody, w.Code, w.Body.String())
 	}
-	var launched launchResponse
+	var launched desktopclient.LaunchResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &launched); err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestDesktopEntryWindowCanManageRemotePlugins(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, s.origin+"/api/host-tools", strings.NewReader(`{"enabled":true}`))
 		r.Header.Set("Origin", s.origin)
 		r.Header.Set("Content-Type", "application/json")
-		r.Header.Set(connectionHeader, "conn-remote-1")
+		r.Header.Set(desktopclient.ConnectionHeader, "conn-remote-1")
 		for _, c := range cookies {
 			r.AddCookie(c)
 		}
@@ -165,7 +166,7 @@ func TestLocalGatewayChecksApprovalWindowBeforeForwarding(t *testing.T) {
 			t.Run(path+"/"+tc.name, func(t *testing.T) {
 				r := httptest.NewRequest(method, s.origin+"/api/host-tools/approvals/"+path, nil)
 				r.Header.Set("Origin", s.origin)
-				r.Header.Set(connectionHeader, target.id)
+				r.Header.Set(desktopclient.ConnectionHeader, target.id)
 				r.Header.Set(jobInitiatorHeader, tc.initiator)
 				for _, cookie := range tc.cookies {
 					r.AddCookie(cookie)

@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
@@ -28,7 +29,7 @@ func (p *initializationGatewayTransport) RoundTrip(r *http.Request) (*http.Respo
 	req.Header.Del("Cookie")
 	req.Header.Set("Origin", p.target.origin)
 	req.AddCookie(&http.Cookie{Name: p.target.cookieName(), Value: p.target.session})
-	req.AddCookie(&http.Cookie{Name: p.target.cookieName() + "-desktop", Value: trustedViewProof(p.target.token)})
+	req.AddCookie(&http.Cookie{Name: p.target.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(p.target.token)})
 	if p.forwarded != nil {
 		p.forwarded <- req.Context()
 	}
@@ -70,7 +71,7 @@ func TestInitializationCompletionGatewaySwitchCancelsWaitingRequest(t *testing.T
 			r := httptest.NewRequest(http.MethodPost, shell.origin+"/api/environment/initialization", strings.NewReader(`{"action":"complete"}`))
 			r.Header.Set("Origin", shell.origin)
 			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set(connectionHeader, generation)
+			r.Header.Set(desktopclient.ConnectionHeader, generation)
 			r.AddCookie(&http.Cookie{Name: shell.cookieName(), Value: shell.session})
 			return r
 		}

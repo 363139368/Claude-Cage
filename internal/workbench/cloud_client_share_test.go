@@ -15,8 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 	"github.com/pkg/sftp"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
 // Exercise the real HTTP Upgrade and file protocol with a deliberately
@@ -71,7 +73,7 @@ func TestNativeCloudShareGrantAndRevocation(t *testing.T) {
 	s := &Server{profile: profile, token: token, remote: g}
 	request := func(method, route, body, generation string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "/api/client/"+route, strings.NewReader(body))
-		r.Header.Set(connectionHeader, generation)
+		r.Header.Set(desktopclient.ConnectionHeader, generation)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		s.clientRequest(w, r)

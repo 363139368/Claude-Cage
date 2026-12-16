@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -40,7 +41,7 @@ func importDesktopConnections(full, entry string) error {
 			return err
 		}
 		for _, instance := range instances {
-			if !instance.IsDir() || !remoteInstanceID.MatchString(instance.Name()) {
+			if !instance.IsDir() || !desktopclient.RemoteInstanceID.MatchString(instance.Name()) {
 				continue
 			}
 			from := filepath.Join(root, instance.Name())

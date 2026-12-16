@@ -1,6 +1,6 @@
 //go:build !windows
 
-package workbench
+package desktopclient
 
 // controlRecordBusy is false here: a record being replaced or removed stays
 // readable or reads as missing.

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -248,9 +249,9 @@ func AgentStartService(ctx context.Context, configPath string) error {
 	profile := filepath.Dir(configPath)
 	// A simultaneous start can hold the profile lock before publishing its
 	// control record. Reuse that controller once it is ready.
-	c, err := waitControllerReady(ctx, profile)
-	if errors.Is(err, errControllerUnavailable) {
-		c, err = startController(ctx, configPath)
+	c, err := desktopclient.WaitControllerReady(ctx, profile)
+	if errors.Is(err, desktopclient.ErrControllerUnavailable) {
+		c, err = workloadLauncher.StartController(ctx, configPath)
 		if err != nil {
 			if ctx.Err() != nil {
 				return &AgentError{Code: "service_start_timeout", Message: "The controller has not become ready. It may still be starting.", NextAction: "doctor", Retryable: true}
@@ -260,7 +261,7 @@ func AgentStartService(ctx context.Context, configPath string) error {
 	} else if err != nil {
 		return &AgentError{Code: "service_unavailable", Message: "The controller cannot be authenticated. Preserve its data and inspect diagnostics.", NextAction: "doctor"}
 	}
-	defer c.close()
+	defer c.Close()
 	return agentCheckController(c, configPath)
 }
 
@@ -285,32 +286,32 @@ func sameControllerConfig(a, b string) bool {
 	return err == nil && os.SameFile(left, right)
 }
 
-func agentCheckController(c *controllerClient, configPath string) error {
-	want, err := currentController()
-	if err != nil || !want.matches(c.launch.Controller) || c.launch.DesktopGateway || c.launch.ClientOnly {
+func agentCheckController(c *desktopclient.Controller, configPath string) error {
+	want, err := desktopclient.CurrentController()
+	if err != nil || !want.Matches(c.Launch.Controller) || c.Launch.DesktopGateway || c.Launch.ClientOnly {
 		return &AgentError{Code: "controller_mismatch", Message: "Use the CLI shipped with the running workload. No controller was replaced.", NextAction: "open_desktop"}
 	}
-	if !sameControllerConfig(c.launch.ConfigPath, configPath) {
+	if !sameControllerConfig(c.Launch.ConfigPath, configPath) {
 		return &AgentError{Code: "config_path_mismatch", Message: "This directory's controller uses a different configuration filename. Use its original absolute config path.", NextAction: "doctor"}
 	}
 	return nil
 }
 
-func agentConnect(ctx context.Context, configPath string) (*controllerClient, error) {
-	c, err := connectController(filepath.Dir(configPath))
+func agentConnect(ctx context.Context, configPath string) (*desktopclient.Controller, error) {
+	c, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return nil, &AgentError{Code: "service_unavailable", Message: "The local Cage controller is unavailable. Run the top-level command cage agent service.start (not call), open the Cage app, or run doctor.", NextAction: "service.start"}
 	}
-	fail := func(err error) (*controllerClient, error) { c.close(); return nil, err }
+	fail := func(err error) (*desktopclient.Controller, error) { c.Close(); return nil, err }
 	if err := agentCheckController(c, configPath); err != nil {
 		return fail(err)
 	}
-	u, _ := url.Parse(c.launch.URL)
-	code, err := c.callContext(ctx, "POST", "/api/session", map[string]string{"token": u.Fragment}, nil)
+	u, _ := url.Parse(c.Launch.URL)
+	code, err := c.CallContext(ctx, "POST", "/api/session", map[string]string{"token": u.Fragment}, nil)
 	if err != nil || code != 200 {
 		return fail(agentHTTPError(401))
 	}
-	c.setTrustedViewCookie(u)
+	c.SetTrustedViewCookie(u)
 	return c, nil
 }
 

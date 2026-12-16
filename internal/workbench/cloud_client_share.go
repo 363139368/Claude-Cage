@@ -15,10 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lima-vm/sshocker/pkg/reversesshfs"
+
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
-	"github.com/lima-vm/sshocker/pkg/reversesshfs"
 )
 
 // ClientProjectShare is a desktop-local grant. Only ID crosses the tunnel.
@@ -47,35 +49,35 @@ type clientProjectGrant struct {
 // create a grant. A browser session can enumerate or revoke its own grants.
 func ShareNativeCloudProject(configPath, connection, path string, readonly bool) (ClientProjectShare, error) {
 	var result ClientProjectShare
-	client, err := connectController(filepath.Dir(configPath))
+	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return result, err
 	}
-	defer client.close()
-	entry, _ := url.Parse(client.launch.URL)
-	code, err := client.call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
+	defer client.Close()
+	entry, _ := url.Parse(client.Launch.URL)
+	code, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
 	if err != nil || code != http.StatusOK {
 		return result, errors.New("无法连接本机 Cage")
 	}
-	current, err := client.bindConnection(connection)
+	current, err := client.BindConnection(connection)
 	if err != nil {
 		return result, err
 	}
 	if current.Mode != "remote" {
 		return result, errors.New("请先选择远程 Cage")
 	}
-	client.client.Timeout = 35 * time.Second
-	body, err := json.Marshal(clientShareRequest{Token: client.record.Token, Path: path, Readonly: &readonly})
+	client.HTTP.Timeout = 35 * time.Second
+	body, err := json.Marshal(clientShareRequest{Token: client.Record.Token, Path: path, Readonly: &readonly})
 	if err != nil {
 		return result, err
 	}
-	req, err := http.NewRequest("POST", client.origin+"/api/client/project-shares", bytes.NewReader(body))
+	req, err := http.NewRequest("POST", client.Origin+"/api/client/project-shares", bytes.NewReader(body))
 	if err != nil {
 		return result, err
 	}
-	req.Header.Set("Origin", client.origin)
+	req.Header.Set("Origin", client.Origin)
 	req.Header.Set("Content-Type", "application/json")
-	response, err := client.client.Do(req)
+	response, err := client.HTTP.Do(req)
 	if err != nil {
 		return result, errors.New("共享本机项目失败，请核对连接")
 	}
@@ -123,7 +125,7 @@ func (g *remoteGateway) drainClosedClientShares() {
 
 func (s *Server) clientProjectShareRequest(w http.ResponseWriter, r *http.Request, path string) {
 	g := s.remote
-	session, err := g.clientShareSession(r.Header.Get(connectionHeader))
+	session, err := g.clientShareSession(r.Header.Get(desktopclient.ConnectionHeader))
 	if err != nil {
 		http.Error(w, "工作环境已切换，请重新选择项目", http.StatusConflict)
 		return

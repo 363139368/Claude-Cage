@@ -3,8 +3,6 @@
 package workbench
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"syscall"
@@ -12,11 +10,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
-func lockController(f *os.File) error {
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-}
-func unlockController(f *os.File) error      { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
-func controllerLockContended(err error) bool { return errors.Is(err, syscall.EWOULDBLOCK) }
 func processExists(pid int) bool {
 	if pid <= 0 {
 		return false
@@ -25,10 +18,6 @@ func processExists(pid int) bool {
 	return err == nil || err != syscall.ESRCH
 }
 func terminateLegacy(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }
-func detachedProcessAttributes(bool, windowVisibility) *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{Setsid: true}
-}
-func breakawayRefused(error) bool { return false }
 
 // sshSearchDirs are the root-managed directories where a Unix host installs
 // its OpenSSH client, in order of preference. The established system path

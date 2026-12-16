@@ -2,24 +2,10 @@ package workbench
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
-	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
-	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
-	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
-	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
-	"github.com/Lee-xeo/Claude-Cage/internal/host"
-	"github.com/Lee-xeo/Claude-Cage/internal/hostimage"
-	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
-	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
-	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"io"
 	"log"
 	"net/http"
@@ -35,16 +21,22 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
+	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
+	"github.com/Lee-xeo/Claude-Cage/internal/hostimage"
+	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
+	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
+	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 )
 
-const cookieName = "cage_session"
-
-type controlFile struct {
-	Port       int                `json:"port"`
-	Token      string             `json:"token"`
-	PID        int                `json:"pid"`
-	Controller ControllerIdentity `json:"controller"`
-}
 type Server struct {
 	shellLoginWatch                                  shellLoginWatchState
 	desktopCatalogRevision                           atomic.Uint64
@@ -185,13 +177,8 @@ type Server struct {
 	projectPluginRestarts sync.Mutex
 }
 
-func randomToken() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		panic(err)
-	}
-	return hex.EncodeToString(b)
-}
+func randomToken() string { return desktopclient.RandomToken() }
+
 func equalSecret(a, b string) bool {
 	return len(a) > 0 && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
@@ -218,13 +205,13 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	if err := host.EnsurePrivateDir(profile); err != nil {
 		return err
 	}
-	lock, err := openControllerLock(profile, os.O_CREATE|os.O_RDWR)
+	lock, err := desktopclient.OpenControllerLock(profile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return err
 	}
 	defer lock.Close()
-	if err = waitForControllerProbe(func() error { return lockController(lock) }, controllerLockContended); err != nil {
-		if controllerLockContended(err) {
+	if err = desktopclient.WaitForControllerProbe(func() error { return desktopclient.LockController(lock) }, desktopclient.ControllerLockContended); err != nil {
+		if desktopclient.ControllerLockContended(err) {
 			return errors.New("此配置已有工作台服务正在运行")
 		}
 		return fmt.Errorf("无法锁定工作台控制文件: %w", err)
@@ -236,7 +223,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	// that exited uncleanly. Remove it before listening: a caller that sees
 	// the lock held would otherwise send that controller's token to this
 	// listener and treat the 401 as an unauthenticated live owner.
-	if err := removeStaleControlRecord(profile); err != nil {
+	if err := desktopclient.RemoveStaleControlRecord(profile); err != nil {
 		return err
 	}
 	if err := store.ImportLegacy(filepath.Dir(configPath)); err != nil {
@@ -246,7 +233,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	if err != nil {
 		return err
 	}
-	listener, port, err := listenController(profile)
+	listener, port, err := desktopclient.ListenController(profile)
 	if err != nil {
 		diagnostics.Log("error", "controller", err.Error())
 		return err
@@ -338,11 +325,11 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		}
 		defer s.stopPhone()
 	}
-	s.identity, err = currentController()
+	s.identity, err = desktopclient.CurrentController()
 	if err != nil {
 		return err
 	}
-	if err = writePrivate(filepath.Join(profile, "control.json"), controlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: s.identity}); err != nil {
+	if err = writePrivate(filepath.Join(profile, "control.json"), desktopclient.ControlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: s.identity}); err != nil {
 		return err
 	}
 	s.controlPublished = true
@@ -429,7 +416,7 @@ func (s *Server) handler() http.Handler {
 			scope = ticketTrustedView
 		}
 		ticket := s.issueScopedTicket(scope)
-		jsonReply(w, launchResponse{ConfigPath: s.configPath, ClientOnly: s.clientOnly, DesktopGateway: s.desktopEntry, SessionID: desktopSessionID(), URL: s.origin + "/?launch=" + randomToken()[:8] + "#" + ticket, Controller: s.identity})
+		jsonReply(w, desktopclient.LaunchResponse{ConfigPath: s.configPath, ClientOnly: s.clientOnly, DesktopGateway: s.desktopEntry, SessionID: desktopclient.DesktopSessionID(), URL: s.origin + "/?launch=" + randomToken()[:8] + "#" + ticket, Controller: s.identity})
 	})
 	if s.desktopEntry || s.clientOnly {
 		mux.HandleFunc("POST /api/handoff", s.handoffEntry)
@@ -456,9 +443,9 @@ func (s *Server) handler() http.Handler {
 		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		switch scope {
 		case ticketRemoteDesktop:
-			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-remote-desktop", Value: remoteDesktopProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-remote-desktop", Value: desktopclient.RemoteDesktopProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		case ticketTrustedView:
-			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		}
 		jsonReply(w, map[string]bool{"ok": true})
 	})
@@ -690,7 +677,7 @@ func (s *Server) handler() http.Handler {
 		} else if strings.HasPrefix(r.URL.Path, "/api/mobile/") {
 			// Device trust is scoped to this host. Never forward a paired phone
 			// into a different host selected by the desktop SSH client.
-			if s.desktopEntry && !s.clientOnly && s.remote != nil && s.remote.desktop != nil && r.Header.Get(connectionHeader) != "" {
+			if s.desktopEntry && !s.clientOnly && s.remote != nil && s.remote.desktop != nil && r.Header.Get(desktopclient.ConnectionHeader) != "" {
 				// The desktop's own viewer pins the selected local workload's
 				// connection generation. routeRemote checks the acquired target.
 				if s.routeRemote(w, r) {
@@ -1312,7 +1299,10 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 	s.launchFrom(w, initiator, kind, s.stopEnvironment)
 }
 
-func (s *Server) cookieName() string { u, _ := url.Parse(s.origin); return cookieName + "_" + u.Port() }
+func (s *Server) cookieName() string {
+	u, _ := url.Parse(s.origin)
+	return desktopclient.CookieName + "_" + u.Port()
+}
 
 // ticketScope records which extra proof /api/session grants with a ticket.
 type ticketScope int

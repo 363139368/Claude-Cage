@@ -1,6 +1,6 @@
 //go:build windows
 
-package workbench
+package desktopclient
 
 import (
 	"fmt"

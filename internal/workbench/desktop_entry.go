@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
@@ -38,17 +39,17 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 	// Explicit legacy recovery opens its own already-authenticated UI so the
 	// user can save active work before switching backend versions.
 	if opts.UseExisting {
-		c, err := connectController(filepath.Dir(fullConfig))
+		c, err := desktopclient.ConnectController(filepath.Dir(fullConfig))
 		if err == nil {
-			defer c.close()
-			want, err := currentController()
+			defer c.Close()
+			want, err := desktopclient.CurrentController()
 			if err != nil {
 				return DesktopResult{}, err
 			}
-			if !want.matches(c.launch.Controller) {
-				return DesktopResult{Status: "existing", URL: c.launch.URL, Controller: c.launch.Controller, Legacy: c.launch.Controller.Protocol == 0}, nil
+			if !want.Matches(c.Launch.Controller) {
+				return DesktopResult{Status: "existing", URL: c.Launch.URL, Controller: c.Launch.Controller, Legacy: c.Launch.Controller.Protocol == 0}, nil
 			}
-		} else if !errors.Is(err, errControllerUnavailable) {
+		} else if !errors.Is(err, desktopclient.ErrControllerUnavailable) {
 			return DesktopResult{}, err
 		}
 	}
@@ -66,7 +67,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 			return DesktopResult{}, errors.New("桌面窗口进程标识无效")
 		}
 	}
-	result, err := desktopLaunch(profile, true, opts, func() error {
+	result, err := workloadLauncher.DesktopLaunch(profile, true, opts, func() error {
 		if err := host.EnsurePrivateDir(profile); err != nil {
 			return err
 		}
@@ -74,7 +75,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 		if err != nil {
 			return err
 		}
-		return startDetached(windowHidden, func() *exec.Cmd {
+		return desktopclient.StartDetached(desktopclient.WindowHidden, func() *exec.Cmd {
 			cmd := exec.Command(exe, "serve-desktop")
 			cmd.Dir = profile
 			cmd.Env = append(vm.ChildEnv(), cage.ConfigEnv+"="+fullConfig)
@@ -84,15 +85,15 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 	if err != nil || owner == 0 || result.URL == "" {
 		return result, err
 	}
-	c, err := connectController(profile)
+	c, err := desktopclient.ConnectController(profile)
 	if err != nil {
 		return DesktopResult{}, err
 	}
-	defer c.close()
-	if !c.launch.DesktopGateway || c.launch.Controller.PID != result.Controller.PID {
+	defer c.Close()
+	if !c.Launch.DesktopGateway || c.Launch.Controller.PID != result.Controller.PID {
 		return DesktopResult{}, errors.New("桌面连接服务身份不匹配")
 	}
-	code, err := c.call("POST", "/api/desktop-owner", map[string]any{"token": c.record.Token, "pid": owner}, nil)
+	code, err := c.Call("POST", "/api/desktop-owner", map[string]any{"token": c.Record.Token, "pid": owner}, nil)
 	if err != nil || code != http.StatusOK {
 		return DesktopResult{}, errors.New("无法关联桌面窗口和连接服务")
 	}
@@ -102,12 +103,12 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 	}
 	// Only the native window that owns this entry receives the trusted-view
 	// proof. `cage desktop` without a window opens a browser and stays untrusted.
-	var launch launchResponse
-	code, err = c.call("POST", "/api/launch", map[string]any{"token": c.record.Token, "trusted_view": true}, &launch)
+	var launch desktopclient.LaunchResponse
+	code, err = c.Call("POST", "/api/launch", map[string]any{"token": c.Record.Token, "trusted_view": true}, &launch)
 	if err != nil || code != http.StatusOK || launch.Controller.PID != result.Controller.PID {
 		return DesktopResult{}, errors.New("无法为桌面窗口建立本机会话")
 	}
-	if u, err := url.Parse(launch.URL); err != nil || u.Scheme+"://"+u.Host != c.origin || u.User != nil || u.Fragment == "" {
+	if u, err := url.Parse(launch.URL); err != nil || u.Scheme+"://"+u.Host != c.Origin || u.User != nil || u.Fragment == "" {
 		return DesktopResult{}, errors.New("桌面连接服务返回了无效入口")
 	}
 	result.URL = launch.URL
@@ -187,36 +188,12 @@ func (s *Server) handoffEntry(w http.ResponseWriter, r *http.Request) {
 	go s.shutdown()
 }
 
-func (c *controllerClient) releaseDesktopEntry() error {
-	if !c.launch.DesktopGateway {
-		return errors.New("无法核对桌面连接服务身份")
-	}
-	status, err := c.call("POST", "/api/handoff", map[string]string{"token": c.record.Token}, nil)
-	if err != nil || status != http.StatusOK {
-		return errors.New("桌面连接服务未能退出")
-	}
-	return c.waitForExit()
-}
-
 // Inspect/stop the actual local workload before replacing the installed
 // executable. The gateway release is always scoped to client connections.
 func PrepareDesktopUpdate(fullConfig string, stop bool) (DesktopResult, error) {
-	result, err := PrepareUpdate(fullConfig, stop)
+	result, err := workloadLauncher.PrepareUpdate(fullConfig, stop)
 	if err != nil || result.Status != "prepared" {
 		return result, err
 	}
-	profile := filepath.Dir(desktopConfigPath(fullConfig))
-	c, err := connectController(profile)
-	if errors.Is(err, errControllerUnavailable) {
-		// Absence and an unresponsive but locked gateway are different.
-		return PrepareUpdate(desktopConfigPath(fullConfig), false)
-	}
-	if err != nil {
-		return DesktopResult{}, err
-	}
-	defer c.close()
-	if err = c.releaseDesktopEntry(); err != nil {
-		return DesktopResult{}, err
-	}
-	return result, nil
+	return workloadLauncher.PrepareEntryUpdate(desktopConfigPath(fullConfig))
 }

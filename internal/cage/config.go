@@ -16,9 +16,10 @@ import (
 	_ "time/tzdata"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
-const ConfigEnv = "CLAUDE_CAGE_CONFIG"
+const ConfigEnv = host.ConfigEnv
 
 type Config struct {
 	GuestProfile    *guestprofile.Profile `json:"-"`

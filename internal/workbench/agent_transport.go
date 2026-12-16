@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -30,7 +31,7 @@ type AgentTarget struct {
 	Connection string `json:"connection_id,omitempty"`
 }
 
-func agentConnectTarget(ctx context.Context, configPath string, target AgentTarget) (*controllerClient, error) {
+func agentConnectTarget(ctx context.Context, configPath string, target AgentTarget) (*desktopclient.Controller, error) {
 	if target.Scope == "" || target.Scope == "local" {
 		return agentConnect(ctx, configPath)
 	}
@@ -44,22 +45,22 @@ func agentConnectTarget(ctx context.Context, configPath string, target AgentTarg
 	if target.Scope == "client" {
 		path = configPath
 	}
-	c, err := connectController(filepath.Dir(path))
+	c, err := desktopclient.ConnectController(filepath.Dir(path))
 	if err != nil {
 		return nil, &AgentError{Code: "service_unavailable", Message: "Open the Cage desktop before managing client configuration.", NextAction: "open_desktop"}
 	}
-	want, err := currentController()
-	if err != nil || !want.matches(c.launch.Controller) || (target.Scope != "client" && !c.launch.DesktopGateway) || (target.Scope == "client" && !c.launch.ClientOnly) || !sameControllerConfig(c.launch.ConfigPath, path) {
-		c.close()
+	want, err := desktopclient.CurrentController()
+	if err != nil || !want.Matches(c.Launch.Controller) || (target.Scope != "client" && !c.Launch.DesktopGateway) || (target.Scope == "client" && !c.Launch.ClientOnly) || !sameControllerConfig(c.Launch.ConfigPath, path) {
+		c.Close()
 		return nil, &AgentError{Code: "controller_mismatch", Message: "The desktop controller does not match this CLI and configuration.", NextAction: "open_desktop"}
 	}
-	u, _ := url.Parse(c.launch.URL)
-	code, err := c.callContext(ctx, "POST", "/api/session", map[string]string{"token": u.Fragment}, nil)
+	u, _ := url.Parse(c.Launch.URL)
+	code, err := c.CallContext(ctx, "POST", "/api/session", map[string]string{"token": u.Fragment}, nil)
 	if err != nil || code != 200 {
-		c.close()
+		c.Close()
 		return nil, agentHTTPError(401)
 	}
-	c.client.Jar.SetCookies(u, []*http.Cookie{{Name: cookieName + "_" + u.Port() + "-desktop", Value: trustedViewProof(c.record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}})
+	c.HTTP.Jar.SetCookies(u, []*http.Cookie{{Name: desktopclient.CookieName + "_" + u.Port() + "-desktop", Value: desktopclient.TrustedViewProof(c.Record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}})
 	return c, nil
 }
 
@@ -113,13 +114,13 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	if err != nil {
 		return result, err
 	}
-	defer c.close()
-	c.client.Timeout = 2 * time.Minute
-	req, err := http.NewRequestWithContext(ctx, method, c.origin+path, input)
+	defer c.Close()
+	c.HTTP.Timeout = 2 * time.Minute
+	req, err := http.NewRequestWithContext(ctx, method, c.Origin+path, input)
 	if err != nil {
 		return result, err
 	}
-	req.Header.Set("Origin", c.origin)
+	req.Header.Set("Origin", c.Origin)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -127,9 +128,9 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	if target.Connection != "" {
 		connection = target.Connection
 	}
-	req.Header.Set(connectionHeader, connection)
+	req.Header.Set(desktopclient.ConnectionHeader, connection)
 	req.Header.Set(jobInitiatorHeader, jobInitiatorAgent)
-	response, err := c.client.Do(req)
+	response, err := c.HTTP.Do(req)
 	if err != nil {
 		return result, &AgentError{Code: "outcome_unknown", Message: "The request was interrupted. Inspect the original target before repeating a mutation.", NextAction: "status"}
 	}

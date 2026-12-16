@@ -1,6 +1,6 @@
 //go:build (!darwin || !cgo) && !windows
 
-package workbench
+package desktopclient
 
 func currentDesktopSessionID() string {
 	return ""

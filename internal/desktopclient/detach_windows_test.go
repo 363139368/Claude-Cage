@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"errors"
@@ -11,8 +11,8 @@ import (
 )
 
 func TestDetachedServiceLeavesCallerJobWhenPermitted(t *testing.T) {
-	inside := detachedProcessAttributes(false, windowHidden)
-	outside := detachedProcessAttributes(true, windowHidden)
+	inside := detachedProcessAttributes(false, WindowHidden)
+	outside := detachedProcessAttributes(true, WindowHidden)
 	for _, attributes := range []*syscall.SysProcAttr{inside, outside} {
 		if !attributes.HideWindow || attributes.CreationFlags&windows.CREATE_NO_WINDOW == 0 || attributes.CreationFlags&windows.CREATE_NEW_PROCESS_GROUP == 0 {
 			t.Fatalf("background service must stay windowless in its own process group: %#v", attributes)
@@ -32,8 +32,8 @@ func TestDetachedServiceLeavesCallerJobWhenPermitted(t *testing.T) {
 
 func TestDetachedDesktopShowsItsFirstWindow(t *testing.T) {
 	for _, breakaway := range []bool{false, true} {
-		service := detachedProcessAttributes(breakaway, windowHidden)
-		window := detachedProcessAttributes(breakaway, windowVisible)
+		service := detachedProcessAttributes(breakaway, WindowHidden)
+		window := detachedProcessAttributes(breakaway, WindowVisible)
 		if window.HideWindow || window.CreationFlags != service.CreationFlags {
 			t.Fatalf("desktop launcher must allow the first window and retain process isolation: %#v", window)
 		}
@@ -46,7 +46,7 @@ func TestStartDetachedRunsService(t *testing.T) {
 		t.Fatal(err)
 	}
 	var started *exec.Cmd
-	if err := startDetached(windowHidden, func() *exec.Cmd {
+	if err := StartDetached(WindowHidden, func() *exec.Cmd {
 		started = exec.Command(executable, "-test.run=^$")
 		return started
 	}); err != nil {

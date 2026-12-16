@@ -12,10 +12,9 @@ import (
 	"sync"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktop"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
-
-const connectionHeader = "X-Cage-Connection"
 
 type remoteGateway struct {
 	mu             sync.Mutex
@@ -56,21 +55,7 @@ func (g *remoteGateway) setRemote(remote bool) {
 	g.mu.Unlock()
 }
 
-type ClientContext struct {
-	DesktopGateway  bool                       `json:"desktop_gateway,omitempty"`
-	WindowOnly      bool                       `json:"window_only,omitempty"`
-	Candidate       *desktopCandidate          `json:"candidate,omitempty"`
-	ClientOnly      bool                       `json:"client_only"`
-	Mode            string                     `json:"mode"`
-	ClientPlatform  string                     `json:"client_platform"`
-	ConnectionID    string                     `json:"connection_id"`
-	State           remotehost.ConnectionState `json:"connection"`
-	InstanceID      string                     `json:"instance_id,omitempty"`
-	HostID          string                     `json:"host_id,omitempty"`
-	HostFingerprint string                     `json:"host_fingerprint,omitempty"`
-	ServerPlatform  string                     `json:"server_platform"`
-	Name            string                     `json:"name,omitempty"`
-}
+type ClientContext = desktopclient.ClientContext
 
 func (g *remoteGateway) context() ClientContext {
 	if g.desktop != nil {
@@ -238,7 +223,7 @@ func (g *remoteGateway) hostInUse(id string) bool {
 }
 
 func requestConnection(r *http.Request) string {
-	if value := r.Header.Get(connectionHeader); value != "" {
+	if value := r.Header.Get(desktopclient.ConnectionHeader); value != "" {
 		return value
 	}
 	return r.URL.Query().Get("connection")
@@ -331,7 +316,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if remote && r.Method == "GET" && r.URL.Path == "/api/browser/files/saved" {
-		profile, err := clientDownloadProfile(s.profile, ClientContext{Mode: "remote", InstanceID: session.Ref.InstanceID})
+		profile, err := desktopclient.ClientDownloadProfile(s.profile, ClientContext{Mode: "remote", InstanceID: session.Ref.InstanceID})
 		if err != nil {
 			requestError(w, err)
 			return true
@@ -353,7 +338,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = target.Host
-			p.Out.Header.Del(connectionHeader)
+			p.Out.Header.Del(desktopclient.ConnectionHeader)
 			query := p.Out.URL.Query()
 			query.Del("connection")
 			p.Out.URL.RawQuery = query.Encode()

@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 // The lock contains no credentials. Old Windows versions created it with the
 // Administrators group as owner. Test the OS lock before repairing its ACL;
 // credential-file ownership must not be used as a process-liveness test.
-func openControllerLock(profile string, flags int) (*os.File, error) {
+func OpenControllerLock(profile string, flags int) (*os.File, error) {
 	return openControlLockFile(filepath.Join(profile, "control.lock"), flags)
 }
 
@@ -51,9 +51,9 @@ func acquireControllerLaunch(ctx context.Context, profile string) (*os.File, err
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
 	for ctx.Err() == nil {
-		if err := lockController(f); err == nil {
+		if err := LockController(f); err == nil {
 			return f, nil
-		} else if !controllerLockContended(err) {
+		} else if !ControllerLockContended(err) {
 			f.Close()
 			return nil, err
 		}
@@ -68,7 +68,7 @@ func acquireControllerLaunch(ctx context.Context, profile string) (*os.File, err
 
 // A launcher can briefly hold the lock while checking its ACL, or still
 // have the old record open when the new controller acquires the lock.
-func waitForControllerProbe(try func() error, busy func(error) bool) error {
+func WaitForControllerProbe(try func() error, busy func(error) bool) error {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		err := try()
@@ -81,17 +81,17 @@ func waitForControllerProbe(try func() error, busy func(error) bool) error {
 
 // Called only while holding control.lock and before listening. Never publish
 // the new endpoint while a stale token could still be read from this path.
-func removeStaleControlRecord(profile string) error {
+func RemoveStaleControlRecord(profile string) error {
 	path := filepath.Join(profile, "control.json")
-	err := waitForControllerProbe(func() error { return os.Remove(path) }, controlRecordShared)
+	err := WaitForControllerProbe(func() error { return os.Remove(path) }, controlRecordShared)
 	if os.IsNotExist(err) {
 		return nil
 	}
 	return err
 }
 
-func controllerLockStatus(profile string) (free bool, err error) {
-	f, err := openControllerLock(profile, os.O_RDWR)
+func ControllerLockStatus(profile string) (free bool, err error) {
+	f, err := OpenControllerLock(profile, os.O_RDWR)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return true, nil
@@ -99,13 +99,13 @@ func controllerLockStatus(profile string) (free bool, err error) {
 		return false, err
 	}
 	defer f.Close()
-	if err := lockController(f); err != nil {
-		if controllerLockContended(err) {
+	if err := LockController(f); err != nil {
+		if ControllerLockContended(err) {
 			return false, nil
 		}
 		return false, err
 	}
-	defer unlockController(f)
+	defer UnlockController(f)
 	// Repair legacy ownership only while holding the same lock that protects
 	// record publication. Never unlink a live lock or relax its permissions.
 	if err := host.ProtectFile(f.Name()); err != nil {
@@ -117,7 +117,7 @@ func controllerLockStatus(profile string) (free bool, err error) {
 	return true, nil
 }
 
-func controllerLockFree(profile string) bool {
-	free, err := controllerLockStatus(profile)
+func ControllerLockFree(profile string) bool {
+	free, err := ControllerLockStatus(profile)
 	return free && err == nil
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestRemoteHostManagementKeepsLocalSessionAndOriginBoundary(t *testing.T) {
@@ -36,7 +38,7 @@ func TestRemoteHostManagementKeepsLocalSessionAndOriginBoundary(t *testing.T) {
 	r := httptest.NewRequest("POST", s.origin+"/api/stop", strings.NewReader("{}"))
 	r.Header.Set("Origin", s.origin)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set(connectionHeader, "previous-remote-connection")
+	r.Header.Set(desktopclient.ConnectionHeader, "previous-remote-connection")
 	r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
@@ -140,11 +142,11 @@ func TestRemoteDownloadsAreScopedToPersistentInstance(t *testing.T) {
 	profile := t.TempDir()
 	first := ClientContext{Mode: "remote", InstanceID: strings.Repeat("a", 64)}
 	second := ClientContext{Mode: "remote", InstanceID: strings.Repeat("b", 64)}
-	one, err := clientDownloadProfile(profile, first)
+	one, err := desktopclient.ClientDownloadProfile(profile, first)
 	if err != nil {
 		t.Fatal(err)
 	}
-	two, err := clientDownloadProfile(profile, second)
+	two, err := desktopclient.ClientDownloadProfile(profile, second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +157,7 @@ func TestRemoteDownloadsAreScopedToPersistentInstance(t *testing.T) {
 	if _, err := readSavedDownload(two, saved.ID); !os.IsNotExist(err) {
 		t.Fatal("another host inherited the local file", err)
 	}
-	if _, err := clientDownloadProfile(profile, ClientContext{Mode: "remote", InstanceID: "../../private"}); err == nil {
+	if _, err := desktopclient.ClientDownloadProfile(profile, ClientContext{Mode: "remote", InstanceID: "../../private"}); err == nil {
 		t.Fatal("invalid instance path accepted")
 	}
 }

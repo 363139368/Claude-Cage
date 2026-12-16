@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestTrustedLocalLifecycle(t *testing.T) {
@@ -199,7 +201,7 @@ func TestTrustedLocalUnlockIsPrivateToDesktop(t *testing.T) {
 		t.Fatalf("session cookie alone changed profile: %d", response.Code)
 	}
 	req, _ := http.NewRequest("GET", s.origin, nil)
-	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)})
 	if !s.hasTrustedView(req) {
 		t.Fatal("local launcher proof was refused")
 	}
@@ -221,15 +223,15 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	workload.origin = "http://localhost:" + strconv.Itoa(port)
 	server.Start()
 	defer server.Close()
-	record := controlFile{Port: port, PID: os.Getpid(), Token: workload.token}
+	record := desktopclient.ControlFile{Port: port, PID: os.Getpid(), Token: workload.token}
 	if err = writePrivate(filepath.Join(workload.profile, "control.json"), record); err != nil {
 		t.Fatal(err)
 	}
-	c, err := openController(workload.profile)
+	c, err := desktopclient.OpenController(workload.profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
+	defer c.Close()
 	life := t.Context()
 	bootstrap, cancel := context.WithTimeout(life, 5*time.Second)
 	defer cancel()

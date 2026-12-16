@@ -28,6 +28,8 @@ import (
 	"github.com/creack/pty"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestHostCLIProtocolRunsNativeArgvAndPipes(t *testing.T) {
@@ -66,7 +68,7 @@ func TestHostCLIProtocolRunsNativeArgvAndPipes(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer c.close()
+	defer c.Close()
 	args := []string{"-p", "--output-format", "json", "two words", "中文", "", "a\nb", "--", "login"}
 	var out, errorsOut bytes.Buffer
 	pipe := strings.Repeat("流\n", 50_000)
@@ -138,7 +140,7 @@ func TestHostCLIFirstLoginWaitsForVerifiedManagedAccount(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer client.close()
+			defer client.Close()
 			var stderr bytes.Buffer
 			code, err := cliExchange(ctx, client, hostCLIRequest{Action: "login"}, strings.NewReader(""), io.Discard, &stderr, nil)
 			if !tc.authorized {
@@ -187,7 +189,7 @@ func TestHostCLICancelStopsPipeGuestUnderBackpressure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.close()
+	defer client.Close()
 	command, interrupt := context.WithCancel(ctx)
 	defer interrupt()
 	done := make(chan struct{})
@@ -243,12 +245,12 @@ func TestHostCLIOfficialExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.identity.Build = fmt.Sprintf("%x", digest.Sum(nil))
-	c, err := openController(s.profile)
+	c, err := desktopclient.OpenController(s.profile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := c.record
-	c.close()
+	record := c.Record
+	c.Close()
 	record.Controller = s.identity
 	if err = writePrivate(filepath.Join(s.profile, "control.json"), record); err != nil {
 		t.Fatal(err)
@@ -439,15 +441,15 @@ func checkDetachedCLI(t *testing.T, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
+	defer c.Close()
 	dial := func(path string) *websocket.Conn {
 		t.Helper()
-		u, _ := url.Parse(c.origin)
-		headers := http.Header{"Origin": {c.origin}, hostCLIHeader: {hostCLIProof(c.record.Token)}}
-		for _, cookie := range c.client.Jar.Cookies(u) {
+		u, _ := url.Parse(c.Origin)
+		headers := http.Header{"Origin": {c.Origin}, hostCLIHeader: {hostCLIProof(c.Record.Token)}}
+		for _, cookie := range c.HTTP.Jar.Cookies(u) {
 			headers.Add("Cookie", cookie.String())
 		}
-		ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+path, headers)
+		ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.Origin, "http")+path, headers)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -538,15 +540,15 @@ func TestHostCLICloseOnDisconnectEndsOnlyOwnedSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
+	defer c.Close()
 	dial := func() *websocket.Conn {
 		t.Helper()
-		u, _ := url.Parse(c.origin)
-		headers := http.Header{"Origin": {c.origin}, hostCLIHeader: {hostCLIProof(c.record.Token)}}
-		for _, cookie := range c.client.Jar.Cookies(u) {
+		u, _ := url.Parse(c.Origin)
+		headers := http.Header{"Origin": {c.Origin}, hostCLIHeader: {hostCLIProof(c.Record.Token)}}
+		for _, cookie := range c.HTTP.Jar.Cookies(u) {
 			headers.Add("Cookie", cookie.String())
 		}
-		ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+"/api/host-cli", headers)
+		ws, _, err := websocket.DefaultDialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.Origin, "http")+"/api/host-cli", headers)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -741,7 +743,7 @@ func TestHostCLIDebianPassiveProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer client.close()
+	defer client.Close()
 	defer s.link().session.close()
 	defer s.closeProjectShares()
 	root, err := filepath.EvalSymlinks(t.TempDir())

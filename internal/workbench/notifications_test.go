@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestNotificationPreferencesStayOnDesktopProfile(t *testing.T) {
@@ -104,7 +106,7 @@ func TestNotificationDispatchDeduplicatesAndStreamsSSE(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)})
 	resp, err := ts.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
 
@@ -242,17 +243,17 @@ func DesktopFileForConnection(configPath, connectionID, id string) (map[string]a
 	if !browserFileID.MatchString(id) {
 		return nil, errors.New("文件打开标识无效")
 	}
-	client, err := connectController(filepath.Dir(configPath))
+	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return nil, err
 	}
-	defer client.close()
-	entry, _ := url.Parse(client.launch.URL)
-	status, err := client.call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
+	defer client.Close()
+	entry, _ := url.Parse(client.Launch.URL)
+	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
 	if err != nil || status != 200 {
 		return nil, errors.New("无法连接文件操作会话")
 	}
-	connection, err := client.bindConnection(connectionID)
+	connection, err := client.BindConnection(connectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,12 +286,12 @@ func DesktopFileForConnection(configPath, connectionID, id string) (map[string]a
 	return map[string]any{"ok": true}, nil
 }
 
-func desktopOpenCall(client *controllerClient, input map[string]string, output any) error {
+func desktopOpenCall(client *desktopclient.Controller, input map[string]string, output any) error {
 	body, _ := json.Marshal(input)
-	request, _ := http.NewRequest("POST", client.origin+"/api/input/files/desktop/open", bytes.NewReader(body))
-	request.Header.Set("Origin", client.origin)
+	request, _ := http.NewRequest("POST", client.Origin+"/api/input/files/desktop/open", bytes.NewReader(body))
+	request.Header.Set("Origin", client.Origin)
 	request.Header.Set("Content-Type", "application/json")
-	response, err := client.client.Do(request)
+	response, err := client.HTTP.Do(request)
 	if err != nil {
 		return errors.New("文件操作连接已中断，请重新打开")
 	}

@@ -17,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/Lee-xeo/Claude-Cage/internal/desktop"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/hostbridge"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type originCookieTransport struct {
@@ -65,7 +67,7 @@ func startTestRemoteSession(t *testing.T, remote *Server, remoteDesktop bool) (*
 	if err != nil || res.StatusCode != http.StatusOK {
 		t.Fatalf("launch failed: err=%v status=%v", err, res)
 	}
-	var launched launchResponse
+	var launched desktopclient.LaunchResponse
 	if err := json.NewDecoder(res.Body).Decode(&launched); err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +546,7 @@ func TestRemotePluginViewGatewayProxyEnforcesStrictCSPAndBlocksInternalRoutes(t 
 	for _, internalPath := range []string{"/api/host-tools/approvals/channel", "/api/host-tools/client-bridge"} {
 		req := httptest.NewRequest(http.MethodPost, s.origin+internalPath, strings.NewReader("{}"))
 		req.Header.Set("Origin", s.origin)
-		req.Header.Set(connectionHeader, "conn-remote-1")
+		req.Header.Set(desktopclient.ConnectionHeader, "conn-remote-1")
 		req.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 		rec := httptest.NewRecorder()
 		s.handler().ServeHTTP(rec, req)
@@ -557,7 +559,7 @@ func TestRemotePluginViewGatewayProxyEnforcesStrictCSPAndBlocksInternalRoutes(t 
 	req := httptest.NewRequest(http.MethodPost, s.origin+"/api/host-tools", strings.NewReader(`{"enabled":true}`))
 	req.Header.Set("Origin", s.origin)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(connectionHeader, "conn-remote-1")
+	req.Header.Set(desktopclient.ConnectionHeader, "conn-remote-1")
 	req.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 	rec := httptest.NewRecorder()
 	s.handler().ServeHTTP(rec, req)

@@ -4,13 +4,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
 )
 
 type selectedHostFile struct {
@@ -114,21 +116,21 @@ func UploadHostFilesForConnection(configPath, connectionID, target, id string, p
 			file.file.Close()
 		}
 	}()
-	client, err := connectController(filepath.Dir(configPath))
+	client, err := desktopclient.ConnectController(filepath.Dir(configPath))
 	if err != nil {
 		return nil, err
 	}
-	defer client.close()
-	entry, _ := url.Parse(client.launch.URL)
-	status, err := client.call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
+	defer client.Close()
+	entry, _ := url.Parse(client.Launch.URL)
+	status, err := client.Call("POST", "/api/session", map[string]string{"token": entry.Fragment}, nil)
 	if err != nil || status != http.StatusOK {
 		return nil, errors.New("无法连接文件上传会话")
 	}
-	if _, err = client.bindConnection(connectionID); err != nil {
+	if _, err = client.BindConnection(connectionID); err != nil {
 		return nil, err
 	}
-	client.client.Timeout = 30 * time.Minute
-	pathsResult, err := streamSelectedHostFiles(client.client, client.origin, target, id, files)
+	client.HTTP.Timeout = 30 * time.Minute
+	pathsResult, err := streamSelectedHostFiles(client.HTTP, client.Origin, target, id, files)
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
@@ -31,7 +32,7 @@ func agentTestController(t *testing.T) *Server {
 
 func serveAgentController(t *testing.T, s *Server) *Server {
 	t.Helper()
-	identity, err := currentController()
+	identity, err := desktopclient.CurrentController()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,15 +42,15 @@ func serveAgentController(t *testing.T, s *Server) *Server {
 	u, _ := url.Parse(server.URL)
 	port, _ := strconv.Atoi(u.Port())
 	s.origin = "http://localhost:" + u.Port()
-	lock, err := openControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
+	lock, err := desktopclient.OpenControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = lockController(lock); err != nil {
+	if err = desktopclient.LockController(lock); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { unlockController(lock); lock.Close() })
-	if err := writePrivate(filepath.Join(s.profile, "control.json"), controlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: identity}); err != nil {
+	t.Cleanup(func() { desktopclient.UnlockController(lock); lock.Close() })
+	if err := writePrivate(filepath.Join(s.profile, "control.json"), desktopclient.ControlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: identity}); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -573,7 +574,7 @@ func requestWithHeader(s *Server, method, path, body, header, value string) *htt
 	}
 	r.Header.Set(header, value)
 	r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
-	r.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	r.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token)})
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)
 	return w

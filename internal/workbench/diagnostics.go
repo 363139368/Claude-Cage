@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
@@ -131,12 +132,12 @@ func exportDiagnostics(configPath, connectionID, destination string, agentLocal 
 		return err
 	}
 	export := func() error {
-		var c *controllerClient
+		var c *desktopclient.Controller
 		var e error
 		if agentLocal {
 			c, e = agentConnect(context.Background(), configPath)
 		} else {
-			c, e = connectController(profile)
+			c, e = desktopclient.ConnectController(profile)
 		}
 		if e != nil {
 			if connectionID != "" && connectionID != "local" {
@@ -147,27 +148,27 @@ func exportDiagnostics(configPath, connectionID, destination string, agentLocal 
 			}
 			return store.Export(f, version.Version, nil, "controller unavailable or invalid; host logs only")
 		}
-		defer c.close()
+		defer c.Close()
 		if !agentLocal {
-			parsed, e := url.Parse(c.launch.URL)
+			parsed, e := url.Parse(c.Launch.URL)
 			if e != nil {
 				return e
 			}
 			ticket := parsed.Fragment
-			code, e := c.call("POST", "/api/session", map[string]string{"token": ticket}, nil)
+			code, e := c.Call("POST", "/api/session", map[string]string{"token": ticket}, nil)
 			if e != nil || code != 200 {
 				return errors.New("无法创建诊断导出会话，请重新打开 Cage")
 			}
-			if _, err := c.bindConnection(connectionID); err != nil {
+			if _, err := c.BindConnection(connectionID); err != nil {
 				return err
 			}
 		}
-		c.client.Timeout = 30 * time.Second
-		req, _ := http.NewRequest("GET", c.origin+"/api/diagnostics/export", nil)
+		c.HTTP.Timeout = 30 * time.Second
+		req, _ := http.NewRequest("GET", c.Origin+"/api/diagnostics/export", nil)
 		if agentLocal {
-			req.Header.Set(connectionHeader, "local")
+			req.Header.Set(desktopclient.ConnectionHeader, "local")
 		}
-		response, e := c.client.Do(req)
+		response, e := c.HTTP.Do(req)
 		if e != nil {
 			return e
 		}

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 const testBrowserFileID = "34e399c1-78fe-4cf1-93b0-d7fef431b211"
@@ -273,21 +275,21 @@ func TestCompletedDownloadsRemainAvailableAfterVMStops(t *testing.T) {
 
 func TestNativeSaveUsesAuthenticatedControllerAndPersistsChosenPath(t *testing.T) {
 	s := testServer(t)
-	lock, err := openControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
+	lock, err := desktopclient.OpenControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := lockController(lock); err != nil {
+	if err := desktopclient.LockController(lock); err != nil {
 		t.Fatal(err)
 	}
-	defer unlockController(lock)
+	defer desktopclient.UnlockController(lock)
 	server := httptest.NewServer(s.handler())
 	defer server.Close()
 	endpoint, _ := url.Parse(server.URL)
 	port, _ := strconv.Atoi(endpoint.Port())
 	s.origin = "http://localhost:" + endpoint.Port()
-	if err := writePrivate(filepath.Join(s.profile, "control.json"), controlFile{Port: port, Token: s.token, PID: os.Getpid()}); err != nil {
+	if err := writePrivate(filepath.Join(s.profile, "control.json"), desktopclient.ControlFile{Port: port, Token: s.token, PID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
 	directory, err := filepath.EvalSymlinks(t.TempDir())

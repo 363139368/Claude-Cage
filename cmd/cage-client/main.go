@@ -15,7 +15,6 @@ import (
 	"syscall"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/agentcli"
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -46,7 +45,7 @@ func run(args []string) error {
 		}
 		return desktopclient.VerifyWebAssets()
 	}
-	config := os.Getenv(cage.ConfigEnv)
+	config := os.Getenv(host.ConfigEnv)
 	if config == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -79,7 +78,7 @@ func run(args []string) error {
 		}
 		return relay(config)
 	case "desktop":
-		options := workbench.DesktopOptions{}
+		options := desktopclient.DesktopOptions{}
 		for _, argument := range args[1:] {
 			switch argument {
 			case "--json":
@@ -91,7 +90,7 @@ func run(args []string) error {
 				return errors.New("unsupported desktop option")
 			}
 		}
-		return printJSON(workbench.Desktop(config, options))
+		return printJSON(desktopclient.RemoteLauncher().Desktop(config, options))
 	case "prepare-update":
 		stop := false
 		for _, argument := range args[1:] {
@@ -103,7 +102,7 @@ func run(args []string) error {
 				return errors.New("unsupported update option")
 			}
 		}
-		return printJSON(workbench.PrepareUpdate(config, stop))
+		return printJSON(desktopclient.RemoteLauncher().PrepareUpdate(config, stop))
 	case "diagnostic-event":
 		var event struct {
 			Source  string `json:"source"`
@@ -181,7 +180,7 @@ func relay(config string) error {
 		return err
 	}
 	cmd := exec.Command(executable, "serve")
-	cmd.Env = append(os.Environ(), cage.ConfigEnv+"="+config)
+	cmd.Env = append(os.Environ(), host.ConfigEnv+"="+config)
 	store := diagnostics.New(filepath.Dir(config))
 	out, stderr := store.Stream("client", "info"), store.Stream("client", "error")
 	defer out.Close()

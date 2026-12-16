@@ -21,10 +21,12 @@ import (
 	"unicode/utf16"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/google/uuid"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/mobilelink"
 	"github.com/Lee-xeo/Claude-Cage/internal/relay"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotelink"
-	"github.com/google/uuid"
 )
 
 func TestCLIChannelProtocol(t *testing.T) {
@@ -338,7 +340,7 @@ func TestInstallInProgressReachesHistoryListAndOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := lockController(lock); err != nil {
+	if err := desktopclient.LockController(lock); err != nil {
 		t.Fatal(err)
 	}
 	list := request(s, "GET", "/api/cli/sessions", s.origin, "", true)

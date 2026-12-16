@@ -1,6 +1,6 @@
 //go:build darwin && cgo
 
-package workbench
+package desktopclient
 
 /*
 #include <bsm/audit.h>

@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func storageRecoveryServer(t *testing.T) *Server {
@@ -271,7 +273,7 @@ func TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics(t *testing.T) 
 			t.Log(output.String())
 		}
 	})
-	var control controlFile
+	var control desktopclient.ControlFile
 	// Wait for the published control record, or for the workbench to exit.
 	for {
 		data, err := os.ReadFile(filepath.Join(s.profile, "control.json"))
@@ -291,7 +293,7 @@ func TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics(t *testing.T) 
 	origin := fmt.Sprintf("http://localhost:%d", control.Port)
 	base, _ := url.Parse(origin)
 	jar, _ := cookiejar.New(nil)
-	jar.SetCookies(base, []*http.Cookie{{Name: cookieName + "_" + base.Port() + "-desktop", Value: trustedViewProof(control.Token), Path: "/"}})
+	jar.SetCookies(base, []*http.Cookie{{Name: desktopclient.CookieName + "_" + base.Port() + "-desktop", Value: desktopclient.TrustedViewProof(control.Token), Path: "/"}})
 	// Requests carry the test context; unlocking derives the password key and
 	// has no fixed time limit here.
 	client := &http.Client{Jar: jar}
@@ -314,7 +316,7 @@ func TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics(t *testing.T) 
 		}
 		return data
 	}
-	var launch launchResponse
+	var launch desktopclient.LaunchResponse
 	if err := json.Unmarshal(call(http.MethodPost, "/api/launch", fmt.Sprintf(`{"token":%q}`, control.Token), http.StatusOK), &launch); err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestAgentRoutesComeFromTheActualListener(t *testing.T) {
@@ -102,7 +104,7 @@ func TestAgentNativeQueueClaimsOnceAndKeepsReceipts(t *testing.T) {
 	}
 	claim := func(connection string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", s.origin+"/api/agent/native?consumer=window", nil)
-		r.Header.Set(connectionHeader, connection)
+		r.Header.Set(desktopclient.ConnectionHeader, connection)
 		r.Header.Set("X-Cage-Agent-Window", grant.Proof)
 		r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 		w := httptest.NewRecorder()
@@ -166,14 +168,14 @@ func TestAgentDesktopConfigurationUsesExplicitSelection(t *testing.T) {
 	if err := writePrivate(filepath.Join(filepath.Dir(path), "control.json"), json.RawMessage(record)); err != nil {
 		t.Fatal(err)
 	}
-	lock, err := openControllerLock(filepath.Dir(path), os.O_CREATE|os.O_RDWR)
+	lock, err := desktopclient.OpenControllerLock(filepath.Dir(path), os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lockController(lock); err != nil {
+	if err := desktopclient.LockController(lock); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { unlockController(lock); lock.Close() }()
+	defer func() { desktopclient.UnlockController(lock); lock.Close() }()
 	s.configPath = path
 	target := AgentTarget{Scope: "desktop"}
 	result, err := AgentRequest(context.Background(), full, target, "GET", "/api/client/context", nil, "", "")
@@ -305,7 +307,7 @@ func TestAgentNativeLongPollWakesOnSubmissionAndClose(t *testing.T) {
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		r := httptest.NewRequest("GET", s.origin+"/api/agent/native?consumer=window&wait=5", nil)
-		r.Header.Set(connectionHeader, "local")
+		r.Header.Set(desktopclient.ConnectionHeader, "local")
 		r.Header.Set("X-Cage-Agent-Window", grant.Proof)
 		r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 		w := httptest.NewRecorder()
@@ -336,7 +338,7 @@ func TestAgentNativeLongPollWakesOnSubmissionAndClose(t *testing.T) {
 	closing := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		r := httptest.NewRequest("GET", s.origin+"/api/agent/native?consumer=window&wait=10", nil)
-		r.Header.Set(connectionHeader, "local")
+		r.Header.Set(desktopclient.ConnectionHeader, "local")
 		r.Header.Set("X-Cage-Agent-Window", grant.Proof)
 		r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
 		w := httptest.NewRecorder()

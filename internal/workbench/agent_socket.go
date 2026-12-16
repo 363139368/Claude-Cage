@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // AgentSocket carries the same WebSocket messages as the UI without exporting
@@ -25,7 +27,7 @@ func AgentSocket(ctx context.Context, configPath string, target AgentTarget, pat
 	if err != nil {
 		return err
 	}
-	defer c.close()
+	defer c.Close()
 	if target.Scope == "desktop" {
 		return &AgentError{Code: "invalid_input", Message: "Use local or selected scope for a workload WebSocket", NextAction: "client.context"}
 	}
@@ -36,13 +38,13 @@ func AgentSocket(ctx context.Context, configPath string, target AgentTarget, pat
 	if target.Connection != "" {
 		connection = target.Connection
 	}
-	req, _ := http.NewRequest("GET", c.origin, nil)
-	headers := http.Header{"Origin": []string{c.origin}, connectionHeader: []string{connection}}
-	for _, cookie := range c.client.Jar.Cookies(req.URL) {
+	req, _ := http.NewRequest("GET", c.Origin, nil)
+	headers := http.Header{"Origin": []string{c.Origin}, desktopclient.ConnectionHeader: []string{connection}}
+	for _, cookie := range c.HTTP.Jar.Cookies(req.URL) {
 		headers.Add("Cookie", cookie.String())
 	}
 	dialer := websocket.Dialer{Proxy: nil, HandshakeTimeout: 15 * time.Second}
-	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+path, headers)
+	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.Origin, "http")+path, headers)
 	if err != nil {
 		if response != nil {
 			return agentResponseError(response.StatusCode, response.Header.Get("X-Cage-Recovery"))
