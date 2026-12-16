@@ -14,6 +14,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 )
 
@@ -191,7 +192,7 @@ func controllerVMOwners(profile string) ([]string, error) {
 		if json.Unmarshal(b, &record) != nil || record.PID <= 0 {
 			return nil, errors.New("环境进程记录无效")
 		}
-		if processExists(record.PID) && cage.ProcessStartMatches(record.PID, record.Started) {
+		if host.ProcessExists(record.PID) && cage.ProcessStartMatches(record.PID, record.Started) {
 			owners = append(owners, fmt.Sprintf("%s/%d", filepath.Base(filepath.Dir(path)), record.PID))
 		}
 	}

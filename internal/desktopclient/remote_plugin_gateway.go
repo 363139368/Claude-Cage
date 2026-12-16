@@ -25,8 +25,27 @@ type remotePluginSessionServices struct {
 	bridge         *clientPluginBridgeManager
 }
 
-func newRemotePluginSessionServices(session *remotehost.Session, hostName, profileDir string, ask func(context.Context, string, string) (desktop.Scope, bool), uiAsk func(context.Context, UIApprovalRequest) (desktop.Scope, bool)) *remotePluginSessionServices {
+// The lightweight client never reuses or records persistent plugin grants.
+// Only the trusted window may answer, and a missing window means deny.
+func (g *Gateway) newRemotePluginSessionServices(session *remotehost.Session, hostName, profileDir string) *remotePluginSessionServices {
+	ask, uiAsk := g.approvalAsk, g.UIApprovalAsk
+	if g.ClientOnly {
+		ask = func(context.Context, string, string) (desktop.Scope, bool) { return desktop.Deny, true }
+		window := uiAsk
+		uiAsk = func(ctx context.Context, req UIApprovalRequest) (desktop.Scope, bool) {
+			req.ForceAsk = true
+			if window != nil {
+				if scope, answered := window(ctx, req); answered && scope == desktop.Once {
+					return desktop.Once, true
+				}
+			}
+			return desktop.Deny, true
+		}
+	}
 	bridge := NewClientPluginBridgeManager(session, hostName, profileDir, ask)
+	if g.ClientOnly {
+		bridge.grants = nil
+	}
 	bridge.uiAsk = uiAsk
 	svc := &remotePluginSessionServices{
 		session:  session,
@@ -76,9 +95,7 @@ func (g *Gateway) ensureRemotePluginServices(session *remotehost.Session, hostNa
 		return svc
 	}
 	old := g.pluginServices
-	ask := g.approvalAsk
-	uiAsk := g.UIApprovalAsk
-	svc := newRemotePluginSessionServices(session, hostName, profileDir, ask, uiAsk)
+	svc := g.newRemotePluginSessionServices(session, hostName, profileDir)
 	g.pluginServices = svc
 	g.mu.Unlock()
 	if old != nil {

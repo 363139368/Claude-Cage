@@ -14,6 +14,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -123,7 +124,7 @@ func (d *desktopLocal) Status(ctx context.Context) (DesktopLocalStatus, error) {
 	defer c.Close()
 	view, err := localControl(c, ctx, "status", desktopLocalRequest{})
 	if err != nil {
-		if !processExists(c.Record.PID) {
+		if !host.ProcessExists(c.Record.PID) {
 			return d.offlineStatus(ctx, available), nil
 		}
 		return DesktopLocalStatus{Available: available, ServiceRunning: true, Message: "无法确认已有本机后台的状态或版本"}, nil
@@ -348,7 +349,7 @@ func (d *desktopLocal) releaseStaleSession(ctx context.Context, expected Desktop
 	if err = c.WaitForExit(); err != nil {
 		return false, err
 	}
-	for processExists(c.Record.PID) {
+	for host.ProcessExists(c.Record.PID) {
 		select {
 		case <-releaseCtx.Done():
 			return false, errors.New("本机控制进程仍未退出")
@@ -529,7 +530,7 @@ func releaseLocal(c *desktopclient.Controller, ctx context.Context, expected Des
 	if err = c.WaitForExit(); err != nil {
 		return err
 	}
-	for processExists(c.Record.PID) {
+	for host.ProcessExists(c.Record.PID) {
 		select {
 		case <-ctx.Done():
 			return errors.New("本机控制进程仍未退出")

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -87,6 +88,45 @@ func TestClientListener(t *testing.T) {
 	call("/api/host-cli", nil, nil, http.StatusForbidden)
 	call("/api/desktop-local/status", struct{}{}, nil, http.StatusNotFound)
 	call("/api/start", struct{}{}, nil, http.StatusConflict)
+	// The same listener serves browser pages, agent calls and the local
+	// native window. Only the last can receive and answer the user's prompts.
+	approval := "/api/client/approvals/no-such-prompt"
+	answer := map[string]string{"scope": "once"}
+	call(approval, answer, nil, http.StatusForbidden)
+	if e := clientAgent(t, config, 3, "request", "GET", "/api/client/approvals/events"); e["http_status"] != float64(http.StatusForbidden) {
+		t.Fatalf("agent saw a window prompt: %v", e)
+	}
+	var remote desktopclient.LaunchResponse
+	call("/api/launch", map[string]any{"token": client.Record.Token, "remote_desktop": true}, &remote, http.StatusOK)
+	consume := func(raw string) {
+		t.Helper()
+		u, err := url.Parse(raw)
+		if err != nil || u.Fragment == "" {
+			t.Fatal("missing ticket")
+		}
+		call("/api/session", map[string]string{"token": u.Fragment}, nil, http.StatusOK)
+	}
+	consume(remote.URL)
+	call(approval, answer, nil, http.StatusForbidden)
+	t.Setenv("CAGE_DESKTOP_OWNER_PID", "1")
+	if _, err := desktopclient.RemoteLauncher().Desktop(config, desktopclient.DesktopOptions{}); err == nil {
+		t.Errorf("invalid window PID accepted")
+	}
+	t.Setenv("CAGE_DESKTOP_OWNER_PID", strconv.Itoa(os.Getpid()))
+	native, err := desktopclient.RemoteLauncher().Desktop(config, desktopclient.DesktopOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	consume(native.URL)
+	stream, err := client.HTTP.Get(client.Origin + "/api/client/approvals/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.Body.Close()
+	if stream.StatusCode != http.StatusOK || stream.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("native approval stream: %s", stream.Status)
+	}
+	call(approval, answer, nil, http.StatusNotFound)
 	if _, err = desktopclient.WorkloadLauncher(nil, nil, nil).PrepareUpdate(config, false); err == nil {
 		t.Fatal("workload updater accepted the remote client's control record")
 	}

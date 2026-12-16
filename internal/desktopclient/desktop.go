@@ -288,7 +288,7 @@ func (l Launcher) Desktop(configPath string, options DesktopOptions) (DesktopRes
 	})
 }
 
-func (l Launcher) DesktopLaunch(profile string, gateway bool, options DesktopOptions, start func() error) (DesktopResult, error) {
+func (l Launcher) launch(profile string, gateway bool, options DesktopOptions, start func() error) (DesktopResult, error) {
 	want, err := CurrentController()
 	if err != nil {
 		return DesktopResult{}, err

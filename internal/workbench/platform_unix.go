@@ -10,13 +10,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
-func processExists(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || err != syscall.ESRCH
-}
 func terminateLegacy(pid int) error { return syscall.Kill(pid, syscall.SIGTERM) }
 
 // sshSearchDirs are the root-managed directories where a Unix host installs

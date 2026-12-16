@@ -28,6 +28,7 @@ func (current EndpointSource) Routes() *DiscoverableMux {
 		var input struct {
 			Token         string `json:"token"`
 			RemoteDesktop bool   `json:"remote_desktop,omitempty"`
+			OwnerPID      int    `json:"owner_pid,omitempty"`
 			TrustedView   bool   `json:"trusted_view,omitempty"`
 		}
 		if !ReadJSON(w, r, &input) {
@@ -37,9 +38,9 @@ func (current EndpointSource) Routes() *DiscoverableMux {
 			http.Error(w, "Launcher refused", http.StatusUnauthorized)
 			return
 		}
-		// Only the desktop entry hands its window the trusted-view proof. A
-		// workload controller keeps that proof in launcher cookie jars.
-		if input.TrustedView && (!s.DesktopEntry || input.RemoteDesktop) {
+		// The full gateway registers its native window separately. A remote
+		// client has no owner watcher and checks the live PID here.
+		if input.TrustedView && (input.RemoteDesktop || !(s.DesktopEntry || s.ClientOnly && ValidWindowOwner(input.OwnerPID))) {
 			http.Error(w, "Launcher refused", http.StatusBadRequest)
 			return
 		}

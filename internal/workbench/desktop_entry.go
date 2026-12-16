@@ -3,7 +3,6 @@ package workbench
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,14 +53,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 		opts.CompleteUpdate = false
 	}
 	profile := filepath.Dir(desktopclient.DesktopConfigPath(fullConfig))
-	owner := 0
-	if value := os.Getenv("CAGE_DESKTOP_OWNER_PID"); value != "" {
-		var err error
-		if owner, err = strconv.Atoi(value); err != nil || owner < 2 {
-			return DesktopResult{}, errors.New("桌面窗口进程标识无效")
-		}
-	}
-	result, err := workloadLauncher.DesktopLaunch(profile, true, opts, func() error {
+	return workloadLauncher.DesktopLaunch(profile, true, opts, func() error {
 		if err := host.EnsurePrivateDir(profile); err != nil {
 			return err
 		}
@@ -76,37 +68,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 			return cmd
 		})
 	})
-	if err != nil || owner == 0 || result.URL == "" {
-		return result, err
-	}
-	c, err := desktopclient.ConnectController(profile)
-	if err != nil {
-		return DesktopResult{}, err
-	}
-	defer c.Close()
-	if !c.Launch.DesktopGateway || c.Launch.Controller.PID != result.Controller.PID {
-		return DesktopResult{}, errors.New("桌面连接服务身份不匹配")
-	}
-	code, err := c.Call("POST", "/api/desktop-owner", map[string]any{"token": c.Record.Token, "pid": owner}, nil)
-	if err != nil || code != http.StatusOK {
-		return DesktopResult{}, errors.New("无法关联桌面窗口和连接服务")
-	}
-	if result.Status != "ready" {
-		// Older entries reject the unknown trusted_view field.
-		return result, nil
-	}
-	// Only the native window that owns this entry receives the trusted-view
-	// proof. `cage desktop` without a window opens a browser and stays untrusted.
-	var launch desktopclient.LaunchResponse
-	code, err = c.Call("POST", "/api/launch", map[string]any{"token": c.Record.Token, "trusted_view": true}, &launch)
-	if err != nil || code != http.StatusOK || launch.Controller.PID != result.Controller.PID {
-		return DesktopResult{}, errors.New("无法为桌面窗口建立本机会话")
-	}
-	if u, err := url.Parse(launch.URL); err != nil || u.Scheme+"://"+u.Host != c.Origin || u.User != nil || u.Fragment == "" {
-		return DesktopResult{}, errors.New("桌面连接服务返回了无效入口")
-	}
-	result.URL = launch.URL
-	return result, nil
+
 }
 
 func (s *Server) registerDesktopOwner(w http.ResponseWriter, r *http.Request) {
@@ -117,7 +79,7 @@ func (s *Server) registerDesktopOwner(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
-	if !desktopclient.EqualSecret(input.Token, s.token) || input.PID < 2 || !processExists(input.PID) {
+	if !desktopclient.EqualSecret(input.Token, s.token) || !desktopclient.ValidWindowOwner(input.PID) {
 		http.Error(w, "桌面窗口身份无效", http.StatusForbidden)
 		return
 	}
@@ -156,7 +118,7 @@ func (s *Server) watchDesktopOwners(done <-chan struct{}) {
 			s.mu.Lock()
 			hadOwners := len(s.windowOwners) > 0
 			for pid := range s.windowOwners {
-				if !processExists(pid) {
+				if !host.ProcessExists(pid) {
 					delete(s.windowOwners, pid)
 				}
 			}
