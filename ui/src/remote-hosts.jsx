@@ -224,8 +224,8 @@ function Environment({ context, refresh, children }) {
   const defaultLocal = mayEnterLocal && (!context.window_only || (windowOnlyChooser && !context.candidate && existingLocal));
   const showHosts = expanded || (!ready && !defaultLocal && !windowOnlyChooser);
   const candidate = gateway ? context.candidate : null;
-  const verifying = candidate?.connection?.state === "connecting";
   const attempt = candidate?.connection || (!gateway ? context.connection : null);
+  const verifying = attempt?.state === "connecting";
   const connection = attempt?.state === "failed" && attempt.connection_id && attempt.connection_id === obsoleteFailure
     ? null : attempt;
   const host = hosts.find((item) => item.id === selected);
@@ -425,6 +425,7 @@ function Environment({ context, refresh, children }) {
     setPassword("");
     if (!gateway) {
       const old = context.connection;
+      if (old?.state === "connecting") return;
       if (mode === "local")
         await api("/client/local", { connection_id: old?.connection_id || "" });
       else {
@@ -827,9 +828,9 @@ function Environment({ context, refresh, children }) {
                   {tr("连接已断开。请重新连接并核对云端任务。")}
                 </p>
               )}
-              {gateway && candidate && !decision && (
+              {!decision && (candidate || (!gateway && verifying)) && (
                 <>
-                  {candidate.connection?.state === "connected" && !busy && (
+                  {candidate?.connection?.state === "connected" && !busy && (
                     <button
                       onClick={() => act("verify", () => verified(candidate))}
                     >
@@ -837,8 +838,10 @@ function Environment({ context, refresh, children }) {
                     </button>
                   )}
                   <button
-                    disabled={decisionBusy}
-                    onClick={() => cancel().catch((e) => setError(e.message))}
+                    disabled={gateway ? decisionBusy : Boolean(busy)}
+                    onClick={() => gateway
+                      ? cancel().catch((e) => setError(e.message))
+                      : act("disconnect", disconnect)}
                   >
                     {tr("取消此次连接")}
                   </button>
