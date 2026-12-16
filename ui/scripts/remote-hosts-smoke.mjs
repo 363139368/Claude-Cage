@@ -118,6 +118,7 @@ try {
   await progress.waitFor({ timeout: 4000 });
   assert.ok(await progress.isDisabled(), "connecting again would abort deployment");
   assert.equal(await sidebar.getByRole("button", { name: "连接此主机" }).count(), 0);
+  assert.ok(await sidebar.getByRole("button", { name: "添加远程主机" }).isDisabled(), "adding another host would move the upload controls");
   assert.equal(cancelled, undefined);
   await page.screenshot({ path: join(artifacts, "remote-host-upload.png"), fullPage: true });
   await sidebar.getByRole("button", { name: "取消此次连接" }).click();
