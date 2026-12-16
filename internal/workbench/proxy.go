@@ -457,7 +457,7 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			p.Port = in.Port
 			p.AutoPort = false
 		}
-		return s.applyProxy(p, cfg, resumeVersion, action != "restart")
+		return s.applyProxy(p, cfg, proxyApplyOptions{resumeVersion: resumeVersion, selectExit: action != "restart"})
 	}
 	_, oldRouteErr := p.Route()
 	migrating := errors.Is(oldRouteErr, managedproxy.ErrLocalProxyNode)
@@ -653,7 +653,7 @@ func (s *Server) changeProxy(action string, in proxyInput, resumeVersion *uint64
 			}
 			return p.Save(s.profile)
 		}
-		if err = s.applyProxy(p, cfg, resumeVersion, false); err != nil {
+		if err = s.applyProxy(p, cfg, proxyApplyOptions{resumeVersion: resumeVersion}); err != nil {
 			return err
 		}
 		if prunedRelayNodes > 0 {
@@ -694,13 +694,17 @@ func (s *Server) closeProxyGate(reason string) error {
 	return s.revokeNetworkNow(reason, false)
 }
 
-func (s *Server) activateProxy(p managedproxy.Store, old cage.Config) (returned error) {
-	// The explicit start operation already requested networking. A pause made
-	// after that request must survive any core recovery within the start.
-	return s.applyProxy(p, old, nil, false)
+type proxyApplyOptions struct {
+	// Only an explicit request may resume networking. An intervening pause
+	// must survive a proxy restart within environment startup.
+	resumeVersion *uint64
+	selectExit    bool
+	// A recovered container can have a closed gate but no guest services
+	// yet. The normal startup check follows the first successful attach.
+	checkAfterAttach bool
 }
 
-func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion *uint64, selectExit bool) (returned error) {
+func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, opt proxyApplyOptions) (returned error) {
 	ctx := s.operationContext()
 	previous, err := managedproxy.Load(s.profile)
 	if err != nil {
@@ -754,7 +758,7 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	}()
 	p.Revision = managedproxy.Token()
 	cfg := old
-	cfg.ExitPolicy = selectProxyExitPolicy(&p, previous, old.ExitPolicy, selectExit)
+	cfg.ExitPolicy = selectProxyExitPolicy(&p, previous, old.ExitPolicy, opt.selectExit)
 	if err := p.Save(s.profile); err != nil {
 		return err
 	}
@@ -772,8 +776,8 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	}
 	committed = true
 	s.jobs.execution().settingsSaved()
-	if resumeVersion != nil {
-		if err := s.resumeNetworkIntentAt(*resumeVersion); err != nil {
+	if opt.resumeVersion != nil {
+		if err := s.resumeNetworkIntentAt(*opt.resumeVersion); err != nil {
 			return err
 		}
 	}
@@ -797,7 +801,7 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 			return err
 		}
 		s.publishGate(state)
-		if paused {
+		if paused || opt.checkAfterAttach {
 			return nil
 		}
 		s.setMessage("节点已应用，正在重新检查环境出口…")
@@ -806,7 +810,7 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	if restartVM {
 		return s.startEnvironment(false)
 	}
-	if resumeVersion != nil {
+	if opt.resumeVersion != nil {
 		s.jobs.execution().proxyCheckPending = true
 	}
 	return nil

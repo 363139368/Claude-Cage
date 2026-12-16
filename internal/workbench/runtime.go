@@ -354,7 +354,7 @@ func (s *Server) runCage(args ...string) error {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return context.Canceled
 		}
-		action := map[string]string{"setup": "准备 Linux 环境", "vm-start": "启动环境", "container-runtime": "恢复容器连接", "down": "停止环境", "stop": "停止环境"}[args[0]]
+		action := map[string]string{"setup": "准备 Linux 环境", "vm-start": "启动环境", "container-runtime": "启动环境", "down": "停止环境", "stop": "停止环境"}[args[0]]
 		if action == "" {
 			action = "执行环境操作"
 		}
@@ -515,7 +515,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 			if err := cfg.CheckRunning(filepath.Join(s.profile, "state")); err != nil {
 				return err
 			}
-			s.setMessage("正在恢复容器文件共享与网络检查…")
+			s.setMessage("正在启动并检查环境…")
 			if err := s.runCage("container-runtime", "start"); err != nil {
 				return err
 			}
@@ -526,7 +526,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 		// further outage and its resolvers match guest DNS and the check.
 		if !managedproxy.BindingMatches(configPath, name) || proxyDNSOutdated(p, cfg) || !managedproxy.Running(s.operationContext(), s.profile, p) {
 			// Every core start changes the report generation, including recovery.
-			if e = s.activateProxy(p, cfg); e != nil {
+			if e = s.applyProxy(p, cfg, proxyApplyOptions{checkAfterAttach: reconnectContainer}); e != nil {
 				return e
 			}
 			cfg, e = loadConfig(s.configPath)
@@ -536,7 +536,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 		}
 	}
 
-	if !rebuild && !reconnectContainer {
+	if !rebuild {
 		attachErr := s.attach()
 		if guestComponentsUnavailable(attachErr) {
 			return s.synchronizeEnvironment()
@@ -975,14 +975,14 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 			return err
 		}
 		if p.Selected != "" && p.Endpoint() == v.Config.ProxyURL && p.Revision == v.Config.ProxyRevision {
-			if err := s.activateProxy(p, v.Config); err != nil {
+			if err := s.applyProxy(p, v.Config, proxyApplyOptions{}); err != nil {
 				return fmt.Errorf("设置已保存，但代理核心未能按所选出口网卡重新绑定，外网保持关闭：%w", err)
 			}
 		}
 	} else if changed && pendingStaticDraftErr == nil && v.Config.RequireManagedProxy(s.profile) == nil {
 		if p, loadErr := managedproxy.Load(s.profile); loadErr == nil && p.Selected != "" && p.Endpoint() == v.Config.ProxyURL && p.Revision == v.Config.ProxyRevision && proxyDNSOutdated(p, v.Config) && proxyCoreRunning(s.operationContext(), s.profile, p) {
 			s.setMessage("正在应用内置代理节点…")
-			if err = s.activateProxy(p, v.Config); err != nil {
+			if err = s.applyProxy(p, v.Config, proxyApplyOptions{}); err != nil {
 				return fmt.Errorf("设置已保存，但重启内置代理核心失败：%w", err)
 			}
 		}
