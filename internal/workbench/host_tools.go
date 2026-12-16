@@ -261,7 +261,7 @@ func (s *Server) startHostTools(serving bool) error {
 	s.reattachClientPluginBridge(bridge)
 	forward := fmt.Sprintf("127.0.0.1:%d:%s", hostToolsPort, bridge.Addr())
 	args := []string{"-o", "ExitOnForwardFailure=yes", "-N", "-T", "-R", forward}
-	if s.accountDesktopsSupported() {
+	if s.accountNetworksSupported() {
 		args = append(args, "-R", hostToolsSocket+":"+bridge.Addr())
 	}
 	if err := s.prepareHostToolsForward(ctx); err != nil {
@@ -318,7 +318,7 @@ func (s *Server) prepareHostToolsForward(ctx context.Context) error {
 	defer cancel()
 	cmd := s.sshCommand(release, "-T", s.sshTarget(), "--", "exec /bin/sh")
 	script := fmt.Sprintf(hostToolsReleaseScript, hostToolsPort)
-	if s.accountDesktopsSupported() {
+	if s.accountNetworksSupported() {
 		// sshd can leave its pathname socket behind when the session ends.
 		script += `set -e
 sudo -n install -d -m 0700 -o "$(id -u)" ` + hostToolsSocketDir + `
