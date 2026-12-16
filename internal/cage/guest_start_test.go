@@ -62,7 +62,7 @@ func TestGuestStartMissingToolRecovery(t *testing.T) {
 sudo() { echo 'unexpected privileged action' >&2; exit 91; }
 ` + strings.ReplaceAll(guestStart, "/usr/bin/chromium", filepath.ToSlash(chromium))
 			cmd := exec.Command("bash", "-c", script)
-			cmd.Env = append(os.Environ(), "MISSING_TOOL="+tool)
+			cmd.Env = append(os.Environ(), "MISSING_TOOL="+tool, "HOME="+t.TempDir())
 			out, err := cmd.CombinedOutput()
 			if err == nil || !strings.Contains(string(out), "Missing "+tool) {
 				t.Fatalf("missing tool did not stop startup: %v %s", err, out)

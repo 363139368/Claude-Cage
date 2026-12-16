@@ -151,6 +151,77 @@ cage_configure_claude_npm_prefix() {
   fi
 }
 
+# Scope the upstream switch to this npm command. Account launches, the mobile
+# bridge and ordinary shells all resolve the same link. The extra entry lives
+# inside the package so npm can retire and replace it on the next update.
+cage_claude_manual_updates() {
+  [ -L "$HOME/.local/bin/claude" ] || return 0
+  python3 -I - "$1" <<'PY_CLI'
+import json, os, sys, tarfile, tempfile
+from pathlib import Path
+
+def same_download(archive, binary):
+    # The native archive begins with package/claude. Check its size first,
+    # then compare the bytes without extracting files into the user's home.
+    try:
+        with tarfile.open(archive, "r:gz") as tar, binary.open("rb") as installed:
+            member = tar.next()
+            if not member or member.name != "package/claude" or not member.isfile() or member.size != os.fstat(installed.fileno()).st_size:
+                return False
+            with tar.extractfile(member) as src:
+                while chunk := installed.read(256 * 1024):
+                    if chunk != src.read(len(chunk)):
+                        return False
+                return not src.read(1)
+    except (OSError, EOFError, tarfile.TarError):
+        return False
+
+home = Path.home().resolve()
+link = home / ".local/bin/claude"
+package = home / ".local/lib/node_modules/@anthropic-ai/claude-code"
+if link.parent.resolve() != link.parent or package.resolve() != package:
+    sys.exit()
+# Never redirect a native install, a user shim, or an npm link to another tree.
+original = os.readlink(link)
+target = Path(os.path.normpath(link.parent / original))
+if target not in (package / "bin/claude.exe", package / "cli.js") or not target.is_file() or target.resolve() != target or not os.access(target, os.X_OK):
+    sys.exit()
+try:
+    metadata = json.loads((package / "package.json").read_text())
+except (OSError, ValueError):
+    sys.exit()
+if not isinstance(metadata, dict) or metadata.get("name") != "@anthropic-ai/claude-code":
+    sys.exit()
+if sys.argv[1] == "existing":
+    # The same prefix can later hold a user-installed copy (#1490).
+    archives = (home / ".cache/tool-downloads").glob("*/claude-code-linux-*.tgz")
+    if not (home / ".cache/workbench/claude-install").is_dir() or not any(
+            same_download(p, target) for p in archives if p.is_file()):
+        sys.exit()
+
+launcher = target.with_name("claude.sh")
+body = b'''#!/bin/sh
+entry=$(/usr/bin/readlink -f -- "$0") || exit 1
+export DISABLE_AUTOUPDATER=1
+exec "${entry%/*}/''' + target.name.encode() + b'''" "$@"
+'''
+with tempfile.TemporaryDirectory(dir=package) as stage:
+    script = Path(stage) / "cli"
+    script.write_bytes(body)
+    script.chmod(0o755)
+    try:
+        os.link(script, launcher)
+    except FileExistsError:
+        if launcher.is_symlink() or not launcher.is_file() or launcher.read_bytes() != body:
+            sys.exit()
+    # If installation stopped after publishing the script, resume here.
+    redirect = Path(stage) / "link"
+    redirect.symlink_to(os.path.relpath(launcher, link.parent))
+    if link.is_symlink() and os.readlink(link) == original:
+        redirect.replace(link)
+PY_CLI
+}
+
 # A killed npm update can leave its old package in the exact directory npm
 # needs to retire the partial install (#1490). Never glob or execute leftovers.
 cage_install_claude_npm() (
@@ -182,6 +253,7 @@ cage_install_claude_npm() (
     "${install[@]}" </dev/null
   }
   cage_configure_claude_npm_prefix
+  cage_claude_manual_updates installed
   current="$(DISABLE_AUTOUPDATER=1 "$HOME/.local/bin/claude" --version | cage_tool_version)" || current=''
   if [ "${current#v}" != "$wanted" ]; then
     printf 'Claude Code 安装验证失败（预期 %s，实际 %s）。请重新运行 cage update-tools。\n' "$wanted" "${current:-未能读取版本}" >&2
@@ -250,6 +322,7 @@ cage_install_tool_package() {
     if [ "$tool" = claude ] && [ -d "$claude_package" ] &&
       [[ "$(readlink -f -- "$(command -v claude)")" == "$(cd "$claude_package" && pwd -P)/"* ]]; then
       cage_configure_claude_npm_prefix
+      cage_claude_manual_updates existing
     fi
     printf '%s already meets required version %s.\n' "$tool" "$wanted"
     exit 0

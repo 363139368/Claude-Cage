@@ -664,6 +664,114 @@ fi
 	}
 }
 
+// A slow npm self-update can remove the only executable before the download
+// finishes (#1490). Exercise the command found by a terminal, not shell state.
+func TestManagedClaudeKeepsUpdatesManual(t *testing.T) {
+	skipGuestScriptOnWindows(t)
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq unavailable")
+	}
+	dir := t.TempDir()
+	cmd := exec.Command("bash", "-c", ToolInstallPrelude()+`
+set -euo pipefail
+unset DISABLE_AUTOUPDATER DISABLE_UPDATES
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin" "$HOME/.claude"
+printf 'untouched' > "$HOME/.claude/settings.json"
+version=1.0.0
+flock() { :; }
+dpkg() {
+  if [ "$1" = --print-architecture ]; then echo arm64; return; fi
+  test "$2" = "$4"
+}
+cage_cache_claude() { :; }
+npm() {
+  case "$1" in
+    view) printf '"%s"\n' "$version";;
+    prefix) echo "$HOME/.local";;
+    install)
+      test "$6" = "@anthropic-ai/claude-code@$version"
+      package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
+      if [ -e "$package" ]; then mv "$package" "$HOME/before-update"; fi
+      mkdir -p "$package/bin"
+      printf '{"name":"@anthropic-ai/claude-code","bin":{"claude":"bin/claude.exe"}}' > "$package/package.json"
+      echo "$version" > "$package/version"
+      cat > "$package/bin/claude.exe" <<'CLI'
+#!/bin/sh
+if [ "$1" = --version ]; then cat "$HOME/.local/lib/node_modules/@anthropic-ai/claude-code/version"; exit; fi
+printf '%s|%s|%s|%s\n' "${DISABLE_AUTOUPDATER:-}" "${DISABLE_UPDATES:-}" "$1" "$2"
+CLI
+      chmod +x "$package/bin/claude.exe"
+      ln -sf ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$HOME/.local/bin/claude";;
+    *) return 1;;
+  esac
+}
+for version in 1.0.0 2.0.0 2.0.0; do
+  cage_install_tool claude
+  test "$(claude --version)" = "$version"
+  observed=$(claude 'one two' '$HOME')
+  echo "$version $observed"
+  test "$observed" = '1||one two|$HOME'
+  test -z "${DISABLE_AUTOUPDATER+x}"
+done
+# A user's replacement at the same path must continue to behave normally.
+rm "$HOME/.local/bin/claude"
+cp "$HOME/.local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe" "$HOME/.local/bin/claude"
+cage_install_tool claude
+test "$(claude one two)" = '||one|two'
+test "$(cat "$HOME/.claude/settings.json")" = untouched
+`)
+	cmd.Env = append(os.Environ(), "HOME="+dir)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("managed Claude updates: %v\n%s", err, out)
+	}
+}
+
+func TestOlderClaudeLauncherRequiresMatchingInstallerCache(t *testing.T) {
+	skipGuestScriptOnWindows(t)
+	start, _, ok := strings.Cut(guestStart, "missing_tool()")
+	if !ok {
+		t.Fatal("guest startup prelude not found")
+	}
+	cmd := exec.Command("bash", "-c", ToolInstallPrelude()+`
+set -euo pipefail
+unset DISABLE_AUTOUPDATER
+export PATH="$HOME/.local/bin:$PATH"
+flock() { test "${busy:-0}" = 0; }
+startup() {
+`+start+`
+}
+root="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
+entry="$HOME/.local/bin/claude"
+cache="$HOME/.cache/tool-downloads/archive/claude-code-linux-arm64.tgz"
+mkdir -p "$HOME/.local/bin" "$HOME/.cache/workbench/claude-install" "$root/bin" "${cache%/*}" "$HOME/package"
+printf '{"name":"@anthropic-ai/claude-code","bin":{"claude":"bin/claude.exe"}}' > "$root/package.json"
+cat > "$root/bin/claude.exe" <<'CLI'
+#!/bin/sh
+echo "${DISABLE_AUTOUPDATER:-unmanaged}"
+CLI
+chmod +x "$root/bin/claude.exe"
+ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$entry"
+echo 'a different install' > "$HOME/package/claude"
+tar czf "$cache" -C "$HOME" package/claude
+startup
+echo "with stale cache: $(claude)"
+test "$(claude)" = unmanaged
+cp "$root/bin/claude.exe" "$HOME/package/claude"
+tar czf "$cache" -C "$HOME" package/claude
+busy=1 startup
+test "$(claude)" = unmanaged
+startup
+test "$(claude)" = 1
+startup
+test "$(claude)" = 1
+`)
+	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "COPYFILE_DISABLE=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("migrating previous CLI: %v\n%s", err, out)
+	}
+}
+
 func TestGeneratedGuestScriptsParseAsBash(t *testing.T) {
 	skipGuestScriptOnWindows(t)
 	for name, script := range map[string]string{"start": DefaultConfig().StartScript(), "tools": ToolsUpdateScript(), "first-install-functions": ToolInstallPrelude()} {

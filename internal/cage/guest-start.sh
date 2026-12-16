@@ -1,5 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Apply the same policy to already installed tools without making a network
+# request or waiting for an in-progress update.
+if [ -d "$HOME/.cache/workbench/claude-install" ]; then
+  (
+    exec 8<"$HOME/.cache/workbench/claude-install"
+    flock -n 8 || exit 0
+    cage_claude_manual_updates existing
+  ) || echo 'Claude Code 启动入口未更新，已保留现有安装。' >&2
+fi
 missing_tool() {
   echo "Missing $1; this environment may have been created from an older base." >&2
   case "$1" in
