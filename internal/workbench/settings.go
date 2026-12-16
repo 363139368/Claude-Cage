@@ -19,7 +19,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/mobilelink"
 	"github.com/Lee-xeo/Claude-Cage/internal/mounts"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
-	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 type Preferences struct {
@@ -129,7 +128,7 @@ func (s *Server) prepareEnvironment() error {
 	if err := os.MkdirAll(path, 0700); err != nil {
 		return err
 	}
-	path, err = validateWorkspace(path, s.profile)
+	path, err = desktopclient.ValidateWorkspace(path, s.profile)
 	if err != nil {
 		return err
 	}
@@ -139,14 +138,14 @@ func (s *Server) prepareEnvironment() error {
 	}
 	if p.Workspace != "" && record.IdentityDirectory != "" && paths.Equal(paths.Host(p.Workspace), paths.Host(record.IdentityDirectory)) {
 		// A private legacy directory cannot remain an authorized project.
-		if _, err := validateWorkspace(p.Workspace, s.profile); err != nil {
+		if _, err := desktopclient.ValidateWorkspace(p.Workspace, s.profile); err != nil {
 			p.Workspace = ""
 		}
 	}
 	if p.Workspace == "" {
 		if saved, err := s.readSharedProjects(); err == nil {
 			for _, candidate := range saved.Paths {
-				if valid, err := validateWorkspace(candidate, s.profile); err == nil {
+				if valid, err := desktopclient.ValidateWorkspace(candidate, s.profile); err == nil {
 					p.Workspace = valid
 					break
 				}
@@ -246,7 +245,7 @@ func proposedSettings(input Settings, old cage.Config, profile string) (cage.Con
 		return c, p, errors.New("浏览器默认网站必须是完整的 HTTP 或 HTTPS 网址，且不能包含用户名或密码")
 	}
 	if p.Workspace != "" {
-		workspace, err := validateWorkspace(p.Workspace, profile)
+		workspace, err := desktopclient.ValidateWorkspace(p.Workspace, profile)
 		if err != nil {
 			return c, p, err
 		}
@@ -269,59 +268,6 @@ func mountableEnvironmentDir(dir string) error {
 		reason = "路径含有空格，Lima 无法把它共享进环境"
 	}
 	return errors.New("Cage 的内部传输目录 " + dir + " " + reason + "。该目录位于 Cage 配置目录旁，用户目录含空格（例如 Windows 账户名含空格）时就会出现。请把 Cage 配置目录移到不含空格的路径后再启动，步骤见故障排查文档“用户目录含空格时环境无法启动”。")
-}
-
-func validateWorkspace(path, profile string) (string, error) {
-	home, _ := os.UserHomeDir()
-	if strings.HasPrefix(path, "~/") {
-		path = filepath.Join(home, path[2:])
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", errors.New("项目路径无效")
-	}
-	abs, err = paths.Resolve(abs)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", errors.New("项目目录不存在或无法访问")
-		}
-		reason := err
-		if pe := (*os.PathError)(nil); errors.As(err, &pe) {
-			reason = pe.Err
-		}
-		return "", errors.New("项目目录无法访问：" + reason.Error())
-	}
-	st, err := os.Stat(abs)
-	if err != nil || !st.IsDir() {
-		return "", errors.New("请选择一个项目文件夹")
-	}
-	if realHome, err := paths.Resolve(home); err == nil {
-		home = realHome
-	}
-	if executable, e := os.Executable(); e == nil {
-		if real, e := paths.Resolve(executable); e == nil && storagepath.Contains(abs, real) {
-			return "", errors.New("不能共享正在运行的工作台程序所在目录。请将安装版 Cage 放在项目外，并重启控制服务后选择此项目。")
-		}
-	}
-	if mounts.UnderName(filepath.ToSlash(abs), nil) {
-		return "", errors.New("请选择项目根目录，不要共享 Git 等版本控制元数据目录")
-	}
-	if paths.Equal(abs, home) || filepath.Dir(abs) == abs {
-		return "", errors.New("请选择具体项目，不要共享主目录、Cage 配置或包含配置的上级目录")
-	}
-	private, err := privateProjectDirectories(profile)
-	if err != nil {
-		return "", err
-	}
-	for _, dir := range private {
-		if storagepath.Overlap(abs, dir) {
-			return "", errors.New("Cage 配置、环境存储、迁移备份及其上级目录不能共享给虚拟机")
-		}
-	}
-	if err := validateHostProjectData(abs, profile); err != nil {
-		return "", err
-	}
-	return abs, nil
 }
 
 // probeLocation uses the same fail-closed transport as the VM. No host resolver,

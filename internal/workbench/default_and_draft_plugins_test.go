@@ -332,7 +332,7 @@ func TestDraftReviewInstallRevokesAlwaysGrantAndProtectsBuiltIn(t *testing.T) {
 	if err := s.setHostPluginAlways("my-helper", "", true); err != nil {
 		t.Fatal(err)
 	}
-	if !s.hostGrantStore().allowed(hostGrantPlugin+"my-helper", []string{}) {
+	if !s.hostGrantStore().Allowed(desktopclient.HostGrantPlugin+"my-helper", []string{}) {
 		t.Fatal("expected always-allow grant recorded")
 	}
 	writeTestSubmission(t, store, "my-helper", "local", []string{}, "print('v3-changed')\n")
@@ -351,7 +351,7 @@ func TestDraftReviewInstallRevokesAlwaysGrantAndProtectsBuiltIn(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("replace install failed: %d %s", rec.Code, rec.Body.String())
 	}
-	if s.hostGrantStore().allowed(hostGrantPlugin+"my-helper", []string{}) {
+	if s.hostGrantStore().Allowed(desktopclient.HostGrantPlugin+"my-helper", []string{}) {
 		t.Fatal("SECURITY VIOLATION: always-allow grant survived draft overwrite")
 	}
 	if aside, _ := filepath.Glob(filepath.Join(s.profile, "plugins-removed", "my-helper-*", hostbridge.ManifestFile)); len(aside) != 1 {

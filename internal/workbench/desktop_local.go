@@ -67,7 +67,7 @@ func localControl(c *desktopclient.Controller, ctx context.Context, action strin
 		}
 		return reply, nil
 	case http.StatusLocked:
-		return reply, errDesktopLocalLocked
+		return reply, desktopclient.ErrDesktopLocalLocked
 	case http.StatusNotFound:
 		return reply, errors.New("当前本机后台版本不支持环境切换，请先在原工作台保存任务并完成后台更新")
 	case http.StatusConflict:
@@ -545,4 +545,10 @@ func releaseLocal(c *desktopclient.Controller, ctx context.Context, expected Des
 		return errors.New("本机资源状态待确认")
 	}
 	return nil
+}
+
+// OpenLocalController lets the desktop gateway authenticate to the selected
+// local workload without giving remote clients a local launcher.
+func (d *desktopLocal) OpenLocalController() (*desktopclient.Controller, error) {
+	return desktopclient.OpenController(d.profile)
 }

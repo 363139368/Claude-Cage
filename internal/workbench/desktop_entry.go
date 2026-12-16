@@ -123,7 +123,7 @@ func (s *Server) registerDesktopOwner(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
-	if !equalSecret(input.Token, s.token) || input.PID < 2 || !processExists(input.PID) {
+	if !desktopclient.EqualSecret(input.Token, s.token) || input.PID < 2 || !processExists(input.PID) {
 		http.Error(w, "桌面窗口身份无效", http.StatusForbidden)
 		return
 	}
@@ -177,15 +177,6 @@ func (s *Server) watchDesktopOwners(done <-chan struct{}) {
 			}
 		}
 	}
-}
-
-func (s *Server) handoffEntry(w http.ResponseWriter, r *http.Request) {
-	if !s.launcherAuthenticated(w, r) {
-		return
-	}
-	jsonReply(w, map[string]bool{"stopping": true})
-	_ = http.NewResponseController(w).Flush()
-	go s.shutdown()
 }
 
 // Inspect/stop the actual local workload before replacing the installed

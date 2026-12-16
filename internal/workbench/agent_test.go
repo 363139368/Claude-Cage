@@ -101,7 +101,7 @@ func TestAgentLockedAccountKeepsJobAndStatusReadable(t *testing.T) {
 	s := agentTestController(t)
 	const secret = "secret-node.example"
 	started, release := make(chan struct{}), make(chan struct{})
-	job, err := s.submitJobWithInitiator(jobInitiatorAgent, "start", func() error {
+	job, err := s.submitJobWithInitiator(desktopclient.JobInitiatorAgent, "start", func() error {
 		s.setMessage("正在安装 " + secret)
 		s.jobs.execution().setSetupProgress(&SetupProgress{Phase: "tools", Label: secret, Total: 2048})
 		close(started)
@@ -119,7 +119,7 @@ func TestAgentLockedAccountKeepsJobAndStatusReadable(t *testing.T) {
 
 	data, err := AgentJob(context.Background(), s.configPath, job.ID)
 	var running lockedAgentJob
-	if err != nil || json.Unmarshal(data, &running) != nil || running.ID != job.ID || !running.Running || !running.AccountLocked || running.Initiator != jobInitiatorAgent || strings.Contains(string(data), secret) || running.Message != "进行中" || running.SetupProgress == nil || running.SetupProgress.Total != 2048 {
+	if err != nil || json.Unmarshal(data, &running) != nil || running.ID != job.ID || !running.Running || !running.AccountLocked || running.Initiator != desktopclient.JobInitiatorAgent || strings.Contains(string(data), secret) || running.Message != "进行中" || running.SetupProgress == nil || running.SetupProgress.Total != 2048 {
 		t.Fatalf("locked job poll: %s %v", data, err)
 	}
 	data, err = AgentCall(context.Background(), s.configPath, "status", nil)
@@ -159,11 +159,11 @@ func TestAgentLockedAccountKeepsJobAndStatusReadable(t *testing.T) {
 	}
 	// The workbench's own polling keeps its lock screen.
 	for _, path := range []string{"/api/status", "/api/agent/jobs/" + job.ID} {
-		if w := requestWithHeader(s, "GET", path, "", jobInitiatorHeader, jobInitiatorDesktop); w.Code != http.StatusLocked {
+		if w := requestWithHeader(s, "GET", path, "", desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorDesktop); w.Code != http.StatusLocked {
 			t.Fatalf("desktop %s while locked: %d %s", path, w.Code, w.Body.String())
 		}
 	}
-	if w := requestWithHeader(s, "POST", "/api/stop", "{}", jobInitiatorHeader, jobInitiatorAgent); w.Code != http.StatusLocked {
+	if w := requestWithHeader(s, "POST", "/api/stop", "{}", desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorAgent); w.Code != http.StatusLocked {
 		t.Fatalf("agent stop while locked: %d", w.Code)
 	}
 
@@ -399,9 +399,9 @@ func TestAgentNoImplicitStartAndUnknownInput(t *testing.T) {
 
 func TestAgentCannotFollowSelectedRemote(t *testing.T) {
 	s := agentTestController(t)
-	s.remote = newRemoteGateway(s.profile)
-	t.Cleanup(func() { s.remote.close() })
-	s.remote.setRemote(true)
+	s.remote = desktopclient.NewGateway(s.profile)
+	t.Cleanup(func() { s.remote.Close() })
+	s.remote.SetRemote(true)
 	_, err := AgentCall(context.Background(), s.configPath, "environment.stop", json.RawMessage(`{}`))
 	var ae *AgentError
 	if !errors.As(err, &ae) || ae.Code != "state_conflict" {
@@ -497,7 +497,7 @@ func TestAgentStartRejectedDuringDesktopOnboardingAndAllowedHeadless(t *testing.
 	}
 
 	// Desktop onboarding screen polling /api/status with setup initiator claims the lease.
-	w := requestWithHeader(s, "GET", "/api/status", "", jobInitiatorHeader, jobInitiatorSetup)
+	w := requestWithHeader(s, "GET", "/api/status", "", desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorSetup)
 	if w.Code != 200 {
 		t.Fatalf("setup status: %d %s", w.Code, w.Body.String())
 	}
@@ -531,7 +531,7 @@ func TestAgentStartRejectedDuringDesktopOnboardingAndAllowedHeadless(t *testing.
 func TestAgentJobExposesInitiatorAndCanceledByWhenStoppedByDesktop(t *testing.T) {
 	s := agentTestController(t)
 	started, canceled := make(chan struct{}), make(chan struct{})
-	first, err := s.submitJobWithInitiator(jobInitiatorAgent, "start", func() error {
+	first, err := s.submitJobWithInitiator(desktopclient.JobInitiatorAgent, "start", func() error {
 		close(started)
 		<-s.operationContext().Done()
 		close(canceled)
@@ -543,12 +543,12 @@ func TestAgentJobExposesInitiatorAndCanceledByWhenStoppedByDesktop(t *testing.T)
 	awaitJobSignal(t, started)
 
 	// Desktop setup screen issues POST /api/stop.
-	w := requestWithHeader(s, "POST", "/api/stop", "{}", jobInitiatorHeader, jobInitiatorSetup)
+	w := requestWithHeader(s, "POST", "/api/stop", "{}", desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorSetup)
 	if w.Code != 200 {
 		t.Fatalf("setup stop failed: %d %s", w.Code, w.Body.String())
 	}
 	var stopJob Job
-	if err := json.Unmarshal(w.Body.Bytes(), &stopJob); err != nil || stopJob.Initiator != jobInitiatorSetup {
+	if err := json.Unmarshal(w.Body.Bytes(), &stopJob); err != nil || stopJob.Initiator != desktopclient.JobInitiatorSetup {
 		t.Fatalf("stop job missing setup initiator: %+v %v", stopJob, err)
 	}
 	awaitJobSignal(t, canceled)
@@ -561,7 +561,7 @@ func TestAgentJobExposesInitiatorAndCanceledByWhenStoppedByDesktop(t *testing.T)
 	if err := json.Unmarshal(data, &queried); err != nil {
 		t.Fatal(err)
 	}
-	if queried.Initiator != jobInitiatorAgent || !queried.Canceled || queried.CanceledBy != jobInitiatorSetup || queried.SupersededBy != stopJob.ID {
+	if queried.Initiator != desktopclient.JobInitiatorAgent || !queried.Canceled || queried.CanceledBy != desktopclient.JobInitiatorSetup || queried.SupersededBy != stopJob.ID {
 		t.Fatalf("agent job missing cancellation source: %+v", queried)
 	}
 }
@@ -594,7 +594,7 @@ func TestAgentReleasesDesktopOnboardingWithoutQuittingWindow(t *testing.T) {
 	poll := func() {
 		t.Helper()
 		for _, path := range []string{"/api/status", "/api/environment/initialization"} {
-			if w := requestWithHeader(s, "GET", path, "", jobInitiatorHeader, jobInitiatorSetup); w.Code != 200 {
+			if w := requestWithHeader(s, "GET", path, "", desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorSetup); w.Code != 200 {
 				t.Fatalf("setup poll %s: %d %s", path, w.Code, w.Body.String())
 			}
 		}

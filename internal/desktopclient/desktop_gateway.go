@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -37,116 +36,116 @@ type DesktopLocalStatus struct {
 }
 
 var (
-	errDesktopLocalLocked = errors.New("请先切回本机解锁账户，再停止本机环境")
-	errViewChanged        = errors.New("工作环境已切换，请刷新后重试")
+	ErrDesktopLocalLocked = errors.New("请先切回本机解锁账户，再停止本机环境")
+	ErrViewChanged        = errors.New("工作环境已切换，请刷新后重试")
 	errCandidateChanged   = errors.New("候选连接已取消或发生变化，请重新选择")
 )
 
 // One target per connection generation. An SSH candidate has its own manager,
 // so opening a second host never closes or reroutes the current workbench.
-type desktopTarget struct {
-	id, mode  string
-	remote    *remotehost.Manager
-	ctx       context.Context
-	cancel    context.CancelFunc
+type DesktopTarget struct {
+	Id, Mode  string
+	Remote    *remotehost.Manager
+	Ctx       context.Context
+	Cancel    context.CancelFunc
 	mu        sync.Mutex
-	session   *remotehost.Session
+	Session   *remotehost.Session
 	localErr  error
 	localDone chan struct{}
 }
 
-func (t *desktopTarget) state() remotehost.ConnectionState {
-	if t.remote != nil {
-		return t.remote.Snapshot()
+func (t *DesktopTarget) state() remotehost.ConnectionState {
+	if t.Remote != nil {
+		return t.Remote.Snapshot()
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	state := remotehost.ConnectionState{State: "connecting", ConnectionID: t.id, Phase: "local_connect", Message: "正在连接本机工作台"}
+	state := remotehost.ConnectionState{State: "connecting", ConnectionID: t.Id, Phase: "local_connect", Message: "正在连接本机工作台"}
 	switch {
 	case t.localErr != nil:
 		state.State, state.Phase, state.ErrorCode, state.Message = "failed", "", "local_unavailable", t.localErr.Error()
-	case t.session != nil && t.session.Context.Err() == nil:
-		manifest := t.session.Manifest
+	case t.Session != nil && t.Session.Context.Err() == nil:
+		manifest := t.Session.Manifest
 		state.State, state.Phase, state.Message = "connected", "", "已连接本机环境"
 		state.InstanceID, state.Manifest = manifest.InstanceID, &manifest
-	case t.session != nil || t.ctx.Err() != nil:
+	case t.Session != nil || t.Ctx.Err() != nil:
 		state.State, state.Phase, state.ErrorCode, state.Message = "failed", "", "connection_lost", "本机工作台连接已断开，请重新连接"
 	}
 	return state
 }
 
-func (t *desktopTarget) acquire() (*remotehost.Session, error) {
-	if t.remote != nil {
-		return t.remote.Acquire(t.id)
+func (t *DesktopTarget) acquire() (*remotehost.Session, error) {
+	if t.Remote != nil {
+		return t.Remote.Acquire(t.Id)
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.session == nil || t.ctx.Err() != nil || t.session.Context.Err() != nil {
+	if t.Session == nil || t.Ctx.Err() != nil || t.Session.Context.Err() != nil {
 		return nil, errors.New("本机工作台尚未连接")
 	}
-	return t.session, nil
+	return t.Session, nil
 }
 
-func (t *desktopTarget) close() {
+func (t *DesktopTarget) Close() {
 	if t == nil {
 		return
 	}
-	t.cancel()
-	if t.remote != nil {
-		_ = t.remote.Close()
+	t.Cancel()
+	if t.Remote != nil {
+		_ = t.Remote.Close()
 		return
 	}
 	if t.localDone != nil {
 		<-t.localDone
 	}
 	t.mu.Lock()
-	s := t.session
+	s := t.Session
 	t.mu.Unlock()
 	if s != nil {
 		_ = s.Close()
 	}
 }
 
-func (t *desktopTarget) candidate() *desktopclient.DesktopCandidate {
+func (t *DesktopTarget) candidate() *DesktopCandidate {
 	if t == nil {
 		return nil
 	}
-	return &desktopclient.DesktopCandidate{ID: t.id, Mode: t.mode, Connection: t.state()}
+	return &DesktopCandidate{ID: t.Id, Mode: t.Mode, Connection: t.state()}
 }
 
-type desktopGateway struct {
+type DesktopGateway struct {
 	// A slow stop can serialize selection changes, but status and requests for
 	// the current workbench must remain available while it finishes.
 	change          sync.Mutex
-	mu              sync.RWMutex
+	Mu              sync.RWMutex
 	store           *remotehost.Store
 	local           DesktopLocalController
-	generation      string
+	Generation      string
 	windowOnly      bool
-	active, pending *desktopTarget
+	Active, Pending *DesktopTarget
 	closed          bool
 	departing       bool
 }
 
-const desktopWindowOnlyEnv = "CAGE_DESKTOP_WINDOW_ONLY"
+const DesktopWindowOnlyEnv = "CAGE_DESKTOP_WINDOW_ONLY"
 
-func newDesktopGateway(profile string, local DesktopLocalController) *remoteGateway {
-	g := newRemoteGateway(profile)
-	g.desktop = &desktopGateway{local: local, store: g.store, generation: randomToken(), windowOnly: os.Getenv(desktopWindowOnlyEnv) == "1"}
+func NewDesktopGateway(profile string, local DesktopLocalController) *Gateway {
+	g := NewGateway(profile)
+	g.Desktop = &DesktopGateway{local: local, store: g.Store, Generation: RandomToken(), windowOnly: os.Getenv(DesktopWindowOnlyEnv) == "1"}
 	return g
 }
 
-func (d *desktopGateway) context() ClientContext {
-	d.mu.RLock()
-	generation, active, pending := d.generation, d.active, d.pending
-	d.mu.RUnlock()
+func (d *DesktopGateway) Context() ClientContext {
+	d.Mu.RLock()
+	generation, active, pending := d.Generation, d.Active, d.Pending
+	d.Mu.RUnlock()
 	c := ClientContext{DesktopGateway: true, WindowOnly: d.windowOnly, Mode: "none", ConnectionID: generation, ClientPlatform: runtime.GOOS, State: remotehost.ConnectionState{State: "disconnected"}, Candidate: pending.candidate()}
 	if active == nil {
 		return c
 	}
-	c.Mode, c.State = active.mode, active.state()
+	c.Mode, c.State = active.Mode, active.state()
 	c.HostID, c.InstanceID = c.State.HostID, c.State.InstanceID
-	if active.mode == "local" {
+	if active.Mode == "local" {
 		c.Name, c.ServerPlatform = "本机环境", runtime.GOOS
 	} else {
 		c.ServerPlatform = "linux"
@@ -164,7 +163,7 @@ func (d *desktopGateway) context() ClientContext {
 	return c
 }
 
-type switchRequest struct {
+type SwitchRequest struct {
 	ConnectionID      string `json:"connection_id"`
 	CandidateID       string `json:"candidate_id,omitempty"`
 	Mode              string `json:"mode,omitempty"`
@@ -175,46 +174,46 @@ type switchRequest struct {
 	LocalControllerID string `json:"local_controller_id,omitempty"`
 }
 
-func (d *desktopGateway) checkGeneration(id string) error {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.closed || id == "" || id != d.generation {
-		return errViewChanged
+func (d *DesktopGateway) checkGeneration(id string) error {
+	d.Mu.RLock()
+	defer d.Mu.RUnlock()
+	if d.closed || id == "" || id != d.Generation {
+		return ErrViewChanged
 	}
 	return nil
 }
 
 // The selected route stays available throughout the candidate handshake.
-func (d *desktopGateway) prepare(in switchRequest) (*desktopclient.DesktopCandidate, error) {
+func (d *DesktopGateway) Prepare(in SwitchRequest) (*DesktopCandidate, error) {
 	d.change.Lock()
 	defer d.change.Unlock()
 	if err := d.checkGeneration(in.ConnectionID); err != nil {
 		return nil, err
 	}
-	if d.pending != nil {
+	if d.Pending != nil {
 		return nil, errors.New("请先取消当前候选连接")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	t := &desktopTarget{mode: in.Mode, ctx: ctx, cancel: cancel}
+	t := &DesktopTarget{Mode: in.Mode, Ctx: ctx, Cancel: cancel}
 	switch in.Mode {
 	case "remote":
-		t.remote = remotehost.NewManager(d.store)
+		t.Remote = remotehost.NewManager(d.store)
 		secret := []byte(in.Passphrase)
-		st, err := t.remote.Connect(in.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: in.Deploy})
+		st, err := t.Remote.Connect(in.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: in.Deploy})
 		clear(secret)
 		if err != nil {
-			t.close()
+			t.Close()
 			return nil, err
 		}
-		t.id = st.ConnectionID
+		t.Id = st.ConnectionID
 	case "local":
-		if d.active != nil && d.active.mode == "local" && d.active.state().State == "connected" {
-			t.close()
+		if d.Active != nil && d.Active.Mode == "local" && d.Active.state().State == "connected" {
+			t.Close()
 			return nil, errors.New("已连接当前本机工作台")
 		}
-		t.id = randomToken()
+		t.Id = RandomToken()
 		if d.local == nil {
-			t.close()
+			t.Close()
 			return nil, errors.New("本机运行组件不可用")
 		}
 		t.localDone = make(chan struct{})
@@ -228,48 +227,48 @@ func (d *desktopGateway) prepare(in switchRequest) (*desktopclient.DesktopCandid
 				session, err = d.local.Connect(ctx)
 			}
 			t.mu.Lock()
-			t.session, t.localErr = session, err
+			t.Session, t.localErr = session, err
 			t.mu.Unlock()
 		}()
 	default:
-		t.close()
+		t.Close()
 		return nil, errors.New("请选择本机或远程主机")
 	}
-	d.mu.Lock()
-	d.pending = t
-	d.mu.Unlock()
+	d.Mu.Lock()
+	d.Pending = t
+	d.Mu.Unlock()
 	return t.candidate(), nil
 }
 
-func (d *desktopGateway) matchesCandidate(in switchRequest) (*desktopTarget, error) {
+func (d *DesktopGateway) matchesCandidate(in SwitchRequest) (*DesktopTarget, error) {
 	if err := d.checkGeneration(in.ConnectionID); err != nil {
 		return nil, err
 	}
-	if d.pending == nil || in.CandidateID == "" || in.CandidateID != d.pending.id {
+	if d.Pending == nil || in.CandidateID == "" || in.CandidateID != d.Pending.Id {
 		return nil, errCandidateChanged
 	}
-	return d.pending, nil
+	return d.Pending, nil
 }
 
-func (d *desktopGateway) cancelCandidate(in switchRequest) error {
+func (d *DesktopGateway) CancelCandidate(in SwitchRequest) error {
 	d.change.Lock()
 	defer d.change.Unlock()
 	t, err := d.matchesCandidate(in)
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
-	d.pending = nil
-	d.mu.Unlock()
+	d.Mu.Lock()
+	d.Pending = nil
+	d.Mu.Unlock()
 	d.discard(t)
 	return nil
 }
 
 // A cancelled local candidate may have started an idle controller. Its owner
 // can release that exact fresh process after rechecking its private launch ID.
-func (d *desktopGateway) discard(t *desktopTarget) {
-	t.close()
-	if t == nil || t.mode != "local" || t.session == nil {
+func (d *DesktopGateway) discard(t *DesktopTarget) {
+	t.Close()
+	if t == nil || t.Mode != "local" || t.Session == nil {
 		return
 	}
 	if owner, ok := d.local.(interface {
@@ -277,13 +276,13 @@ func (d *desktopGateway) discard(t *desktopTarget) {
 	}); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := owner.ReleaseUnused(ctx, t.session); err != nil {
+		if err := owner.ReleaseUnused(ctx, t.Session); err != nil {
 			diagnostics.Log("warn", "controller", "取消本机候选后未能确认空闲服务已释放")
 		}
 	}
 }
 
-func (d *desktopGateway) stopLocal(ctx context.Context, expected string) error {
+func (d *DesktopGateway) stopLocal(ctx context.Context, expected string) error {
 	if d.local == nil || expected == "" {
 		return errors.New("无法确认本机后台身份，请刷新本机状态")
 	}
@@ -297,13 +296,13 @@ func (d *desktopGateway) stopLocal(ctx context.Context, expected string) error {
 	return d.local.Release(ctx, st, true)
 }
 
-func (d *desktopGateway) stopLocalCard(ctx context.Context, in switchRequest) error {
+func (d *DesktopGateway) stopLocalCard(ctx context.Context, in SwitchRequest) error {
 	d.change.Lock()
 	defer d.change.Unlock()
 	if err := d.checkGeneration(in.ConnectionID); err != nil {
 		return err
 	}
-	selected := d.active != nil && d.active.mode == "local"
+	selected := d.Active != nil && d.Active.Mode == "local"
 	if selected {
 		resume := d.freezeView()
 		defer resume()
@@ -317,7 +316,7 @@ func (d *desktopGateway) stopLocalCard(ctx context.Context, in switchRequest) er
 	return nil
 }
 
-func suspendLocalView(ctx context.Context, t *desktopTarget) error {
+func suspendLocalView(ctx context.Context, t *DesktopTarget) error {
 	session, err := t.acquire()
 	if err != nil {
 		return err
@@ -339,12 +338,12 @@ func suspendLocalView(ctx context.Context, t *desktopTarget) error {
 	return nil
 }
 
-func (d *desktopGateway) leaveLocal(ctx context.Context, in switchRequest, old *desktopTarget) error {
+func (d *DesktopGateway) LeaveLocal(ctx context.Context, in SwitchRequest, old *DesktopTarget) error {
 	switch in.LocalAction {
 	case "stop":
 		return d.stopLocal(ctx, in.LocalControllerID)
 	case "keep":
-		if old != nil && old.mode == "local" {
+		if old != nil && old.Mode == "local" {
 			return suspendLocalView(ctx, old)
 		}
 		return nil
@@ -363,7 +362,7 @@ func (d *desktopGateway) leaveLocal(ctx context.Context, in switchRequest, old *
 		if err != nil {
 			return err
 		}
-		if !released && old != nil && old.mode == "local" && old.state().State == "connected" {
+		if !released && old != nil && old.Mode == "local" && old.state().State == "connected" {
 			return suspendLocalView(ctx, old)
 		}
 		return nil
@@ -372,7 +371,7 @@ func (d *desktopGateway) leaveLocal(ctx context.Context, in switchRequest, old *
 	}
 }
 
-func (d *desktopGateway) commit(ctx context.Context, in switchRequest) error {
+func (d *DesktopGateway) Commit(ctx context.Context, in SwitchRequest) error {
 	d.change.Lock()
 	defer d.change.Unlock()
 	t, err := d.matchesCandidate(in)
@@ -382,41 +381,41 @@ func (d *desktopGateway) commit(ctx context.Context, in switchRequest) error {
 	if _, err = t.acquire(); err != nil {
 		return errors.New("候选工作台尚未连接，当前工作台已保留")
 	}
-	old := d.active
-	if old != nil && old.mode == "local" {
+	old := d.Active
+	if old != nil && old.Mode == "local" {
 		resume := d.freezeView()
 		defer resume()
 	}
-	if t.mode == "remote" {
-		if err = d.leaveLocal(ctx, in, old); err != nil {
+	if t.Mode == "remote" {
+		if err = d.LeaveLocal(ctx, in, old); err != nil {
 			return err
 		}
 	}
 	if _, err = t.acquire(); err != nil {
 		return errors.New("候选工作台连接已中断，请重新连接")
 	}
-	d.mu.Lock()
-	d.generation, d.active, d.pending = t.id, t, nil
-	d.mu.Unlock()
-	old.close()
+	d.Mu.Lock()
+	d.Generation, d.Active, d.Pending = t.Id, t, nil
+	d.Mu.Unlock()
+	old.Close()
 	return nil
 }
 
 // While a confirmed switch releases or suspends the old controller, another
 // window must not start new work through that view. A failed commit reopens
 // admission to the same generation.
-func (d *desktopGateway) freezeView() func() {
-	d.mu.Lock()
+func (d *DesktopGateway) freezeView() func() {
+	d.Mu.Lock()
 	d.departing = true
-	d.mu.Unlock()
+	d.Mu.Unlock()
 	return func() {
-		d.mu.Lock()
+		d.Mu.Lock()
 		d.departing = false
-		d.mu.Unlock()
+		d.Mu.Unlock()
 	}
 }
 
-func (d *desktopGateway) disconnect(ctx context.Context, in switchRequest) error {
+func (d *DesktopGateway) Disconnect(ctx context.Context, in SwitchRequest) error {
 	d.change.Lock()
 	defer d.change.Unlock()
 	if err := d.checkGeneration(in.ConnectionID); err != nil {
@@ -424,7 +423,7 @@ func (d *desktopGateway) disconnect(ctx context.Context, in switchRequest) error
 	}
 	resume := d.freezeView()
 	defer resume()
-	if t := d.active; t != nil && t.mode == "local" && t.state().State == "connected" {
+	if t := d.Active; t != nil && t.Mode == "local" && t.state().State == "connected" {
 		if err := suspendLocalView(ctx, t); err != nil {
 			return err
 		}
@@ -435,39 +434,39 @@ func (d *desktopGateway) disconnect(ctx context.Context, in switchRequest) error
 
 // Called with change locked. Invalidate before closing transports so stale
 // callbacks cannot submit commands to a newly chosen target.
-func (d *desktopGateway) clearSelection() {
-	d.mu.Lock()
-	old, pending := d.active, d.pending
-	d.active, d.pending, d.generation = nil, nil, randomToken()
-	d.mu.Unlock()
+func (d *DesktopGateway) clearSelection() {
+	d.Mu.Lock()
+	old, pending := d.Active, d.Pending
+	d.Active, d.Pending, d.Generation = nil, nil, RandomToken()
+	d.Mu.Unlock()
 	d.discard(old)
 	d.discard(pending)
 }
 
-func (d *desktopGateway) acquire(id string) (*remotehost.Session, bool, error) {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.closed || d.active == nil {
-		return nil, false, errViewChanged
+func (d *DesktopGateway) acquire(id string) (*remotehost.Session, bool, error) {
+	d.Mu.RLock()
+	defer d.Mu.RUnlock()
+	if d.closed || d.Active == nil {
+		return nil, false, ErrViewChanged
 	}
-	if d.departing || id == "" || id != d.generation {
-		return nil, d.active.mode == "remote", errViewChanged
+	if d.departing || id == "" || id != d.Generation {
+		return nil, d.Active.Mode == "remote", ErrViewChanged
 	}
-	session, err := d.active.acquire()
-	return session, d.active.mode == "remote", err
+	session, err := d.Active.acquire()
+	return session, d.Active.Mode == "remote", err
 }
 
-func (d *desktopGateway) close() {
+func (d *DesktopGateway) Close() {
 	d.change.Lock()
 	defer d.change.Unlock()
 	if d.closed {
 		return
 	}
-	d.mu.Lock()
+	d.Mu.Lock()
 	d.closed = true
-	d.mu.Unlock()
-	localActive := d.active != nil && d.active.mode == "local"
-	if t := d.active; t != nil && t.mode == "local" && t.state().State == "connected" {
+	d.Mu.Unlock()
+	localActive := d.Active != nil && d.Active.Mode == "local"
+	if t := d.Active; t != nil && t.Mode == "local" && t.state().State == "connected" {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		_ = suspendLocalView(ctx, t)
 		cancel()
@@ -485,14 +484,14 @@ func (d *desktopGateway) close() {
 	}
 }
 
-func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Request) bool {
+func (d *DesktopGateway) handle(path string, w http.ResponseWriter, r *http.Request) bool {
 	if path == "trusted-login" {
 		d.trustedLogin(w, r)
 		return true
 	}
 	if path == "local-status" && r.Method == http.MethodGet {
 		if d.local == nil {
-			jsonReply(w, DesktopLocalStatus{Known: true})
+			JSONReply(w, DesktopLocalStatus{Known: true})
 			return true
 		}
 		st, err := d.local.Status(r.Context())
@@ -500,7 +499,7 @@ func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Requ
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return true
 		}
-		jsonReply(w, st)
+		JSONReply(w, st)
 		return true
 	}
 	switch path {
@@ -515,38 +514,38 @@ func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return true
 	}
-	var in switchRequest
-	if !readJSON(w, r, &in) {
+	var in SwitchRequest
+	if !ReadJSON(w, r, &in) {
 		return true
 	}
 	var err error
 	switch path {
 	case "candidate":
-		var c *desktopclient.DesktopCandidate
-		c, err = d.prepare(in)
+		var c *DesktopCandidate
+		c, err = d.Prepare(in)
 		if err == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
-			jsonReply(w, c)
+			JSONReply(w, c)
 			return true
 		}
 	case "commit":
-		err = d.commit(r.Context(), in)
+		err = d.Commit(r.Context(), in)
 	case "cancel":
-		err = d.cancelCandidate(in)
+		err = d.CancelCandidate(in)
 	case "disconnect":
-		err = d.disconnect(r.Context(), in)
+		err = d.Disconnect(r.Context(), in)
 	case "local-stop":
 		err = d.stopLocalCard(r.Context(), in)
 	}
 	if err != nil {
 		code := http.StatusConflict
-		if errors.Is(err, errDesktopLocalLocked) {
+		if errors.Is(err, ErrDesktopLocalLocked) {
 			code = http.StatusLocked
 		}
 		http.Error(w, err.Error(), code)
 		return true
 	}
-	jsonReply(w, d.context())
+	JSONReply(w, d.Context())
 	return true
 }

@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"net/http"
@@ -7,20 +7,20 @@ import (
 
 // Keep route discovery attached to the actual registrations. Adding a UI API
 // automatically makes it visible to an external agent on that same listener.
-type routeRegistrar interface {
+type RouteRegistrar interface {
 	HandleFunc(string, func(http.ResponseWriter, *http.Request))
 }
-type discoverableMux struct {
+type DiscoverableMux struct {
 	*http.ServeMux
 	patterns []string
 }
 
-func newDiscoverableMux() *discoverableMux { return &discoverableMux{ServeMux: http.NewServeMux()} }
-func (m *discoverableMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+func NewDiscoverableMux() *DiscoverableMux { return &DiscoverableMux{ServeMux: http.NewServeMux()} }
+func (m *DiscoverableMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
 	m.patterns = append(m.patterns, pattern)
 	m.ServeMux.HandleFunc(pattern, handler)
 }
-func (m *discoverableMux) routes() []string {
+func (m *DiscoverableMux) Routes() []string {
 	patterns := append([]string(nil), m.patterns...)
 	sort.Strings(patterns)
 	return patterns

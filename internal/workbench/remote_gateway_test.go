@@ -15,8 +15,8 @@ import (
 
 func TestRemoteHostManagementKeepsLocalSessionAndOriginBoundary(t *testing.T) {
 	s := testServer(t)
-	s.remote = newRemoteGateway(s.profile)
-	defer s.remote.manager.Close()
+	s.remote = desktopclient.NewGateway(s.profile)
+	defer s.remote.Manager.Close()
 	s.account.lock()
 	if got := request(s, "GET", "/api/client/hosts", "", "", false).Code; got != 401 {
 		t.Fatalf("unauthenticated host list: %d", got)
@@ -27,14 +27,14 @@ func TestRemoteHostManagementKeepsLocalSessionAndOriginBoundary(t *testing.T) {
 	if got := request(s, "POST", "/api/client/disconnect", "https://untrusted.example", "{}", true).Code; got != 403 {
 		t.Fatalf("cross-origin connection mutation: %d", got)
 	}
-	s.remote.setRemote(true)
+	s.remote.SetRemote(true)
 	if got := request(s, "POST", "/api/start", s.origin, "{}", true).Code; got != 409 {
 		t.Fatalf("disconnected remote fell back to local start: %d", got)
 	}
 	if job := s.jobs.snapshot(); job.ID != "" {
 		t.Fatal("disconnected remote created a local job")
 	}
-	s.remote.setRemote(false)
+	s.remote.SetRemote(false)
 	r := httptest.NewRequest("POST", s.origin+"/api/stop", strings.NewReader("{}"))
 	r.Header.Set("Origin", s.origin)
 	r.Header.Set("Content-Type", "application/json")
@@ -61,10 +61,10 @@ func TestDesktopGatewayForwardsOnlySandboxedPluginSVGIcons(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 	s := testServer(t)
-	s.remote = newDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: upstream})
-	t.Cleanup(s.remote.close)
-	d := s.remote.desktop
-	generation := chooseLocal(t, d, d.context().ConnectionID)
+	s.remote = desktopclient.NewDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: upstream})
+	t.Cleanup(s.remote.Close)
+	d := s.remote.Desktop
+	generation := chooseLocal(t, d, d.Context().ConnectionID)
 
 	icon := gatewayRequest(s, "/api/host-tools/icon?name=system-status&connection="+generation, "")
 	if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/svg+xml" || icon.Body.String() != svg {

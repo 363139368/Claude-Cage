@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"sync"
@@ -10,9 +10,9 @@ import (
 // good for one minute and for one use. They have a lock of their own; nothing
 // else in the workbench is held while one is issued or redeemed.
 type sessionTickets struct {
-	mu      sync.Mutex
-	issued  map[string]sessionTicket
-	current func() time.Time // the clock; time.Now unless a test sets it
+	mu     sync.Mutex
+	issued map[string]sessionTicket
+	Clock  func() time.Time // the clock; time.Now unless a test sets it
 }
 
 type sessionTicket struct {
@@ -23,8 +23,8 @@ type sessionTicket struct {
 const sessionTicketLifetime = time.Minute
 
 func (t *sessionTickets) now() time.Time {
-	if t.current != nil {
-		return t.current()
+	if t.Clock != nil {
+		return t.Clock()
 	}
 	return time.Now()
 }
@@ -42,7 +42,7 @@ func (t *sessionTickets) issue(scope ticketScope) string {
 			delete(t.issued, token)
 		}
 	}
-	token := randomToken()
+	token := RandomToken()
 	t.issued[token] = sessionTicket{expires: now.Add(sessionTicketLifetime), scope: scope}
 	return token
 }
@@ -55,7 +55,7 @@ func (t *sessionTickets) redeem(token string) (ticketScope, bool) {
 	ticket, ok := t.issued[token]
 	delete(t.issued, token)
 	if !ok || !t.now().Before(ticket.expires) {
-		return ticketPlain, false
+		return TicketPlain, false
 	}
 	return ticket.scope, true
 }

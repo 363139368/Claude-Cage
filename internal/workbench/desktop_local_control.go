@@ -63,7 +63,7 @@ func (s *Server) desktopLocalSnapshot() desktopLocalReply {
 	s.mu.Lock()
 	reply.Busy = s.closing || job.Running
 	s.mu.Unlock()
-	if len(s.mobileCLI.activeAccounts()) != 0 || (s.remote != nil && s.remote.isRemote()) {
+	if len(s.mobileCLI.activeAccounts()) != 0 || (s.remote != nil && s.remote.IsRemote()) {
 		reply.Busy = true
 	}
 	if reply.Busy {
@@ -81,7 +81,7 @@ func (s *Server) desktopLocalControl(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &request) {
 		return
 	}
-	if s.clientOnly || !equalSecret(request.Token, s.token) {
+	if s.clientOnly || !desktopclient.EqualSecret(request.Token, s.token) {
 		http.Error(w, "Launcher refused", http.StatusUnauthorized)
 		return
 	}

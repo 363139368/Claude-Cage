@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"archive/zip"
@@ -18,7 +18,7 @@ import (
 	"strings"
 )
 
-type localBrowserRoot struct{ Name, Path string }
+type LocalBrowserRoot struct{ Name, Path string }
 type localBrowserExtension struct {
 	ID                string   `json:"id"`
 	Name              string   `json:"name"`
@@ -39,7 +39,7 @@ type localBrowserProfile struct {
 	Extensions []localBrowserExtension `json:"extensions"`
 }
 
-func localBrowserRoots() []localBrowserRoot {
+func localBrowserRoots() []LocalBrowserRoot {
 	home, _ := os.UserHomeDir()
 	var base string
 	var locations []string
@@ -57,9 +57,9 @@ func localBrowserRoots() []localBrowserRoot {
 	if base == "" {
 		return nil
 	}
-	var roots []localBrowserRoot
+	var roots []LocalBrowserRoot
 	for i, name := range []string{"Microsoft Edge", "Google Chrome", "Brave", "Chromium"} {
-		roots = append(roots, localBrowserRoot{name, filepath.Join(base, filepath.FromSlash(locations[i]))})
+		roots = append(roots, LocalBrowserRoot{name, filepath.Join(base, filepath.FromSlash(locations[i]))})
 	}
 	return roots
 }
@@ -80,7 +80,7 @@ func browserDirectory(path string) bool {
 	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0
 }
 
-func scanLocalBrowserProfiles(roots []localBrowserRoot) []localBrowserProfile {
+func ScanLocalBrowserProfiles(roots []LocalBrowserRoot) []localBrowserProfile {
 	result := []localBrowserProfile{}
 	for _, root := range roots {
 		if !browserDirectory(root.Path) {
@@ -219,7 +219,7 @@ func scanLocalBrowserProfiles(roots []localBrowserRoot) []localBrowserProfile {
 							publicKey = ""
 						}
 					}
-					enabled, known := importedExtensionState(state.State, state.DisableReasons)
+					enabled, known := ImportedExtensionState(state.State, state.DisableReasons)
 					hosts := append([]string{}, manifest.Hosts...)
 					for _, content := range manifest.Content {
 						hosts = append(hosts, content.Matches...)
@@ -236,7 +236,7 @@ func scanLocalBrowserProfiles(roots []localBrowserRoot) []localBrowserProfile {
 }
 
 // Current Chromium records disable_reasons; older profiles also have state.
-func importedExtensionState(state *int, reasons json.RawMessage) (bool, bool) {
+func ImportedExtensionState(state *int, reasons json.RawMessage) (bool, bool) {
 	if len(reasons) > 0 && string(reasons) != "null" {
 		var list []json.RawMessage
 		if json.Unmarshal(reasons, &list) == nil {
@@ -253,7 +253,7 @@ func importedExtensionState(state *int, reasons json.RawMessage) (bool, bool) {
 	return false, false
 }
 
-func packageLocalExtension(extension localBrowserExtension) ([]byte, error) {
+func PackageLocalExtension(extension localBrowserExtension) ([]byte, error) {
 	if !extension.Compatible || !browserDirectory(extension.directory) {
 		return nil, errors.New("此扩展不支持导入")
 	}
@@ -326,10 +326,10 @@ func packageLocalExtension(extension localBrowserExtension) ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func (s *Server) localBrowserExtensions(w http.ResponseWriter, r *http.Request) {
-	profiles := scanLocalBrowserProfiles(localBrowserRoots())
+func (s *Endpoint) LocalBrowserExtensions(w http.ResponseWriter, r *http.Request) {
+	profiles := ScanLocalBrowserProfiles(localBrowserRoots())
 	if r.Method == http.MethodGet {
-		jsonReply(w, map[string]any{"profiles": profiles})
+		JSONReply(w, map[string]any{"profiles": profiles})
 		return
 	}
 	var input struct {
@@ -337,7 +337,7 @@ func (s *Server) localBrowserExtensions(w http.ResponseWriter, r *http.Request) 
 		ID      string `json:"id"`
 		Version string `json:"version"`
 	}
-	if !readJSON(w, r, &input) {
+	if !ReadJSON(w, r, &input) {
 		return
 	}
 	for _, profile := range profiles {
@@ -349,12 +349,12 @@ func (s *Server) localBrowserExtensions(w http.ResponseWriter, r *http.Request) 
 				continue
 			}
 			if extension.Version != input.Version {
-				requestError(w, errors.New("本机扩展已更新，请刷新清单"))
+				RequestError(w, errors.New("本机扩展已更新，请刷新清单"))
 				return
 			}
-			data, err := packageLocalExtension(extension)
+			data, err := PackageLocalExtension(extension)
 			if err != nil {
-				requestError(w, err)
+				RequestError(w, err)
 				return
 			}
 			w.Header().Set("Content-Type", "application/zip")

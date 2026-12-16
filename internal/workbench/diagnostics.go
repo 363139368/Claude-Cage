@@ -21,36 +21,13 @@ func (s *Server) diagnosticStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonReply(w, info)
 }
-func (s *Server) diagnosticEvent(w http.ResponseWriter, r *http.Request) {
-	if !s.diagnosticReports.admit(60, time.Minute, time.Now()) {
-		http.Error(w, "诊断上报过于频繁", http.StatusTooManyRequests)
-		return
-	}
 
-	var event struct {
-		Source  string `json:"source"`
-		Level   string `json:"level"`
-		Message string `json:"message"`
-	}
-	if !readJSON(w, r, &event, 32<<10) {
-		return
-	}
-	if event.Source != "frontend" && event.Source != "react" {
-		http.Error(w, "日志来源无效", 400)
-		return
-	}
-	if err := diagnostics.New(s.profile).Record(event.Level, event.Source, event.Message); err != nil {
-		http.Error(w, "诊断日志写入失败", 503)
-		return
-	}
-	jsonReply(w, map[string]bool{"ok": true})
-}
 func (s *Server) diagnosticExport(w http.ResponseWriter, r *http.Request) {
-	if !s.diagnosticMu.TryLock() {
+	if !s.clientState.DiagnosticMu.TryLock() {
 		http.Error(w, "正在导出另一份诊断包，请稍候", 409)
 		return
 	}
-	defer s.diagnosticMu.Unlock()
+	defer s.clientState.DiagnosticMu.Unlock()
 	guestState := "environment unavailable"
 	var guest []byte
 	if s.storageRecoveryStatus().Required {

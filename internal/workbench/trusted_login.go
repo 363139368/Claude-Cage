@@ -16,22 +16,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
-func (s *Server) hasTrustedView(r *http.Request) bool {
-	c, err := r.Cookie(s.cookieName() + "-desktop")
-	return err == nil && equalSecret(c.Value, desktopclient.TrustedViewProof(s.token))
-}
-
-func (s *Server) hasRemoteDesktopView(r *http.Request) bool {
-	c, err := r.Cookie(s.cookieName() + "-remote-desktop")
-	return err == nil && equalSecret(c.Value, desktopclient.RemoteDesktopProof(s.token))
-}
-
-// hasPluginControlView reports whether r comes from the local desktop window or
-// an SSH-authenticated desktop client gateway.
-func (s *Server) hasPluginControlView(r *http.Request) bool {
-	return s.hasTrustedView(r) || s.hasRemoteDesktopView(r)
-}
-
 func validTrustedID(id string) bool {
 	if id == "" {
 		return true
@@ -40,67 +24,12 @@ func validTrustedID(id string) bool {
 	return len(id) == 64 && err == nil
 }
 
-type trustedLoginRequest struct {
-	Action       string `json:"action"`
-	ConnectionID string `json:"connection_id,omitempty"`
-	Token        string `json:"token,omitempty"`
-	InstanceID   string `json:"instance_id,omitempty"`
-	Password     string `json:"password,omitempty"`
-}
-
-// Domain errors travel as data through the authenticated launcher client, which
-// deliberately discards HTTP error bodies. Neither credential reaches the web UI.
-type trustedLoginReply struct {
-	Error string `json:"error,omitempty"`
-}
-
-func (d *desktopGateway) trustedLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "需要 POST 请求", 405)
-		return
-	}
-	var in trustedLoginRequest
-	if !readJSON(w, r, &in) {
-		return
-	}
-	d.change.Lock()
-	defer d.change.Unlock()
-	session, remote, err := d.acquire(in.ConnectionID)
-	local, ok := d.local.(*desktopLocal)
-	if err != nil || remote || !ok {
-		http.Error(w, "请返回当前本机工作台", 409)
-		return
-	}
-	c, err := desktopclient.OpenController(local.profile)
-	if err != nil {
-		http.Error(w, "本机后台无法连接", 503)
-		return
-	}
-	defer c.Close()
-	if c.Origin != session.Origin {
-		http.Error(w, "本机后台已切换", 409)
-		return
-	}
-	in.Token, in.InstanceID = c.Record.Token, session.Manifest.InstanceID
-	var reply trustedLoginReply
-	status, err := c.CallContext(r.Context(), "POST", "/api/desktop-local/trusted-login", in, &reply)
-	if err != nil || status != http.StatusOK {
-		http.Error(w, "本机后台未接受登录请求，请确认已更新 Cage", 409)
-		return
-	}
-	if reply.Error != "" {
-		http.Error(w, reply.Error, 409)
-		return
-	}
-	jsonReply(w, map[string]bool{"ok": true})
-}
-
 func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
-	var in trustedLoginRequest
+	var in desktopclient.TrustedLoginRequest
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if s.account == nil || !equalSecret(in.Token, s.token) || in.InstanceID != s.instanceID {
+	if s.account == nil || !desktopclient.EqualSecret(in.Token, s.token) || in.InstanceID != s.instanceID {
 		http.Error(w, "Launcher refused", http.StatusUnauthorized)
 		return
 	}
@@ -111,7 +40,7 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	defer finish()
 	if in.Action == "create" {
-		jsonReply(w, trustedLoginReply{Error: "请先注册 Cage 用户名和密码，再开始安装"})
+		jsonReply(w, desktopclient.TrustedLoginReply{Error: "请先注册 Cage 用户名和密码，再开始安装"})
 		return
 	}
 	base, err := os.UserConfigDir()
@@ -124,7 +53,7 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.account.trustedLogin(in.Action, in.Password, filepath.Join(base, "Cage", "trusted-local"))
 	}
-	reply := trustedLoginReply{}
+	reply := desktopclient.TrustedLoginReply{}
 	if err != nil {
 		reply.Error = err.Error()
 	}

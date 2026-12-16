@@ -4,20 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
-	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
-	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
-)
 
-const (
-	jobInitiatorHeader  = "X-Cage-Initiator"
-	jobInitiatorAgent   = "agent"
-	jobInitiatorDesktop = "desktop"
-	jobInitiatorSetup   = "setup"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
+	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
 
 // Detailed node diagnostics stay in proxy.status, out of every status poll.
@@ -381,7 +376,7 @@ func (m *jobManager) close() {
 	m.closed = true
 	if m.cancel != nil {
 		if m.cancelBy == "" {
-			m.cancelBy = jobInitiatorDesktop
+			m.cancelBy = desktopclient.JobInitiatorDesktop
 		}
 		m.cancel()
 	}

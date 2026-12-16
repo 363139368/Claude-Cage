@@ -19,22 +19,8 @@ import (
 
 type ControllerIdentity = desktopclient.ControllerIdentity
 
-func (s *Server) launcherAuthenticated(w http.ResponseWriter, r *http.Request) bool {
-	var input struct {
-		Token string `json:"token"`
-	}
-	if !readJSON(w, r, &input) {
-		return false
-	}
-	if !equalSecret(input.Token, s.token) {
-		http.Error(w, "Launcher refused", http.StatusUnauthorized)
-		return false
-	}
-	return true
-}
-
 func (s *Server) handoff(w http.ResponseWriter, r *http.Request) {
-	if !s.launcherAuthenticated(w, r) {
+	if !s.endpoint().LauncherAuthenticated(w, r) {
 		return
 	}
 	if !s.op.TryLock() {

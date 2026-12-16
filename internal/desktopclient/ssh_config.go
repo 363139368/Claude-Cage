@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"net/http"
@@ -9,7 +9,7 @@ import (
 
 // This handler is reached through the ordinary local session/Origin boundary.
 // No caller-supplied path, raw config, private key, or command is accepted.
-func (s *Server) clientSSHConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) clientSSHConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "请求方法不支持", http.StatusMethodNotAllowed)
@@ -19,16 +19,16 @@ func (s *Server) clientSSHConfig(w http.ResponseWriter, r *http.Request) {
 		Aliases  []string `json:"aliases"`
 		Revision string   `json:"revision"`
 	}
-	if r.Method == http.MethodPost && !readJSON(w, r, &input) {
+	if r.Method == http.MethodPost && !ReadJSON(w, r, &input) {
 		return
 	}
 	preview, err := remotehost.ReadSSHConfig()
 	if err != nil {
-		requestError(w, err)
+		RequestError(w, err)
 		return
 	}
 	if r.Method == http.MethodGet {
-		jsonReply(w, preview)
+		JSONReply(w, preview)
 		return
 	}
 	if input.Revision == "" || input.Revision != preview.Revision {
@@ -55,10 +55,10 @@ func (s *Server) clientSSHConfig(w http.ResponseWriter, r *http.Request) {
 		seen[key] = true
 		selected = append(selected, p)
 	}
-	added, err := s.remote.store.ImportSSHHosts(selected)
+	added, err := s.Remote.Store.ImportSSHHosts(selected)
 	if err != nil {
-		requestError(w, err)
+		RequestError(w, err)
 		return
 	}
-	jsonReply(w, map[string]any{"imported": added, "skipped": len(selected) - len(added)})
+	JSONReply(w, map[string]any{"imported": added, "skipped": len(selected) - len(added)})
 }

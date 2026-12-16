@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -12,65 +12,62 @@ import (
 	"sync"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktop"
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
-type remoteGateway struct {
+type Gateway struct {
 	mu             sync.Mutex
 	remote         bool
-	clientOnly     bool
-	clientShares   map[string]*clientProjectGrant
+	ClientOnly     bool
+	ClientShares   map[string]*clientProjectGrant
 	pluginServices *remotePluginSessionServices
 	approvalAsk    func(context.Context, string, string) (desktop.Scope, bool)
-	uiApprovalAsk  func(context.Context, uiApprovalRequest) (desktop.Scope, bool)
-	store          *remotehost.Store
-	manager        *remotehost.Manager
-	desktop        *desktopGateway
+	UIApprovalAsk  func(context.Context, UIApprovalRequest) (desktop.Scope, bool)
+	Store          *remotehost.Store
+	Manager        *remotehost.Manager
+	Desktop        *DesktopGateway
 }
 
-func newRemoteGateway(profile string) *remoteGateway {
+func NewGateway(profile string) *Gateway {
 	store := remotehost.NewStore(profile)
-	return &remoteGateway{store: store, manager: remotehost.NewManager(store)}
+	return &Gateway{Store: store, Manager: remotehost.NewManager(store)}
 }
 
-func (g *remoteGateway) close() {
-	if g.desktop != nil {
-		g.desktop.close()
+func (g *Gateway) Close() {
+	if g.Desktop != nil {
+		g.Desktop.Close()
 	}
-	_ = g.manager.Close()
-	g.drainClosedClientShares()
+	_ = g.Manager.Close()
+	g.DrainClosedClientShares()
 	g.closeRemotePluginServices()
 }
 
-func (g *remoteGateway) isRemote() bool {
+func (g *Gateway) IsRemote() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.remote
 }
 
-func (g *remoteGateway) setRemote(remote bool) {
+func (g *Gateway) SetRemote(remote bool) {
 	g.mu.Lock()
 	g.remote = remote
 	g.mu.Unlock()
 }
 
-type ClientContext = desktopclient.ClientContext
-
-func (g *remoteGateway) context() ClientContext {
-	if g.desktop != nil {
-		return g.desktop.context()
+func (g *Gateway) Context() ClientContext {
+	if g.Desktop != nil {
+		return g.Desktop.Context()
 	}
 	result := ClientContext{Mode: "local", ConnectionID: "local", ClientPlatform: runtime.GOOS, ServerPlatform: runtime.GOOS}
-	result.ClientOnly = g.clientOnly
-	result.State = g.manager.Snapshot()
-	if !g.isRemote() {
+	result.ClientOnly = g.ClientOnly
+	result.State = g.Manager.Snapshot()
+	if !g.IsRemote() {
 		return result
 	}
 	result.Mode, result.ConnectionID = "remote", result.State.ConnectionID
 	result.HostID, result.InstanceID = result.State.HostID, result.State.InstanceID
 	result.ServerPlatform = "linux"
-	if hosts, err := g.store.List(); err == nil {
+	if hosts, err := g.Store.List(); err == nil {
 		for _, host := range hosts {
 			if host.ID == result.HostID {
 				result.Name = host.Name
@@ -88,8 +85,8 @@ func (g *remoteGateway) context() ClientContext {
 	return result
 }
 
-func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
-	g := s.remote
+func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
+	g := s.Remote
 	if g == nil {
 		http.Error(w, "远程连接服务不可用", 503)
 		return
@@ -100,7 +97,7 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "browser-extensions" && (r.Method == http.MethodGet || r.Method == http.MethodPost) {
-		s.localBrowserExtensions(w, r)
+		s.LocalBrowserExtensions(w, r)
 		return
 	}
 	if path == "project-shares" || strings.HasPrefix(path, "project-shares/") {
@@ -112,27 +109,27 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "commit" || path == "disconnect" || path == "local" {
-		defer g.drainClosedClientShares()
+		defer g.DrainClosedClientShares()
 		defer g.drainClosedRemotePluginServices()
 	}
-	if g.desktop != nil && g.desktop.handle(path, w, r) {
+	if g.Desktop != nil && g.Desktop.handle(path, w, r) {
 		return
 	}
 	switch {
 	case r.Method == "GET" && path == "context":
-		jsonReply(w, g.context())
+		JSONReply(w, g.Context())
 	case r.Method == "GET" && path == "connection":
-		jsonReply(w, g.context().State)
+		JSONReply(w, g.Context().State)
 	case r.Method == "GET" && path == "hosts":
-		hosts, err := g.store.List()
+		hosts, err := g.Store.List()
 		if err != nil {
-			requestError(w, err)
+			RequestError(w, err)
 			return
 		}
-		jsonReply(w, map[string]any{"hosts": hosts})
+		JSONReply(w, map[string]any{"hosts": hosts})
 	case (r.Method == "POST" && path == "hosts") || (r.Method == "PUT" && strings.HasPrefix(path, "hosts/")):
 		var host remotehost.HostProfile
-		if !readJSON(w, r, &host) {
+		if !ReadJSON(w, r, &host) {
 			return
 		}
 		if r.Method == "PUT" {
@@ -140,90 +137,90 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		} else {
 			host.ID = ""
 		}
-		if g.desktop != nil {
-			g.desktop.change.Lock()
-			defer g.desktop.change.Unlock()
+		if g.Desktop != nil {
+			g.Desktop.change.Lock()
+			defer g.Desktop.change.Unlock()
 		}
 		if host.ID != "" && g.hostInUse(host.ID) {
 			http.Error(w, "请先断开这台主机，再修改连接配置", 409)
 			return
 		}
-		saved, err := g.store.Upsert(host)
+		saved, err := g.Store.Upsert(host)
 		if err != nil {
-			requestError(w, err)
+			RequestError(w, err)
 			return
 		}
-		jsonReply(w, saved)
+		JSONReply(w, saved)
 	case r.Method == "DELETE" && strings.HasPrefix(path, "hosts/"):
 		id := strings.TrimPrefix(path, "hosts/")
-		if g.desktop != nil {
-			g.desktop.change.Lock()
-			defer g.desktop.change.Unlock()
+		if g.Desktop != nil {
+			g.Desktop.change.Lock()
+			defer g.Desktop.change.Unlock()
 		}
 		if g.hostInUse(id) {
 			http.Error(w, "请先断开这台主机，再删除本机连接配置", 409)
 			return
 		}
-		if err := g.store.Delete(id); err != nil {
-			requestError(w, err)
+		if err := g.Store.Delete(id); err != nil {
+			RequestError(w, err)
 			return
 		}
-		jsonReply(w, map[string]bool{"ok": true})
+		JSONReply(w, map[string]bool{"ok": true})
 	case r.Method == "POST" && path == "connect":
 		var input struct {
 			HostID     string `json:"host_id"`
 			Deploy     bool   `json:"deploy,omitempty"`
 			Passphrase string `json:"passphrase"`
 		}
-		if !readJSON(w, r, &input) {
+		if !ReadJSON(w, r, &input) {
 			return
 		}
 		secret := []byte(input.Passphrase)
 		input.Passphrase = ""
-		state, err := g.manager.Connect(input.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: input.Deploy})
+		state, err := g.Manager.Connect(input.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: input.Deploy})
 		clear(secret)
 		if err != nil {
 			clear(secret)
-			requestError(w, err)
+			RequestError(w, err)
 			return
 		}
-		g.setRemote(true)
+		g.SetRemote(true)
 		w.WriteHeader(http.StatusAccepted)
-		jsonReply(w, state)
+		JSONReply(w, state)
 	case r.Method == "POST" && (path == "disconnect" || path == "local"):
-		if path == "local" && g.clientOnly {
+		if path == "local" && g.ClientOnly {
 			http.Error(w, "轻量客户端仅连接远程环境", 409)
 			return
 		}
 		var input struct {
 			ConnectionID string `json:"connection_id"`
 		}
-		if !readJSON(w, r, &input) {
+		if !ReadJSON(w, r, &input) {
 			return
 		}
-		if err := g.manager.Disconnect(input.ConnectionID); err != nil {
-			requestError(w, err)
+		if err := g.Manager.Disconnect(input.ConnectionID); err != nil {
+			RequestError(w, err)
 			return
 		}
 		if path == "local" {
-			g.setRemote(false)
+			g.SetRemote(false)
 		}
-		jsonReply(w, g.context())
+		JSONReply(w, g.Context())
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-func (g *remoteGateway) hostInUse(id string) bool {
-	c := g.context()
+func (g *Gateway) hostInUse(id string) bool {
+	c := g.Context()
 	inUse := func(state remotehost.ConnectionState) bool {
 		return state.HostID == id && (state.State == "connecting" || state.State == "connected")
 	}
 	return inUse(c.State) || (c.Candidate != nil && inUse(c.Candidate.Connection))
 }
 
-func requestConnection(r *http.Request) string {
-	if value := r.Header.Get(desktopclient.ConnectionHeader); value != "" {
+func RequestConnection(r *http.Request) string {
+	if value := r.Header.Get(ConnectionHeader); value != "" {
 		return value
 	}
 	return r.URL.Query().Get("connection")
@@ -232,19 +229,19 @@ func requestConnection(r *http.Request) string {
 // routeRemote runs after local Host/Origin/session authentication and before
 // the local account gate. Only business API requests cross SSH: neither the
 // remote server's scripts nor its bootstrap/update routes enter the client.
-func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
-	if s.remote == nil || !strings.HasPrefix(r.URL.Path, "/api/") {
+func (s *Endpoint) RouteRemote(w http.ResponseWriter, r *http.Request) bool {
+	if s.Remote == nil || !strings.HasPrefix(r.URL.Path, "/api/") {
 		return false
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/client/") {
-		s.clientRequest(w, r)
+		s.ClientRequest(w, r)
 		return true
 	}
 	switch r.URL.Path {
 	case "/api/session", "/api/launch", "/api/handoff":
 		return false
 	case "/api/remote/manifest":
-		if s.remote.desktop != nil {
+		if s.Remote.Desktop != nil {
 			http.NotFound(w, r)
 			return true
 		}
@@ -256,20 +253,20 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 	var session *remotehost.Session
 	remote := true
 	var err error
-	if desktop := s.remote.desktop; desktop != nil {
-		session, remote, err = desktop.acquire(requestConnection(r))
-	} else if !s.remote.isRemote() {
-		if s.clientOnly && r.URL.Path != "/api/diagnostics/events" {
+	if desktop := s.Remote.Desktop; desktop != nil {
+		session, remote, err = desktop.acquire(RequestConnection(r))
+	} else if !s.Remote.IsRemote() {
+		if s.ClientOnly && r.URL.Path != "/api/diagnostics/events" {
 			http.Error(w, "请先连接远程主机", 409)
 			return true
 		}
-		if id := requestConnection(r); id != "" && id != "local" {
+		if id := RequestConnection(r); id != "" && id != "local" {
 			http.Error(w, "连接已经切换，请重新打开当前工作台", 409)
 			return true
 		}
 		return false
 	} else {
-		session, err = s.remote.manager.Acquire(requestConnection(r))
+		session, err = s.Remote.Manager.Acquire(RequestConnection(r))
 	}
 	// The local transport authenticates to its controller on behalf of the
 	// gateway. Check the requesting window before forwarding that credential.
@@ -281,11 +278,11 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		http.NotFound(w, r)
 		return true
 	}
-	if remote && r.Method == http.MethodPost && (r.URL.Path == "/api/host-tools" || r.URL.Path == "/api/host-tools/sync" || r.URL.Path == "/api/host-tools/drafts/install" || r.URL.Path == "/api/host-tools/drafts/discard") && !s.hasTrustedView(r) {
+	if remote && r.Method == http.MethodPost && (r.URL.Path == "/api/host-tools" || r.URL.Path == "/api/host-tools/sync" || r.URL.Path == "/api/host-tools/drafts/install" || r.URL.Path == "/api/host-tools/drafts/discard") && !s.HasTrustedView(r) {
 		http.Error(w, "请在本机 Cage 窗口管理远程插件", http.StatusForbidden)
 		return true
 	}
-	if r.URL.Path == "/api/agent-awake" && (remote || r.Method == http.MethodPost && !s.hasTrustedView(r)) {
+	if r.URL.Path == "/api/agent-awake" && (remote || r.Method == http.MethodPost && !s.HasTrustedView(r)) {
 		http.Error(w, "请切换到本机 Mac 环境管理 Agent 防休眠", http.StatusForbidden)
 		return true
 	}
@@ -298,14 +295,14 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if remote && session != nil {
-		s.remote.ensureRemotePluginServices(session, s.remote.context().Name, s.hostViewProfile())
+		s.Remote.ensureRemotePluginServices(session, s.Remote.Context().Name, s.HostViewProfile())
 	}
 	if r.URL.Path == "/api/diagnostics/export" {
-		if !s.diagnosticMu.TryLock() {
+		if !s.DiagnosticMu.TryLock() {
 			http.Error(w, "正在导出另一份诊断包，请稍候", http.StatusConflict)
 			return true
 		}
-		defer s.diagnosticMu.Unlock()
+		defer s.DiagnosticMu.Unlock()
 	}
 	if remote && strings.HasPrefix(r.URL.Path, "/api/mobile/") {
 		http.Error(w, "手机只连接当前电脑的 Cage 环境", http.StatusForbidden)
@@ -316,12 +313,12 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if remote && r.Method == "GET" && r.URL.Path == "/api/browser/files/saved" {
-		profile, err := desktopclient.ClientDownloadProfile(s.profile, ClientContext{Mode: "remote", InstanceID: session.Ref.InstanceID})
+		profile, err := ClientDownloadProfile(s.Profile, ClientContext{Mode: "remote", InstanceID: session.Ref.InstanceID})
 		if err != nil {
-			requestError(w, err)
+			RequestError(w, err)
 			return true
 		}
-		serveSavedDownloads(w, profile)
+		ServeSavedDownloads(w, profile)
 		return true
 	}
 	target, err := url.Parse(session.Origin)
@@ -338,7 +335,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = target.Host
-			p.Out.Header.Del(desktopclient.ConnectionHeader)
+			p.Out.Header.Del(ConnectionHeader)
 			query := p.Out.URL.Query()
 			query.Del("connection")
 			p.Out.URL.RawQuery = query.Encode()
@@ -349,15 +346,15 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 			response.Header.Del("Access-Control-Allow-Origin")
 			response.Header.Set("X-Content-Type-Options", "nosniff")
 			if response.StatusCode == http.StatusOK && response.Request.URL.Path == "/api/diagnostics/export" && strings.HasPrefix(response.Header.Get("Content-Type"), "application/zip") {
-				return s.addDesktopDiagnosticResponse(response)
+				return s.AddDesktopDiagnosticResponse(response)
 			}
 			if response.StatusCode >= 300 && response.StatusCode < 400 {
 				return errors.New("remote redirects are refused")
 			}
-			if downloadID := strings.TrimSuffix(strings.TrimPrefix(response.Request.URL.Path, "/api/browser/files/downloads/"), "/content"); strings.HasSuffix(response.Request.URL.Path, "/content") && desktopclient.BrowserFileID.MatchString(downloadID) {
+			if downloadID := strings.TrimSuffix(strings.TrimPrefix(response.Request.URL.Path, "/api/browser/files/downloads/"), "/content"); strings.HasSuffix(response.Request.URL.Path, "/content") && BrowserFileID.MatchString(downloadID) {
 				name := "download"
 				_, parameters, err := mime.ParseMediaType(response.Header.Get("Content-Disposition"))
-				if err == nil && desktopclient.BrowserDownloadName(parameters["filename"]) {
+				if err == nil && BrowserDownloadName(parameters["filename"]) {
 					name = parameters["filename"]
 				}
 				response.Header.Set("Content-Type", "application/octet-stream")
@@ -372,11 +369,11 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 				switch contentType {
 				case "application/json", "text/plain", "text/event-stream", "application/octet-stream", "application/zip", "image/png", "image/jpeg", "image/webp":
 				case "image/svg+xml":
-					if r.Method != http.MethodGet || r.URL.Path != hostPluginIconPath || response.StatusCode != http.StatusOK {
+					if r.Method != http.MethodGet || r.URL.Path != HostPluginIconPath || response.StatusCode != http.StatusOK {
 						return errors.New("remote SVG is only allowed for plugin icons")
 					}
 					// The gateway strips upstream policies. Apply our own sandbox to the icon.
-					response.Header.Set("Content-Security-Policy", hostPluginIconCSP)
+					response.Header.Set("Content-Security-Policy", HostPluginIconCSP)
 				default:
 					return errors.New("remote active content is refused")
 				}

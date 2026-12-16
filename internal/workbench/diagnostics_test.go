@@ -145,9 +145,9 @@ func TestTaskPanicRecordsFailureBeforeProcessExit(t *testing.T) {
 
 func TestDiagnosticExportBusyAndManifest(t *testing.T) {
 	s := testServer(t)
-	s.diagnosticMu.Lock()
+	s.clientState.DiagnosticMu.Lock()
 	w := request(s, "GET", "/api/diagnostics/export", "", "", true)
-	s.diagnosticMu.Unlock()
+	s.clientState.DiagnosticMu.Unlock()
 	if w.Code != 409 {
 		t.Fatal("parallel bundle generation allowed")
 	}

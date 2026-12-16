@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"net/http"
@@ -7,22 +7,22 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/uilocale"
 )
 
-func (s *Server) interfaceLanguage(w http.ResponseWriter, r *http.Request) {
-	profile := s.profile
-	if s.appUpdateConfigPath != "" {
-		profile = filepath.Dir(s.appUpdateConfigPath)
+func (s *Endpoint) InterfaceLanguage(w http.ResponseWriter, r *http.Request) {
+	profile := s.Profile
+	if s.AppUpdateConfigPath != "" {
+		profile = filepath.Dir(s.AppUpdateConfigPath)
 	}
 	path := filepath.Join(profile, uilocale.PreferenceFile)
 	var pref uilocale.Preference
 	if r.Method == http.MethodPost {
-		if !readJSON(w, r, &pref, 1024) {
+		if !ReadJSON(w, r, &pref, 1024) {
 			return
 		}
 		if !uilocale.Valid(pref.Language) {
 			http.Error(w, "请选择支持的界面语言。", http.StatusBadRequest)
 			return
 		}
-		if err := writePrivate(path, pref); err != nil {
+		if err := WritePrivate(path, pref); err != nil {
 			http.Error(w, "无法保存界面语言，请重试。", http.StatusInternalServerError)
 			return
 		}
@@ -30,7 +30,7 @@ func (s *Server) interfaceLanguage(w http.ResponseWriter, r *http.Request) {
 		pref = uilocale.Load(profile)
 	}
 	system := uilocale.Host()
-	jsonReply(w, struct {
+	JSONReply(w, struct {
 		uilocale.Preference
 		Active string `json:"active"`
 		System string `json:"system"`

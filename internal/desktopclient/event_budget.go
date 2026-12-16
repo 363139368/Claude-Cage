@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"sync"
@@ -14,7 +14,7 @@ type eventBudget struct {
 	count   int
 }
 
-func (b *eventBudget) admit(limit int, window time.Duration, now time.Time) bool {
+func (b *eventBudget) Admit(limit int, window time.Duration, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if now.Sub(b.started) > window {

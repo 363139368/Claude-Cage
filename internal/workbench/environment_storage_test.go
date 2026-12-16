@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 func TestStorageFirstSelectionAndMigrationThroughWorkbench(t *testing.T) {
@@ -47,7 +48,7 @@ func TestStorageFirstSelectionAndMigrationThroughWorkbench(t *testing.T) {
 		t.Fatal(location, real, err)
 	}
 	for _, path := range []string{target, filepath.Dir(target), filepath.Join(target, "state")} {
-		if _, err := validateWorkspace(path, s.profile); err == nil {
+		if _, err := desktopclient.ValidateWorkspace(path, s.profile); err == nil {
 			t.Fatal("environment storage exposed as project", path)
 		}
 	}
@@ -101,13 +102,13 @@ func TestStorageFirstSelectionAndMigrationThroughWorkbench(t *testing.T) {
 func TestStorageChangeIsLocalAndRequiresUnlockedSession(t *testing.T) {
 	s := testServer(t)
 	const endpoint = "/api/environment/storage"
-	s.remote = newRemoteGateway(s.profile)
-	defer s.remote.manager.Close()
-	s.remote.setRemote(true)
+	s.remote = desktopclient.NewGateway(s.profile)
+	defer s.remote.Manager.Close()
+	s.remote.SetRemote(true)
 	if r := request(s, "POST", endpoint, s.origin, "{}", true); r.Code != http.StatusForbidden {
 		t.Fatal("remote connection routed a storage request", r.Code)
 	}
-	s.remote.setRemote(false)
+	s.remote.SetRemote(false)
 	s.account.lock()
 	if r := request(s, "POST", endpoint, s.origin, "{}", true); r.Code != http.StatusLocked {
 		t.Fatal("locked user could change storage", r.Code)

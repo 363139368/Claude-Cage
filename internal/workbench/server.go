@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,9 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,6 +35,7 @@ import (
 )
 
 type Server struct {
+	clientState                                      desktopclient.State
 	shellLoginWatch                                  shellLoginWatchState
 	desktopCatalogRevision                           atomic.Uint64
 	desktopLoginWatch                                desktopWatchState
@@ -48,7 +46,6 @@ type Server struct {
 	mobileDesktopGuestFiles                          func(context.Context, string, string, io.Reader, string) (map[string]any, error)
 	browserViews                                     displayViewDemand
 	desktopStatus                                    desktopStatusCache
-	agentNativeQueue                                 agentNativeQueue
 	clipboardSelections                              clipboardSelections
 	clipboardCancel                                  context.CancelFunc
 	clipboardDone                                    chan struct{}
@@ -61,7 +58,7 @@ type Server struct {
 	desktopEntry                                     bool
 	appUpdateConfigPath                              string
 	windowOwners                                     map[int]bool
-	remote                                           *remoteGateway
+	remote                                           *desktopclient.Gateway
 	account                                          *localAccount
 	identity                                         ControllerIdentity
 	guestManifest                                    *cage.GuestManifest
@@ -75,10 +72,7 @@ type Server struct {
 	tokenUsage                                       tokenUsageService
 	accountNetworks                                  accountNetworks
 	favoriteStore                                    favoriteStore
-	diagnosticMu                                     sync.Mutex
-	diagnosticReports                                eventBudget
 	guestThemeMu                                     sync.Mutex
-	tickets                                          sessionTickets
 	browserControl                                   *browserClient
 	browserTabOpens                                  int
 	browserTabOpenSince                              time.Time
@@ -120,10 +114,9 @@ type Server struct {
 	hostToolsRemoved                                 bool
 	hostMarket                                       hostMarketCache
 	hostMarketStats                                  hostMarketStatsCache
-	hostGrants                                       *hostGrants
+	hostGrants                                       *desktopclient.HostGrants
 	hostToolsConfigMu                                sync.Mutex
 	hostGrantsOnce                                   sync.Once
-	uiApprovals                                      uiApprovalBroker
 	remoteApprovals                                  remoteApprovalHub
 	clientBridge                                     serverClientPluginBridge
 	// pluginSettingsMu serializes reading and writing plugin-settings.json.
@@ -179,9 +172,6 @@ type Server struct {
 
 func randomToken() string { return desktopclient.RandomToken() }
 
-func equalSecret(a, b string) bool {
-	return len(a) > 0 && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
-}
 func Serve(configPath string) error { return serve(configPath, false, "") }
 
 func ServeClient(configPath string) error { return serve(configPath, true, "") }
@@ -250,14 +240,14 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		if err = importDesktopConnections(filepath.Dir(fullConfigPath), profile); err != nil {
 			return err
 		}
-		s.remote = newDesktopGateway(profile, NewDesktopLocalController(fullConfigPath, exe))
+		s.remote = desktopclient.NewDesktopGateway(profile, NewDesktopLocalController(fullConfigPath, exe))
 	} else {
-		s.remote = newRemoteGateway(profile)
-		s.remote.clientOnly = clientOnly
+		s.remote = desktopclient.NewGateway(profile)
+		s.remote.ClientOnly = clientOnly
 	}
-	s.remote.uiApprovalAsk = s.uiApprovals.ask
-	defer s.uiApprovals.close()
-	defer s.remote.close()
+	s.remote.UIApprovalAsk = s.clientState.UIApprovals.Ask
+	defer s.clientState.UIApprovals.Close()
+	defer s.remote.Close()
 	if workload {
 		if err = cage.RecoverStorage(context.Background(), profile, nil); err != nil {
 			s.failStorageRecovery(err)
@@ -277,7 +267,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 			s.preferences.AutoLanguage = false
 			_ = json.Unmarshal(b, &s.preferences)
 		} else if os.IsNotExist(e) {
-			s.preferences.HostPluginsOff = hostCommandsPlugin
+			s.preferences.HostPluginsOff = desktopclient.HostCommandsPlugin
 		}
 		if !s.storageRecoveryStatus().Required {
 			if err = s.prepareEnvironment(); err != nil {
@@ -374,12 +364,12 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	return err
 }
 func (s *Server) handler() http.Handler {
-	mux := newDiscoverableMux()
+	mux := desktopclient.NewDiscoverableMux()
 	mux.HandleFunc("GET /api/agent/routes", func(w http.ResponseWriter, r *http.Request) {
-		jsonReply(w, mux.routes())
+		jsonReply(w, mux.Routes())
 	})
 	s.agentRoutes(mux)
-	s.agentNativeRoutes(mux)
+	s.endpoint().AgentNativeRoutes(mux)
 	s.mobileCLIRoutes(mux)
 	s.mobileSurfaceRoutes(mux)
 	mux.HandleFunc("GET /api/agent-awake", s.agentAwakeSettings)
@@ -398,7 +388,7 @@ func (s *Server) handler() http.Handler {
 		if !readJSON(w, r, &input) {
 			return
 		}
-		if !equalSecret(input.Token, s.token) {
+		if !desktopclient.EqualSecret(input.Token, s.token) {
 			http.Error(w, "Launcher refused", http.StatusUnauthorized)
 			return
 		}
@@ -408,18 +398,18 @@ func (s *Server) handler() http.Handler {
 			http.Error(w, "Launcher refused", http.StatusBadRequest)
 			return
 		}
-		scope := ticketPlain
+		scope := desktopclient.TicketPlain
 		switch {
 		case input.RemoteDesktop:
-			scope = ticketRemoteDesktop
+			scope = desktopclient.TicketRemoteDesktop
 		case input.TrustedView:
-			scope = ticketTrustedView
+			scope = desktopclient.TicketTrustedView
 		}
-		ticket := s.issueScopedTicket(scope)
+		ticket := s.endpoint().IssueScopedTicket(scope)
 		jsonReply(w, desktopclient.LaunchResponse{ConfigPath: s.configPath, ClientOnly: s.clientOnly, DesktopGateway: s.desktopEntry, SessionID: desktopclient.DesktopSessionID(), URL: s.origin + "/?launch=" + randomToken()[:8] + "#" + ticket, Controller: s.identity})
 	})
 	if s.desktopEntry || s.clientOnly {
-		mux.HandleFunc("POST /api/handoff", s.handoffEntry)
+		mux.HandleFunc("POST /api/handoff", s.endpoint().HandoffEntry)
 	} else {
 		mux.HandleFunc("POST /api/handoff", s.handoff)
 		mux.HandleFunc("POST /api/desktop-local/trusted-login", s.localTrustedLogin)
@@ -435,16 +425,16 @@ func (s *Server) handler() http.Handler {
 		if !readJSON(w, r, &v) {
 			return
 		}
-		scope, ok := s.consumeScopedTicket(v.Token)
+		scope, ok := s.endpoint().ConsumeScopedTicket(v.Token)
 		if !ok {
 			http.Error(w, "访问凭证无效，请从 Cage 应用重新打开。", http.StatusUnauthorized)
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		switch scope {
-		case ticketRemoteDesktop:
+		case desktopclient.TicketRemoteDesktop:
 			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-remote-desktop", Value: desktopclient.RemoteDesktopProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		case ticketTrustedView:
+		case desktopclient.TicketTrustedView:
 			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-desktop", Value: desktopclient.TrustedViewProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		}
 		jsonReply(w, map[string]bool{"ok": true})
@@ -457,7 +447,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/directories", s.projectDirectories)
 	mux.HandleFunc("POST /api/input", s.remoteInput)
 	mux.HandleFunc("GET /api/diagnostics", s.diagnosticStatus)
-	mux.HandleFunc("POST /api/diagnostics/events", s.diagnosticEvent)
+	mux.HandleFunc("POST /api/diagnostics/events", s.endpoint().DiagnosticEvent)
 	mux.HandleFunc("GET /api/diagnostics/export", s.diagnosticExport)
 	mux.HandleFunc("GET /api/claude-accounts", s.listClaudeAccounts)
 	mux.HandleFunc("POST /api/claude-accounts", s.mutateClaudeAccounts)
@@ -483,18 +473,18 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/host-tools/sync", s.getHostPluginSync)
 	mux.HandleFunc("POST /api/host-tools/sync", s.syncHostPlugin)
 	mux.HandleFunc("POST /api/host-tools/approvals/channel", s.remoteApprovalChannel)
-	mux.HandleFunc("GET /api/host-tools/approvals/events", s.hostApprovalEvents)
-	mux.HandleFunc("POST /api/host-tools/approvals/{id}", s.hostApprovalRespond)
+	mux.HandleFunc("GET /api/host-tools/approvals/events", s.endpoint().HostApprovalEvents)
+	mux.HandleFunc("POST /api/host-tools/approvals/{id}", s.endpoint().HostApprovalRespond)
 	mux.HandleFunc("POST /api/host-tools/client-bridge", s.remoteClientPluginBridge)
-	mux.HandleFunc("GET "+hostPluginIconPath, s.hostPluginIcon)
-	mux.HandleFunc("GET /api/client/about", s.appAbout)
-	mux.HandleFunc("POST /api/client/about", s.appAbout)
-	mux.HandleFunc("GET /api/client/language", s.interfaceLanguage)
-	mux.HandleFunc("POST /api/client/language", s.interfaceLanguage)
-	mux.HandleFunc("GET /api/client/notifications", s.notificationPreferences)
-	mux.HandleFunc("POST /api/client/notifications", s.notificationPreferences)
-	mux.HandleFunc("GET /api/client/approvals/events", s.hostApprovalEvents)
-	mux.HandleFunc("POST /api/client/approvals/{id}", s.hostApprovalRespond)
+	mux.HandleFunc("GET "+desktopclient.HostPluginIconPath, s.hostPluginIcon)
+	mux.HandleFunc("GET /api/client/about", s.endpoint().AppAbout)
+	mux.HandleFunc("POST /api/client/about", s.endpoint().AppAbout)
+	mux.HandleFunc("GET /api/client/language", s.endpoint().InterfaceLanguage)
+	mux.HandleFunc("POST /api/client/language", s.endpoint().InterfaceLanguage)
+	mux.HandleFunc("GET /api/client/notifications", s.endpoint().NotificationPreferences)
+	mux.HandleFunc("POST /api/client/notifications", s.endpoint().NotificationPreferences)
+	mux.HandleFunc("GET /api/client/approvals/events", s.endpoint().HostApprovalEvents)
+	mux.HandleFunc("POST /api/client/approvals/{id}", s.endpoint().HostApprovalRespond)
 	mux.HandleFunc("GET /api/notifications/events", s.notificationEvents)
 	mux.HandleFunc("POST /api/projects/open", s.openProject)
 	mux.HandleFunc("POST /api/projects/save", s.saveProject)
@@ -548,8 +538,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/browser/preferences", s.browserPreferences)
 	mux.HandleFunc("POST /api/browser/preferences", s.browserPreferences)
 	mux.HandleFunc("POST /api/browser/extensions/upload", s.browserExtensionUpload)
-	mux.HandleFunc("GET /api/client/browser-extensions", s.localBrowserExtensions)
-	mux.HandleFunc("POST /api/client/browser-extensions", s.localBrowserExtensions)
+	mux.HandleFunc("GET /api/client/browser-extensions", s.endpoint().LocalBrowserExtensions)
+	mux.HandleFunc("POST /api/client/browser-extensions", s.endpoint().LocalBrowserExtensions)
 	mux.HandleFunc("POST /api/browser/{action}", s.browser)
 	mux.HandleFunc("POST /api/input/image", s.imageInput)
 	mux.HandleFunc("POST /api/input/text", s.textInput)
@@ -615,7 +605,7 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src "+s.origin+hostViewPrefix+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src "+s.origin+desktopclient.HostViewPrefix+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		if (r.Method != "GET" && r.Method != "HEAD") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			if r.Header.Get("Origin") != s.origin {
 				http.Error(w, "Origin refused", 403)
@@ -624,8 +614,8 @@ func (s *Server) handler() http.Handler {
 		}
 		// A plugin's page belongs to the currently selected workload (local or
 		// sandbox-proxied from the active remote host), and sets its own headers.
-		if strings.HasPrefix(r.URL.Path, hostViewPrefix) {
-			if s.routeRemotePluginView(w, r) {
+		if strings.HasPrefix(r.URL.Path, desktopclient.HostViewPrefix) {
+			if s.endpoint().RouteRemotePluginView(w, r) {
 				return
 			}
 			s.servePluginView(w, r)
@@ -647,7 +637,7 @@ func (s *Server) handler() http.Handler {
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" && r.URL.Path != "/api/launch" && r.URL.Path != "/api/handoff" {
 			c, e := r.Cookie(s.cookieName())
-			if e != nil || !equalSecret(c.Value, s.session) {
+			if e != nil || !desktopclient.EqualSecret(c.Value, s.session) {
 				http.Error(w, "请从 Cage 应用重新打开工作台", 401)
 				return
 			}
@@ -670,17 +660,17 @@ func (s *Server) handler() http.Handler {
 			return
 		}
 		if r.URL.Path == "/api/host-cli" {
-			if s.desktopEntry || s.clientOnly || !equalSecret(r.Header.Get(hostCLIHeader), hostCLIProof(s.token)) {
+			if s.desktopEntry || s.clientOnly || !desktopclient.EqualSecret(r.Header.Get(hostCLIHeader), hostCLIProof(s.token)) {
 				http.Error(w, "Local CLI authentication required", http.StatusForbidden)
 				return
 			}
 		} else if strings.HasPrefix(r.URL.Path, "/api/mobile/") {
 			// Device trust is scoped to this host. Never forward a paired phone
 			// into a different host selected by the desktop SSH client.
-			if s.desktopEntry && !s.clientOnly && s.remote != nil && s.remote.desktop != nil && r.Header.Get(desktopclient.ConnectionHeader) != "" {
+			if s.desktopEntry && !s.clientOnly && s.remote != nil && s.remote.Desktop != nil && r.Header.Get(desktopclient.ConnectionHeader) != "" {
 				// The desktop's own viewer pins the selected local workload's
 				// connection generation. routeRemote checks the acquired target.
-				if s.routeRemote(w, r) {
+				if s.endpoint().RouteRemote(w, r) {
 					return
 				}
 			}
@@ -688,7 +678,7 @@ func (s *Server) handler() http.Handler {
 				http.Error(w, "请连接运行 Cage 环境的主机", http.StatusConflict)
 				return
 			}
-		} else if s.routeRemote(w, r) {
+		} else if s.endpoint().RouteRemote(w, r) {
 			return
 		}
 		ctx, finish, err := s.beginActivity(r.Context())
@@ -757,101 +747,15 @@ func (s *Server) handler() http.Handler {
 	})
 }
 func readJSON(w http.ResponseWriter, r *http.Request, v any, limits ...int64) bool {
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-		http.Error(w, "需要 JSON 请求", 415)
-		return false
-	}
-	limit := int64(64 << 10)
-	if len(limits) > 0 {
-		limit = limits[0]
-	}
-	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
-	d.DisallowUnknownFields()
-	if err := d.Decode(v); err != nil {
-		http.Error(w, jsonRequestError(err), 400)
-		return false
-	}
-	var extra any
-	if d.Decode(&extra) != io.EOF {
-		http.Error(w, "请求格式无效：请求体只能包含一个 JSON 值", 400)
-		return false
-	}
-	return true
+	return desktopclient.ReadJSON(w, r, v, limits...)
 }
 
-// jsonRequestError names the offending field, never its value, so API and
-// Agent callers can correct a request.
-func jsonRequestError(err error) string {
-	const invalid = "请求格式无效"
-	var tooLarge *http.MaxBytesError
-	var typeErr *json.UnmarshalTypeError
-	var syntaxErr *json.SyntaxError
-	switch {
-	case errors.As(err, &tooLarge):
-		return fmt.Sprintf("%s：请求体超过 %d 字节", invalid, tooLarge.Limit)
-	case errors.As(err, &typeErr) && typeErr.Field != "":
-		return fmt.Sprintf("%s：字段 %s 应为%s", invalid, quoteJSONField(typeErr.Field), jsonKind(typeErr.Type))
-	case errors.As(err, &typeErr):
-		return invalid + "：请求体应为 JSON " + jsonKind(typeErr.Type)
-	case errors.As(err, &syntaxErr), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
-		return invalid + "：不是完整的 JSON"
-	}
-	// encoding/json reports unknown fields only as text.
-	if quoted, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-		if field, e := strconv.Unquote(quoted); e == nil {
-			return fmt.Sprintf("%s：不支持字段 %s", invalid, quoteJSONField(field))
-		}
-	}
-	return invalid
-}
+func jsonReply(w http.ResponseWriter, v any) { desktopclient.JSONReply(w, v) }
 
-func quoteJSONField(field string) string {
-	if r := []rune(field); len(r) > 64 {
-		field = string(r[:64]) + "…"
-	}
-	return strconv.Quote(field)
-}
+func requestError(w http.ResponseWriter, err error) { desktopclient.RequestError(w, err) }
 
-func jsonKind(t reflect.Type) string {
-	for t != nil && t.Kind() == reflect.Pointer {
-		t = t.Elem()
-	}
-	if t == nil {
-		return "其他类型"
-	}
-	switch t.Kind() {
-	case reflect.String:
-		return "字符串"
-	case reflect.Bool:
-		return "布尔值"
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
-		return "数字"
-	case reflect.Slice, reflect.Array:
-		return "数组"
-	case reflect.Map, reflect.Struct:
-		return "对象"
-	}
-	return "其他类型"
-}
-
-// Encode before writing, so a value JSON cannot represent becomes an error
-// response instead of an empty 200 that clients read as non-JSON output.
-func jsonReply(w http.ResponseWriter, v any) {
-	data, err := json.Marshal(v)
-	if err != nil {
-		diagnostics.Log("error", "api", "encode reply: "+err.Error())
-		http.Error(w, "响应编码失败", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_, _ = w.Write(append(data, '\n'))
-}
-func requestError(w http.ResponseWriter, err error) {
-	diagnostics.Log("error", "api", fmt.Sprintf("%v; cause=%v", err, errors.Unwrap(err)))
-	http.Error(w, err.Error(), http.StatusBadRequest)
-}
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	if requestInitiator(r) == jobInitiatorSetup {
+	if desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorSetup {
 		s.touchDesktopOnboarding()
 	}
 	if r.URL.Query().Get("view") == "runtime" {
@@ -907,7 +811,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	// environment_directory is the transfer folder used by existing layouts.
 	// The unlocked local agent needs the previous storage path for storage.set.
-	if requestInitiator(r) == jobInitiatorAgent && s.missingStorageDirectory != "" {
+	if desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorAgent && s.missingStorageDirectory != "" {
 		view["storage_missing_directory"] = s.missingStorageDirectory
 	}
 	if outage := s.interruptionStatusLocked(time.Now()); outage != nil {
@@ -1081,7 +985,7 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		// Keep the observed address out of errors, logs and diagnostics. Only
 		// the agent probe receives structured evidence on a failed lookup.
 		var lookup *exitpolicy.LocationLookupError
-		if requestInitiator(r) == jobInitiatorAgent && loc.IP != "" && errors.As(err, &lookup) {
+		if desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorAgent && loc.IP != "" && errors.As(err, &lookup) {
 			w.Header().Set(measuredIPHeader, loc.IP)
 			w.Header().Set(locationErrorHeader, lookup.Code)
 		}
@@ -1134,7 +1038,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	if requestInitiator(r) == jobInitiatorAgent && s.desktopOnboardingActive() {
+	if desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorAgent && s.desktopOnboardingActive() {
 		w.Header().Set("X-Cage-Recovery", desktopclient.AgentInitializationRecovery)
 		http.Error(w, "桌面端正在进行首次引导，请先在 Cage 窗口完成引导；如需由 Agent 继续，请先调用 initialization.set 并传入 {\"action\":\"release\"}", http.StatusConflict)
 		return
@@ -1152,7 +1056,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	input := request.guestInstallRequest
 	rebuild := request.ResetDiskToken != ""
 	if rebuild {
-		if !s.hasTrustedView(r) || requestConnection(r) != "local" || !equalSecret(request.ResetDiskToken, hostCLIProof(s.token)) {
+		if !s.hasTrustedView(r) || desktopclient.RequestConnection(r) != "local" || !desktopclient.EqualSecret(request.ResetDiskToken, hostCLIProof(s.token)) {
 			http.Error(w, "请从本机 Cage 终端命令确认重建虚拟磁盘", http.StatusForbidden)
 			return
 		}
@@ -1246,7 +1150,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 // startAfterSettingAside is only offered in the Cage window, where the user
 // confirmed that the old environment is moved aside.
 func (s *Server) startAfterSettingAside(w http.ResponseWriter, r *http.Request, input guestInstallRequest) {
-	if !s.hasTrustedView(r) || requestInitiator(r) == jobInitiatorAgent || !s.localVMStorage() {
+	if !s.hasTrustedView(r) || desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorAgent || !s.localVMStorage() {
 		http.Error(w, "请在本机 Cage 窗口确认保留旧 Ubuntu 环境并新建 Debian", http.StatusForbidden)
 		return
 	}
@@ -1281,7 +1185,7 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	initiator := requestInitiator(r)
+	initiator := desktopclient.RequestInitiator(r)
 	for _, name := range []string{cage.InstanceName(s.profile, s.environmentDir()), vmname.Building} {
 		if owner := cage.InstanceJobID(filepath.Join(s.profile, "state"), name); owner != "" {
 			_ = cage.RequestJobStop(s.profile, owner)
@@ -1297,33 +1201,4 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 		kind = "logout"
 	}
 	s.launchFrom(w, initiator, kind, s.stopEnvironment)
-}
-
-func (s *Server) cookieName() string {
-	u, _ := url.Parse(s.origin)
-	return desktopclient.CookieName + "_" + u.Port()
-}
-
-// ticketScope records which extra proof /api/session grants with a ticket.
-type ticketScope int
-
-const (
-	ticketPlain ticketScope = iota
-	// ticketRemoteDesktop marks a desktop client that arrived over SSH.
-	ticketRemoteDesktop
-	// ticketTrustedView marks this computer's native desktop window.
-	ticketTrustedView
-)
-
-func (s *Server) issueTicket() string { return s.tickets.issue(ticketPlain) }
-
-func (s *Server) issueScopedTicket(scope ticketScope) string { return s.tickets.issue(scope) }
-
-func (s *Server) consumeTicket(token string) bool {
-	_, ok := s.tickets.redeem(token)
-	return ok
-}
-
-func (s *Server) consumeScopedTicket(token string) (ticketScope, bool) {
-	return s.tickets.redeem(token)
 }

@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -25,13 +25,13 @@ type remotePluginSessionServices struct {
 	bridge         *clientPluginBridgeManager
 }
 
-func newRemotePluginSessionServices(session *remotehost.Session, hostName, profileDir string, ask func(context.Context, string, string) (desktop.Scope, bool), uiAsk func(context.Context, uiApprovalRequest) (desktop.Scope, bool)) *remotePluginSessionServices {
-	bridge := newClientPluginBridgeManager(session, hostName, profileDir, ask)
+func newRemotePluginSessionServices(session *remotehost.Session, hostName, profileDir string, ask func(context.Context, string, string) (desktop.Scope, bool), uiAsk func(context.Context, UIApprovalRequest) (desktop.Scope, bool)) *remotePluginSessionServices {
+	bridge := NewClientPluginBridgeManager(session, hostName, profileDir, ask)
 	bridge.uiAsk = uiAsk
 	svc := &remotePluginSessionServices{
 		session:  session,
 		hostName: hostName,
-		syncer:   newClientPluginSyncRunner(session, filepath.Join(profileDir, "plugins")),
+		syncer:   NewClientPluginSyncRunner(session, filepath.Join(profileDir, "plugins")),
 		bridge:   bridge,
 	}
 	if session.Manifest.Capabilities["remote_approvals"] {
@@ -41,7 +41,7 @@ func newRemotePluginSessionServices(session *remotehost.Session, hostName, profi
 		svc.approvalDone = done
 		go func() {
 			defer close(done)
-			runRemoteApprovalClientWithUI(ctx, session, hostName, ask, uiAsk)
+			RunRemoteApprovalClientWithUI(ctx, session, hostName, ask, uiAsk)
 		}()
 	}
 	return svc
@@ -55,17 +55,17 @@ func (svc *remotePluginSessionServices) close() {
 		svc.approvalCancel()
 	}
 	if svc.syncer != nil {
-		svc.syncer.close()
+		svc.syncer.Close()
 	}
 	if svc.bridge != nil {
-		svc.bridge.close()
+		svc.bridge.Close()
 	}
 	if svc.approvalDone != nil {
 		<-svc.approvalDone
 	}
 }
 
-func (g *remoteGateway) ensureRemotePluginServices(session *remotehost.Session, hostName, profileDir string) *remotePluginSessionServices {
+func (g *Gateway) ensureRemotePluginServices(session *remotehost.Session, hostName, profileDir string) *remotePluginSessionServices {
 	if session == nil {
 		return nil
 	}
@@ -77,7 +77,7 @@ func (g *remoteGateway) ensureRemotePluginServices(session *remotehost.Session, 
 	}
 	old := g.pluginServices
 	ask := g.approvalAsk
-	uiAsk := g.uiApprovalAsk
+	uiAsk := g.UIApprovalAsk
 	svc := newRemotePluginSessionServices(session, hostName, profileDir, ask, uiAsk)
 	g.pluginServices = svc
 	g.mu.Unlock()
@@ -87,7 +87,7 @@ func (g *remoteGateway) ensureRemotePluginServices(session *remotehost.Session, 
 	return svc
 }
 
-func (g *remoteGateway) closeRemotePluginServices() {
+func (g *Gateway) closeRemotePluginServices() {
 	g.mu.Lock()
 	old := g.pluginServices
 	g.pluginServices = nil
@@ -97,7 +97,7 @@ func (g *remoteGateway) closeRemotePluginServices() {
 	}
 }
 
-func (g *remoteGateway) drainClosedRemotePluginServices() {
+func (g *Gateway) drainClosedRemotePluginServices() {
 	g.mu.Lock()
 	var old *remotePluginSessionServices
 	if g.pluginServices != nil && g.pluginServices.session.Context.Err() != nil {
@@ -110,8 +110,8 @@ func (g *remoteGateway) drainClosedRemotePluginServices() {
 	}
 }
 
-func (s *Server) activeRemotePluginSession(connectionID string) (*remotehost.Session, string, error) {
-	g := s.remote
+func (s *Endpoint) activeRemotePluginSession(connectionID string) (*remotehost.Session, string, error) {
+	g := s.Remote
 	if g == nil {
 		return nil, "", errors.New("远程连接服务不可用")
 	}
@@ -119,33 +119,33 @@ func (s *Server) activeRemotePluginSession(connectionID string) (*remotehost.Ses
 	if err != nil {
 		return nil, "", err
 	}
-	ctx := g.context()
+	ctx := g.Context()
 	return session, ctx.Name, nil
 }
 
 // clientPluginsRequest handles local client endpoints for remote plugin sync
 // status/triggers and reverse-bridged local host plugins.
-func (s *Server) clientPluginsRequest(w http.ResponseWriter, r *http.Request, path string) {
-	session, hostName, err := s.activeRemotePluginSession(requestConnection(r))
+func (s *Endpoint) clientPluginsRequest(w http.ResponseWriter, r *http.Request, path string) {
+	session, hostName, err := s.activeRemotePluginSession(RequestConnection(r))
 	if err != nil {
 		http.Error(w, "工作环境已切换，请重新选择远程主机", http.StatusConflict)
 		return
 	}
-	svc := s.remote.ensureRemotePluginServices(session, hostName, s.hostViewProfile())
+	svc := s.Remote.ensureRemotePluginServices(session, hostName, s.HostViewProfile())
 	switch {
 	case path == "plugins/sync" && r.Method == http.MethodGet:
-		jsonReply(w, svc.syncer.snapshot())
+		JSONReply(w, svc.syncer.Snapshot())
 	case path == "plugins/sync" && r.Method == http.MethodPost:
-		if !s.hasTrustedView(r) {
+		if !s.HasTrustedView(r) {
 			http.Error(w, "请在本机 Cage 窗口同步插件", http.StatusForbidden)
 			return
 		}
 		svc.syncer.requestSync()
-		jsonReply(w, svc.syncer.snapshot())
+		JSONReply(w, svc.syncer.Snapshot())
 	case path == "plugins/bridge" && r.Method == http.MethodGet:
-		jsonReply(w, svc.bridge.snapshot())
+		JSONReply(w, svc.bridge.snapshot())
 	case path == "plugins/bridge" && r.Method == http.MethodPost:
-		if !s.hasTrustedView(r) {
+		if !s.HasTrustedView(r) {
 			http.Error(w, "请在本机 Cage 窗口共享本机插件", http.StatusForbidden)
 			return
 		}
@@ -153,15 +153,15 @@ func (s *Server) clientPluginsRequest(w http.ResponseWriter, r *http.Request, pa
 			Plugin string `json:"plugin"`
 			Shared bool   `json:"shared"`
 		}
-		if !readJSON(w, r, &in, 8<<10) {
+		if !ReadJSON(w, r, &in, 8<<10) {
 			return
 		}
-		status, err := svc.bridge.setShared(r.Context(), in.Plugin, in.Shared)
+		status, err := svc.bridge.SetShared(r.Context(), in.Plugin, in.Shared)
 		if err != nil {
-			requestError(w, err)
+			RequestError(w, err)
 			return
 		}
-		jsonReply(w, status)
+		JSONReply(w, status)
 	default:
 		http.NotFound(w, r)
 	}
@@ -170,14 +170,14 @@ func (s *Server) clientPluginsRequest(w http.ResponseWriter, r *http.Request, pa
 // routeRemotePluginView proxies /plugin-views/<plugin>/<key>/<view>/<rest> from
 // the currently active remote host and enforces strict client-side CSP and
 // iframe sandboxing so remote headers can never weaken the frame boundary.
-func (s *Server) routeRemotePluginView(w http.ResponseWriter, r *http.Request) bool {
-	if s.remote == nil {
+func (s *Endpoint) RouteRemotePluginView(w http.ResponseWriter, r *http.Request) bool {
+	if s.Remote == nil {
 		return false
 	}
 	var session *remotehost.Session
 	var remote bool
-	if desktop := s.remote.desktop; desktop != nil {
-		ctx := desktop.context()
+	if desktop := s.Remote.Desktop; desktop != nil {
+		ctx := desktop.Context()
 		if ctx.Mode != "remote" {
 			return false
 		}
@@ -188,12 +188,12 @@ func (s *Server) routeRemotePluginView(w http.ResponseWriter, r *http.Request) b
 			return true
 		}
 	} else {
-		if !s.remote.isRemote() {
+		if !s.Remote.IsRemote() {
 			return false
 		}
-		ctx := s.remote.context()
+		ctx := s.Remote.Context()
 		var err error
-		session, err = s.remote.manager.Acquire(ctx.ConnectionID)
+		session, err = s.Remote.Manager.Acquire(ctx.ConnectionID)
 		if err != nil || session == nil {
 			http.NotFound(w, r)
 			return true
@@ -204,7 +204,7 @@ func (s *Server) routeRemotePluginView(w http.ResponseWriter, r *http.Request) b
 		http.NotFound(w, r)
 		return true
 	}
-	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, hostViewPrefix), "/", 4)
+	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, HostViewPrefix), "/", 4)
 	if len(parts) != 4 {
 		http.NotFound(w, r)
 		return true
@@ -241,8 +241,8 @@ func (s *Server) routeRemotePluginView(w http.ResponseWriter, r *http.Request) b
 	}
 	var data []byte
 	if r.Method == http.MethodGet {
-		data, err = io.ReadAll(io.LimitReader(res.Body, hostViewFileLimit+1))
-		if err != nil || len(data) > hostViewFileLimit {
+		data, err = io.ReadAll(io.LimitReader(res.Body, HostViewFileLimit+1))
+		if err != nil || len(data) > HostViewFileLimit {
 			http.Error(w, "远程插件页面资源无效或过大", http.StatusBadGateway)
 			return true
 		}
@@ -250,16 +250,16 @@ func (s *Server) routeRemotePluginView(w http.ResponseWriter, r *http.Request) b
 
 	kind := "text/html; charset=utf-8"
 	if rest != "" {
-		kind = hostViewTypes[strings.ToLower(path.Ext(rest))]
+		kind = HostViewTypes[strings.ToLower(path.Ext(rest))]
 		if kind == "" {
 			kind = "application/octet-stream"
 		}
 	}
-	own := s.origin + hostViewPrefix + plugin + "/"
+	own := s.Origin() + HostViewPrefix + plugin + "/"
 	header := w.Header()
 	header.Del("X-Frame-Options")
 	header.Set("Content-Security-Policy", "default-src 'none'; script-src "+own+"; style-src "+own+" 'unsafe-inline'; img-src "+own+
-		" data:; font-src "+own+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors "+s.origin+
+		" data:; font-src "+own+"; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors "+s.Origin()+
 		"; sandbox allow-scripts")
 	header.Set("Access-Control-Allow-Origin", "*")
 	header.Set("X-Content-Type-Options", "nosniff")

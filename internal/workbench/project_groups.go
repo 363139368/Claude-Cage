@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // Workspace is the stable default directory and preserves transcript identity.
@@ -186,7 +188,7 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "临时客户端共享请单独管理", http.StatusBadRequest)
 				return
 			}
-			path, err := validateWorkspace(folder, s.profile)
+			path, err := desktopclient.ValidateWorkspace(folder, s.profile)
 			if err != nil {
 				requestError(w, err)
 				return

@@ -67,7 +67,7 @@ func TestDiagnosticExportsIncludeSeparateDesktopLog(t *testing.T) {
 	}
 	s := &Server{profile: desktop}
 	response := &http.Response{Body: io.NopCloser(bytes.NewReader(workload.Bytes())), Header: make(http.Header), Request: &http.Request{URL: &url.URL{Path: "/api/diagnostics/export"}}}
-	if err := s.addDesktopDiagnosticResponse(response); err != nil {
+	if err := s.endpoint().AddDesktopDiagnosticResponse(response); err != nil {
 		t.Fatal(err)
 	}
 	combined, err := io.ReadAll(response.Body)

@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"encoding/json"
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-type agentNativeItem struct {
+type AgentNativeItem struct {
 	ID         string          `json:"id"`
 	Connection string          `json:"connection_id"`
 	Request    json.RawMessage `json:"request,omitempty"`
@@ -29,7 +29,7 @@ const (
 // expireLocked fails a request nobody claimed in time and one claimed but
 // never completed, so neither stays outstanding forever. A claimed request
 // is never handed out again: its native action may already have run.
-func (item *agentNativeItem) expireLocked(now time.Time) {
+func (item *AgentNativeItem) expireLocked(now time.Time) {
 	switch {
 	case item.Status == "pending" && now.Sub(item.created) > agentNativeClaimTimeout:
 		item.Status = "failed"
@@ -44,14 +44,14 @@ func (item *agentNativeItem) expireLocked(now time.Time) {
 
 type agentNativeQueue struct {
 	mu      sync.Mutex
-	items   []*agentNativeItem
+	items   []*AgentNativeItem
 	windows map[string]time.Time
 	notify  chan struct{}
 }
 
 // This queue belongs to the window listener, not the selected workload. It
 // invokes the exact installed native bridge, including its platform checks.
-func (s *Server) agentNativeRoutes(mux routeRegistrar) {
+func (s *Endpoint) AgentNativeRoutes(mux RouteRegistrar) {
 	mux.HandleFunc("GET /api/agent/native", s.agentNative)
 	mux.HandleFunc("POST /api/agent/native", s.agentNative)
 	mux.HandleFunc("POST /api/agent/native/window", s.agentNativeWindow)
@@ -59,11 +59,11 @@ func (s *Server) agentNativeRoutes(mux routeRegistrar) {
 	mux.HandleFunc("POST /api/agent/native/{id}/complete", s.agentNative)
 }
 
-func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) agentNative(w http.ResponseWriter, r *http.Request) {
 	q := &s.agentNativeQueue
 	id := r.PathValue("id")
 	if r.Method == "POST" && id == "" {
-		if !s.hasTrustedView(r) {
+		if !s.HasTrustedView(r) {
 			http.Error(w, "Native submission requires the local launcher", 403)
 			return
 		}
@@ -71,7 +71,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			Request    json.RawMessage `json:"request"`
 			Connection string          `json:"connection_id"`
 		}
-		if !readJSON(w, r, &in, 12<<20) {
+		if !ReadJSON(w, r, &in, 12<<20) {
 			return
 		}
 		var request map[string]json.RawMessage
@@ -85,7 +85,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Native action required", 400)
 			return
 		}
-		if s.remote != nil && s.remote.context().ConnectionID != in.Connection {
+		if s.Remote != nil && s.Remote.Context().ConnectionID != in.Connection {
 			http.Error(w, "Connection changed", 409)
 			return
 		}
@@ -112,14 +112,14 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Read or finish outstanding native requests before submitting more", 409)
 			return
 		}
-		item := &agentNativeItem{ID: randomToken()[:24], Request: append(json.RawMessage(nil), in.Request...), Connection: in.Connection, Status: "pending", created: now}
+		item := &AgentNativeItem{ID: RandomToken()[:24], Request: append(json.RawMessage(nil), in.Request...), Connection: in.Connection, Status: "pending", created: now}
 		q.items = append(q.items, item)
 		if q.notify != nil {
 			close(q.notify)
 			q.notify = nil
 		}
 		w.WriteHeader(http.StatusAccepted)
-		jsonReply(w, item)
+		JSONReply(w, item)
 		return
 	}
 	if r.Method == "GET" && id == "" {
@@ -140,7 +140,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			item.expireLocked(time.Now())
 			if r.Method == "POST" {
 				if item.Status == "completed" || item.Status == "failed" {
-					jsonReply(w, map[string]bool{"ok": true})
+					JSONReply(w, map[string]bool{"ok": true})
 					return
 				}
 				if item.Status != "running" {
@@ -151,7 +151,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 					Result json.RawMessage `json:"result"`
 					Error  string          `json:"error"`
 				}
-				if !readJSON(w, r, &in, 30<<20) {
+				if !ReadJSON(w, r, &in, 30<<20) {
 					return
 				}
 				item.Result = in.Result
@@ -161,21 +161,21 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 				if in.Error != "" {
 					item.Status = "failed"
 				}
-				jsonReply(w, map[string]bool{"ok": true})
+				JSONReply(w, map[string]bool{"ok": true})
 				return
 			}
-			if !s.hasTrustedView(r) {
+			if !s.HasTrustedView(r) {
 				http.Error(w, "Native results require the local launcher", 403)
 				return
 			}
-			jsonReply(w, item)
+			JSONReply(w, item)
 			return
 		}
 	}
 	http.Error(w, "Native request unavailable; inspect state before repeating it", 410)
 }
 
-func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 	q := &s.agentNativeQueue
 	proof := r.Header.Get("X-Cage-Agent-Window")
 	wait := time.Duration(0)
@@ -189,7 +189,7 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 	}
 	var lifeDone <-chan struct{}
 	if wait > 0 {
-		lifeDone = s.lifetimeContext().Done()
+		lifeDone = s.Lifetime().Done()
 	}
 	q.mu.Lock()
 	until, ok := q.windows[proof]
@@ -203,7 +203,7 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Window consumer required", 400)
 		return
 	}
-	conn := requestConnection(r)
+	conn := RequestConnection(r)
 	var deadline <-chan time.Time
 	if wait > 0 {
 		timer := time.NewTimer(wait)
@@ -225,13 +225,13 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 				item.claimed = now
 				claimed := *item
 				q.mu.Unlock()
-				jsonReply(w, &claimed)
+				JSONReply(w, &claimed)
 				return
 			}
 		}
 		if deadline == nil {
 			q.mu.Unlock()
-			jsonReply(w, map[string]any{})
+			JSONReply(w, map[string]any{})
 			return
 		}
 		if q.notify == nil {
@@ -248,10 +248,10 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-lifeDone:
-			jsonReply(w, map[string]any{})
+			JSONReply(w, map[string]any{})
 			return
 		case <-deadline:
-			jsonReply(w, map[string]any{})
+			JSONReply(w, map[string]any{})
 			return
 		case <-r.Context().Done():
 			return
@@ -259,11 +259,11 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) agentNativeWindow(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) agentNativeWindow(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Ticket string `json:"ticket"`
 	}
-	if !readJSON(w, r, &in) {
+	if !ReadJSON(w, r, &in) {
 		return
 	}
 	if !s.consumeTicket(in.Ticket) {
@@ -292,7 +292,7 @@ func (s *Server) agentNativeWindow(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(q.windows, oldest)
 	}
-	proof := randomToken()
+	proof := RandomToken()
 	q.windows[proof] = now.Add(12 * time.Hour)
-	jsonReply(w, map[string]string{"window_proof": proof})
+	JSONReply(w, map[string]string{"window_proof": proof})
 }

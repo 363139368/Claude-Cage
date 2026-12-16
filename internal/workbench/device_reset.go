@@ -24,6 +24,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -215,7 +216,7 @@ func protectedDeviceResetItems() []string {
 	}
 }
 
-func (s *Server) registerDeviceReset(mux *discoverableMux) {
+func (s *Server) registerDeviceReset(mux *desktopclient.DiscoverableMux) {
 	mux.HandleFunc("POST /api/environment/device-reset/hostname", s.guestHostnameHandler)
 	mux.HandleFunc("GET /api/environment/device-reset", s.deviceResetStatusHandler)
 	mux.HandleFunc("POST /api/environment/device-reset/preview", s.deviceResetPreviewHandler)

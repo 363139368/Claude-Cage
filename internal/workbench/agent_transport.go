@@ -129,7 +129,7 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 		connection = target.Connection
 	}
 	req.Header.Set(desktopclient.ConnectionHeader, connection)
-	req.Header.Set(jobInitiatorHeader, jobInitiatorAgent)
+	req.Header.Set(desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorAgent)
 	response, err := c.HTTP.Do(req)
 	if err != nil {
 		return result, &AgentError{Code: "outcome_unknown", Message: "The request was interrupted. Inspect the original target before repeating a mutation.", NextAction: "status"}

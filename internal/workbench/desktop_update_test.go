@@ -129,17 +129,14 @@ func TestUpdaterTrustedStop(t *testing.T) {
 			c.Launch.URL = u.String()
 		}},
 		{name: "expired ticket", configure: func(c *desktopclient.Controller, s *Server) {
-			u, _ := url.Parse(c.Launch.URL)
-			s.tickets.mu.Lock()
-			s.tickets.issued[u.Fragment] = sessionTicket{expires: time.Now().Add(-time.Second)}
-			s.tickets.mu.Unlock()
+			s.clientState.Tickets.Clock = func() time.Time { return time.Now().Add(time.Hour) }
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := testServer(t)
 			s.account.trustedSession = true
-			s.remote = newRemoteGateway(s.profile)
-			t.Cleanup(s.remote.close)
+			s.remote = desktopclient.NewGateway(s.profile)
+			t.Cleanup(s.remote.Close)
 			s.identity = ControllerIdentity{Protocol: desktopclient.ControlProtocol, PID: os.Getpid(), Build: "previous-version"}
 
 			lock, err := desktopclient.OpenControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
@@ -163,7 +160,7 @@ func TestUpdaterTrustedStop(t *testing.T) {
 				case "/api/client/context":
 					handler.ServeHTTP(w, r)
 					if tc.switchRemote {
-						s.remote.setRemote(true)
+						s.remote.SetRemote(true)
 					}
 				case "/api/stop", "/api/status":
 					// Apply the real HTTP account and session guards without
@@ -177,7 +174,7 @@ func TestUpdaterTrustedStop(t *testing.T) {
 						stopStatus = check.Code
 						_, err := r.Cookie(s.cookieName() + "-desktop")
 						stopProof = err == nil
-						if tc.switchRemote && requestConnection(r) != "local" {
+						if tc.switchRemote && desktopclient.RequestConnection(r) != "local" {
 							t.Error("updater stop did not pin the local connection")
 						}
 					}
@@ -197,7 +194,7 @@ func TestUpdaterTrustedStop(t *testing.T) {
 					}
 					jsonReply(w, map[string]any{"job": job, "vm_running": job.Running})
 				case "/api/handoff":
-					if !s.launcherAuthenticated(w, r) {
+					if !s.endpoint().LauncherAuthenticated(w, r) {
 						return
 					}
 					handedOff = true

@@ -203,9 +203,9 @@ func TestStorageRecoveryKeepsAuthentication(t *testing.T) {
 	}
 	s.account.setKey(make([]byte, 32))
 	local := testServer(t)
-	local.remote = newRemoteGateway(local.profile)
-	defer local.remote.manager.Close()
-	local.remote.setRemote(true)
+	local.remote = desktopclient.NewGateway(local.profile)
+	defer local.remote.Manager.Close()
+	local.remote.SetRemote(true)
 	if response := request(local, http.MethodPost, "/api/environment/storage/recover", local.origin, `{}`, true); response.Code != http.StatusForbidden {
 		t.Fatal("remote connection could dispatch local recovery", response.Code)
 	}

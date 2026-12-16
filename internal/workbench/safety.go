@@ -19,14 +19,16 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
+	"go.yaml.in/yaml/v3"
+
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
-	"go.yaml.in/yaml/v3"
 )
 
 //go:embed safety_probe.py
@@ -898,7 +900,7 @@ func (s *Server) inspectVMLayout() (bool, bool) {
 		}
 		return inspection.FilesystemConfined, inspection.NetworkConfined
 	}
-	workspace, err := validateWorkspace(s.environmentDir(), s.profile)
+	workspace, err := desktopclient.ValidateWorkspace(s.environmentDir(), s.profile)
 	if err != nil {
 		return false, false
 	}

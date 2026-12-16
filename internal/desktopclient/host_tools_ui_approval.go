@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -19,13 +19,13 @@ const (
 
 var (
 	errApprovalNotFound         = errors.New("该授权请求已结束或不存在")
-	errApprovalAlwaysNotAllowed = errors.New("此操作不支持始终允许")
+	ErrApprovalAlwaysNotAllowed = errors.New("此操作不支持始终允许")
 )
 
 // uiApprovalRequest carries structured metadata for a pending host command or
 // plugin tool approval so the trusted Cage desktop window can present a clear,
 // theme-matched confirmation dialog instead of a raw OS alert.
-type uiApprovalRequest struct {
+type UIApprovalRequest struct {
 	ID           string   `json:"id"`
 	Kind         string   `json:"kind"`   // "command" or "tool"
 	Target       string   `json:"target"` // "local", "remote", or "remote_to_local"
@@ -49,9 +49,9 @@ type uiApprovalRequest struct {
 }
 
 type uiApprovalEvent struct {
-	kind     string // "request" or "resolved"
-	request  *uiApprovalRequest
-	resolved *uiApprovalResolved
+	Kind     string // "request" or "resolved"
+	Request  *UIApprovalRequest
+	Resolved *uiApprovalResolved
 }
 
 type uiApprovalResolved struct {
@@ -60,14 +60,14 @@ type uiApprovalResolved struct {
 }
 
 type uiApprovalPending struct {
-	request uiApprovalRequest
+	request UIApprovalRequest
 	reply   chan desktop.Scope
 }
 
 // uiApprovalBroker coordinates approval prompts between host tool gates and
 // subscribed trusted desktop windows. When no trusted window is attached, ask
 // returns answered=false so the caller falls back to desktop.AskScope.
-type uiApprovalBroker struct {
+type UIApprovalBroker struct {
 	askMu sync.Mutex
 
 	mu          sync.Mutex
@@ -75,17 +75,17 @@ type uiApprovalBroker struct {
 	subscribers map[chan uiApprovalEvent]struct{}
 	active      *uiApprovalPending
 	emptySince  chan struct{} // closed when subscribers drop to zero; replaced on subscribe
-	grace       time.Duration
+	Grace       time.Duration
 }
 
-func (b *uiApprovalBroker) gracePeriod() time.Duration {
-	if b.grace > 0 {
-		return b.grace
+func (b *UIApprovalBroker) gracePeriod() time.Duration {
+	if b.Grace > 0 {
+		return b.Grace
 	}
 	return uiApprovalDisconnectGrace
 }
 
-func (b *uiApprovalBroker) subscribe() (<-chan uiApprovalEvent, func()) {
+func (b *UIApprovalBroker) Subscribe() (<-chan uiApprovalEvent, func()) {
 	ch := make(chan uiApprovalEvent, 8)
 	b.mu.Lock()
 	if b.closed {
@@ -102,7 +102,7 @@ func (b *uiApprovalBroker) subscribe() (<-chan uiApprovalEvent, func()) {
 	b.subscribers[ch] = struct{}{}
 	if b.active != nil {
 		req := b.active.request
-		ch <- uiApprovalEvent{kind: "request", request: &req}
+		ch <- uiApprovalEvent{Kind: "request", Request: &req}
 	}
 	b.mu.Unlock()
 
@@ -126,7 +126,7 @@ func (b *uiApprovalBroker) subscribe() (<-chan uiApprovalEvent, func()) {
 	}
 }
 
-func (b *uiApprovalBroker) broadcastLocked(ev uiApprovalEvent) {
+func (b *UIApprovalBroker) broadcastLocked(ev uiApprovalEvent) {
 	for ch := range b.subscribers {
 		select {
 		case ch <- ev:
@@ -144,7 +144,7 @@ func (b *uiApprovalBroker) broadcastLocked(ev uiApprovalEvent) {
 	}
 }
 
-func (b *uiApprovalBroker) close() {
+func (b *UIApprovalBroker) Close() {
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
@@ -169,7 +169,7 @@ func (b *uiApprovalBroker) close() {
 	b.mu.Unlock()
 }
 
-func (b *uiApprovalBroker) ask(ctx context.Context, req uiApprovalRequest) (desktop.Scope, bool) {
+func (b *UIApprovalBroker) Ask(ctx context.Context, req UIApprovalRequest) (desktop.Scope, bool) {
 	b.askMu.Lock()
 	defer b.askMu.Unlock()
 
@@ -187,13 +187,13 @@ func (b *uiApprovalBroker) ask(ctx context.Context, req uiApprovalRequest) (desk
 		return desktop.Deny, false
 	}
 	now := time.Now()
-	timeout := hostApprovalWait
+	timeout := HostApprovalWait
 	if deadline, ok := ctx.Deadline(); ok {
 		if rem := time.Until(deadline); rem > 0 && rem < timeout {
 			timeout = rem
 		}
 	}
-	req.ID = randomToken()[:24]
+	req.ID = RandomToken()[:24]
 	req.TimeoutSec = max(1, int(timeout.Round(time.Second)/time.Second))
 	req.ExpiresAt = now.Add(timeout).UnixMilli()
 	if len(req.Permissions) > 0 {
@@ -207,7 +207,7 @@ func (b *uiApprovalBroker) ask(ctx context.Context, req uiApprovalRequest) (desk
 	b.active = pending
 	emptyCh := b.emptySince
 	copyReq := req
-	b.broadcastLocked(uiApprovalEvent{kind: "request", request: &copyReq})
+	b.broadcastLocked(uiApprovalEvent{Kind: "request", Request: &copyReq})
 	b.mu.Unlock()
 
 	clearPending := func(reason string) {
@@ -215,8 +215,8 @@ func (b *uiApprovalBroker) ask(ctx context.Context, req uiApprovalRequest) (desk
 		if b.active == pending {
 			b.active = nil
 			b.broadcastLocked(uiApprovalEvent{
-				kind:     "resolved",
-				resolved: &uiApprovalResolved{ID: req.ID, Reason: reason},
+				Kind:     "resolved",
+				Resolved: &uiApprovalResolved{ID: req.ID, Reason: reason},
 			})
 		}
 		b.mu.Unlock()
@@ -282,20 +282,20 @@ func (b *uiApprovalBroker) ask(ctx context.Context, req uiApprovalRequest) (desk
 	}
 }
 
-func (b *uiApprovalBroker) respond(id string, scope desktop.Scope) error {
+func (b *UIApprovalBroker) Respond(id string, scope desktop.Scope) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.active == nil || b.active.request.ID != id {
 		return errApprovalNotFound
 	}
 	if b.active.request.ForceAsk && scope == desktop.Always {
-		return errApprovalAlwaysNotAllowed
+		return ErrApprovalAlwaysNotAllowed
 	}
 	pending := b.active
 	b.active = nil
 	b.broadcastLocked(uiApprovalEvent{
-		kind:     "resolved",
-		resolved: &uiApprovalResolved{ID: id, Reason: "answered"},
+		Kind:     "resolved",
+		Resolved: &uiApprovalResolved{ID: id, Reason: "answered"},
 	})
 	select {
 	case pending.reply <- scope:
@@ -307,11 +307,11 @@ func (b *uiApprovalBroker) respond(id string, scope desktop.Scope) error {
 // approvalFromWindow reports a request from the Cage window itself. The host
 // agent channel carries the same trusted cookie, and automation must not be
 // able to read or answer a prompt meant for the person at the window.
-func (s *Server) approvalFromWindow(r *http.Request) bool {
-	return s.hasTrustedView(r) && requestInitiator(r) != jobInitiatorAgent
+func (s *Endpoint) approvalFromWindow(r *http.Request) bool {
+	return s.HasTrustedView(r) && RequestInitiator(r) != JobInitiatorAgent
 }
 
-func (s *Server) hostApprovalEvents(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) HostApprovalEvents(w http.ResponseWriter, r *http.Request) {
 	if !s.approvalFromWindow(r) {
 		http.Error(w, "授权弹窗仅发送到本机 Cage 窗口", http.StatusForbidden)
 		return
@@ -326,7 +326,7 @@ func (s *Server) hostApprovalEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
 
-	events, unsubscribe := s.uiApprovals.subscribe()
+	events, unsubscribe := s.UIApprovals.Subscribe()
 	defer unsubscribe()
 
 	writeSSE := func(chunk string) error {
@@ -339,7 +339,7 @@ func (s *Server) hostApprovalEvents(w http.ResponseWriter, r *http.Request) {
 	if err := writeSSE(": connected\n\nretry: 500\n\n"); err != nil {
 		return
 	}
-	life := s.lifetimeContext()
+	life := s.Lifetime()
 	ticker := time.NewTicker(uiApprovalHeartbeat)
 	defer ticker.Stop()
 	for {
@@ -358,25 +358,25 @@ func (s *Server) hostApprovalEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			var payload []byte
 			var err error
-			switch ev.kind {
+			switch ev.Kind {
 			case "request":
-				payload, err = json.Marshal(ev.request)
+				payload, err = json.Marshal(ev.Request)
 			case "resolved":
-				payload, err = json.Marshal(ev.resolved)
+				payload, err = json.Marshal(ev.Resolved)
 			default:
 				continue
 			}
 			if err != nil {
 				continue
 			}
-			if err := writeSSE("event: " + ev.kind + "\ndata: " + string(payload) + "\n\n"); err != nil {
+			if err := writeSSE("event: " + ev.Kind + "\ndata: " + string(payload) + "\n\n"); err != nil {
 				return
 			}
 		}
 	}
 }
 
-func (s *Server) hostApprovalRespond(w http.ResponseWriter, r *http.Request) {
+func (s *Endpoint) HostApprovalRespond(w http.ResponseWriter, r *http.Request) {
 	if !s.approvalFromWindow(r) {
 		http.Error(w, "请在本机 Cage 窗口处理授权请求", http.StatusForbidden)
 		return
@@ -393,24 +393,24 @@ func (s *Server) hostApprovalRespond(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Scope string `json:"scope"`
 	}
-	if !readJSON(w, r, &body, 4<<10) {
+	if !ReadJSON(w, r, &body, 4<<10) {
 		return
 	}
-	scope, ok := parseApprovalScope(strings.TrimSpace(body.Scope))
+	scope, ok := ParseApprovalScope(strings.TrimSpace(body.Scope))
 	if !ok {
 		http.Error(w, "授权选项无效", http.StatusBadRequest)
 		return
 	}
-	if err := s.uiApprovals.respond(id, scope); err != nil {
+	if err := s.UIApprovals.Respond(id, scope); err != nil {
 		switch {
 		case errors.Is(err, errApprovalNotFound):
 			http.Error(w, err.Error(), http.StatusNotFound)
-		case errors.Is(err, errApprovalAlwaysNotAllowed):
+		case errors.Is(err, ErrApprovalAlwaysNotAllowed):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
-			requestError(w, err)
+			RequestError(w, err)
 		}
 		return
 	}
-	jsonReply(w, map[string]bool{"ok": true})
+	JSONReply(w, map[string]bool{"ok": true})
 }

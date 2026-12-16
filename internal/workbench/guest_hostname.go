@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
+
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
@@ -36,7 +38,7 @@ type hostnameChange struct {
 }
 
 func (s *Server) canManageGuestHostname(r *http.Request) bool {
-	return requestConnection(r) == "local" && s.localVMStorage() && !s.storageRecoveryStatus().Required
+	return desktopclient.RequestConnection(r) == "local" && s.localVMStorage() && !s.storageRecoveryStatus().Required
 }
 
 func (s *Server) hostnameChangePath() string {

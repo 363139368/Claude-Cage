@@ -166,7 +166,7 @@ func AgentOperations() []AgentOperation {
 	post("client.hosts.create", "Save an SSH host through the desktop store", "/api/client/hosts", from(remotehost.HostProfile{}))
 	get("client.local-status", "Inspect local workload from the desktop chooser", "/api/client/local-status")
 	for _, action := range []string{"candidate", "commit", "cancel", "disconnect", "local-stop"} {
-		post("client."+action, "Use the desktop chooser's same explicit connection/candidate protocol", "/api/client/"+action, from(switchRequest{}))
+		post("client."+action, "Use the desktop chooser's same explicit connection/candidate protocol", "/api/client/"+action, from(desktopclient.SwitchRequest{}))
 	}
 	post("client.trusted-login", "Use resume/enable/disable/protect through the desktop's native trusted-login owner; a fresh profile registers with account.create first", "/api/client/trusted-login", object(map[string]string{"action": "string", "password": "string", "connection_id": "string"}))
 	post("native.submit", "Queue an existing native bridge action or clientPreferences request for the desktop window; use desktop scope", "/api/agent/native", object(map[string]string{"request": "object", "connection_id": "string"}))
@@ -232,7 +232,7 @@ func agentRequest(ctx context.Context, configPath, method, path string, input js
 	return response.Data, err
 }
 
-func (s *Server) agentRoutes(mux routeRegistrar) {
+func (s *Server) agentRoutes(mux desktopclient.RouteRegistrar) {
 	mux.HandleFunc("GET /api/agent/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		job, ok := s.jobs.find(r.PathValue("id"))
 		if !ok {
@@ -280,7 +280,7 @@ type lockedSetupProgress struct {
 // desktop window quit. Other requests, including the workbench's own polling,
 // keep receiving 423 so the window still shows its lock screen.
 func (s *Server) lockedAgentRead(w http.ResponseWriter, r *http.Request) bool {
-	if r.Method != http.MethodGet || r.Header.Get(jobInitiatorHeader) != jobInitiatorAgent {
+	if r.Method != http.MethodGet || r.Header.Get(desktopclient.JobInitiatorHeader) != desktopclient.JobInitiatorAgent {
 		return false
 	}
 	if r.URL.Path == "/api/status" {

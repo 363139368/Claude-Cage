@@ -125,7 +125,7 @@ func launchHostCLIDesktop(config string, windowOnly bool) error {
 	if windowOnly {
 		windowSetting = "1"
 	}
-	launchEnv := []string{cage.ConfigEnv + "=" + config, desktopWindowOnlyEnv + "=" + windowSetting}
+	launchEnv := []string{cage.ConfigEnv + "=" + config, desktopclient.DesktopWindowOnlyEnv + "=" + windowSetting}
 	var command string
 	var args []string
 	switch runtime.GOOS {
@@ -207,7 +207,7 @@ func showHostCLIDesktop(ctx context.Context, config string, workload *desktopcli
 					return fmt.Errorf("无法确认 Cage 窗口的本机连接（HTTP %d）", code)
 				}
 			}
-			input := switchRequest{Mode: "local", ConnectionID: view.ConnectionID}
+			input := desktopclient.SwitchRequest{Mode: "local", ConnectionID: view.ConnectionID}
 			path := ""
 			if view.Candidate == nil {
 				path = "candidate"
@@ -265,8 +265,8 @@ func cliResumeTrusted(ctx context.Context, c *desktopclient.Controller) bool {
 	if err != nil {
 		return false
 	}
-	var reply trustedLoginReply
-	in := trustedLoginRequest{Action: "resume", Token: c.Record.Token, InstanceID: local.InstanceID}
+	var reply desktopclient.TrustedLoginReply
+	in := desktopclient.TrustedLoginRequest{Action: "resume", Token: c.Record.Token, InstanceID: local.InstanceID}
 	return cliCall(ctx, c, "POST", "/api/desktop-local/trusted-login", in, &reply) == nil && reply.Error == ""
 }
 

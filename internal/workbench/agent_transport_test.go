@@ -82,7 +82,7 @@ func TestAgentNativeQueueClaimsOnceAndKeepsReceipts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var item agentNativeItem
+	var item desktopclient.AgentNativeItem
 	_ = json.Unmarshal(data, &item)
 	if item.Status != "pending" {
 		t.Fatal(string(data))
@@ -155,8 +155,8 @@ func TestAgentDesktopConfigurationUsesExplicitSelection(t *testing.T) {
 	s.desktopEntry = true
 	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { jsonReply(w, map[string]bool{"ok": true}) }))
 	t.Cleanup(endpoint.Close)
-	s.remote = newDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: endpoint, status: DesktopLocalStatus{Known: true}})
-	t.Cleanup(s.remote.close)
+	s.remote = desktopclient.NewDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: endpoint, status: DesktopLocalStatus{Known: true}})
+	t.Cleanup(s.remote.Close)
 	path := desktopConfigPath(full)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
@@ -324,7 +324,7 @@ func TestAgentNativeLongPollWakesOnSubmissionAndClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var item agentNativeItem
+	var item desktopclient.AgentNativeItem
 	_ = json.Unmarshal(data, &item)
 	select {
 	case w := <-done:

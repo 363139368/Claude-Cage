@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
@@ -130,7 +131,7 @@ func (s *Server) cliExtraDir(value, cwd string, use *hostCLIUse) (string, error)
 	} else if err != nil {
 		return "", err
 	}
-	resolved, err = validateWorkspace(resolved, s.profile)
+	resolved, err = desktopclient.ValidateWorkspace(resolved, s.profile)
 	if err != nil {
 		return "", err
 	}

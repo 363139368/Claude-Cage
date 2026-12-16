@@ -16,8 +16,10 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
-	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/lima-vm/sshocker/pkg/reversesshfs"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // connectProject is the shared project entry point. Callers hold the lifecycle
@@ -30,7 +32,7 @@ func (s *Server) connectProject(path string, add bool) (string, error) {
 	if isClientMountPath(path) {
 		return s.clientMountWorkspace(path)
 	}
-	path, err := validateWorkspace(path, s.profile)
+	path, err := desktopclient.ValidateWorkspace(path, s.profile)
 	if err != nil {
 		return "", err
 	}
@@ -203,7 +205,7 @@ func (s *Server) ensureProjectShare(path string) (returned error) {
 	if closing {
 		return errJobsClosed
 	}
-	path, err := validateWorkspace(path, s.profile)
+	path, err := desktopclient.ValidateWorkspace(path, s.profile)
 	if err != nil {
 		return err
 	}
@@ -432,7 +434,7 @@ func (s *Server) projectWorkspace(path string) (string, error) {
 	}
 	for _, authorized := range paths {
 		if path == authorized {
-			return validateWorkspace(path, s.profile)
+			return desktopclient.ValidateWorkspace(path, s.profile)
 		}
 	}
 	return "", errors.New("请先通过打开项目添加该文件夹")
