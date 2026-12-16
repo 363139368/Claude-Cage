@@ -156,29 +156,9 @@ cage_configure_claude_npm_prefix() {
 # inside the package so npm can retire and replace it on the next update.
 cage_claude_manual_updates() {
   [ -L "$HOME/.local/bin/claude" ] || return 0
-  local receipt="$HOME/.cache/workbench/claude-install/manual-updates"
-  # Only migrate a previous install once. Reinstalling the same version
-  # outside the tool manager must leave the new npm link alone.
-  if [ "$1" = existing ] && [ -e "$receipt" ]; then return 0; fi
-  python3 -I - "$1" "$receipt" <<'PY_CLI'
-import json, os, sys, tarfile, tempfile
+  python3 -I - <<'PY_CLI'
+import hashlib, json, os, sys, tempfile
 from pathlib import Path
-
-def same_download(archive, binary):
-    # The native archive begins with package/claude. Check its size first,
-    # then compare the bytes without extracting files into the user's home.
-    try:
-        with tarfile.open(archive, "r:gz") as tar, binary.open("rb") as installed:
-            member = tar.next()
-            if not member or member.name != "package/claude" or not member.isfile() or member.size != os.fstat(installed.fileno()).st_size:
-                return False
-            with tar.extractfile(member) as src:
-                while chunk := installed.read(256 * 1024):
-                    if chunk != src.read(len(chunk)):
-                        return False
-                return not src.read(1)
-    except (OSError, EOFError, tarfile.TarError):
-        return False
 
 home = Path.home().resolve()
 link = home / ".local/bin/claude"
@@ -198,13 +178,6 @@ except (OSError, ValueError):
     sys.exit()
 if not isinstance(metadata, dict) or metadata.get("name") != "@anthropic-ai/claude-code":
     sys.exit()
-if sys.argv[1] == "existing":
-    # The same prefix can later hold a user-installed copy (#1490).
-    archives = (home / ".cache/tool-downloads").glob("*/claude-code-linux-*.tgz")
-    if not (home / ".cache/workbench/claude-install").is_dir() or not any(
-            same_download(p, target) for p in archives if p.is_file()):
-        sys.exit()
-
 launcher = target.with_name("claude.sh")
 body = b'''#!/bin/sh
 entry=$(/usr/bin/readlink -f -- "$0") || exit 1
@@ -224,9 +197,14 @@ with tempfile.TemporaryDirectory(dir=package) as stage:
     redirect = Path(stage) / "link"
     redirect.symlink_to(os.path.relpath(launcher, link.parent))
     if link.is_symlink() and os.readlink(link) == original:
+        # Distinguish this script from a later user replacement at the same
+        # path, including when the executable behind the original is lost.
+        state = home / ".cache/workbench/claude-install"
+        with tempfile.TemporaryDirectory(dir=state) as tmp:
+            digest = Path(tmp) / "sha256"
+            digest.write_bytes(hashlib.sha256(body).digest())
+            digest.replace(state / "launcher.sha256")
         redirect.replace(link)
-        if not os.path.lexists(sys.argv[2]):
-            Path(sys.argv[2]).touch(exist_ok=False)
 PY_CLI
 }
 
@@ -245,6 +223,9 @@ cage_install_claude_npm() (
     fi
   }
   trap cleanup EXIT
+  # npm can publish the new version before it reports failure. In that case
+  # a version check alone cannot tell the next manual update it is done.
+  mkdir -p "$HOME/.cache/workbench/claude-install/pending"
   "${install[@]}" </dev/null 2>&1 | tee "$log" || {
     status=$?
     # Accept both npm 9 (ERR!) and newer npm (error) diagnostics.
@@ -261,12 +242,13 @@ cage_install_claude_npm() (
     "${install[@]}" </dev/null
   }
   cage_configure_claude_npm_prefix
-  cage_claude_manual_updates installed
+  cage_claude_manual_updates
   current="$(DISABLE_AUTOUPDATER=1 "$HOME/.local/bin/claude" --version | cage_tool_version)" || current=''
   if [ "${current#v}" != "$wanted" ]; then
     printf 'Claude Code 安装验证失败（预期 %s，实际 %s）。请重新运行 cage update-tools。\n' "$wanted" "${current:-未能读取版本}" >&2
     exit 1
   fi
+  rmdir "$HOME/.cache/workbench/claude-install/pending"
   if [ -n "$backup" ]; then rm -rf "$backup"; backup=''; fi
 )
 
@@ -329,8 +311,13 @@ cage_install_tool_package() {
     local claude_package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
     if [ "$tool" = claude ] && [ -d "$claude_package" ] &&
       [[ "$(readlink -f -- "$(command -v claude)")" == "$(cd "$claude_package" && pwd -P)/"* ]]; then
+      if [ "${current#v}" = "$wanted" ] && [ -d "$HOME/.cache/workbench/claude-install/pending" ]; then
+        cage_install_claude_npm "$wanted"
+        exit 0
+      fi
+      # An identical download in the cache does not prove who installed
+      # this copy. Only set up a launcher as part of an actual npm install.
       cage_configure_claude_npm_prefix
-      cage_claude_manual_updates existing
     fi
     printf '%s already meets required version %s.\n' "$tool" "$wanted"
     exit 0

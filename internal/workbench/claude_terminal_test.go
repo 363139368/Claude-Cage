@@ -63,7 +63,7 @@ printf '{"name":"@anthropic-ai/claude-code","bin":{"claude":"bin/claude.exe"}}' 
 printf '#!/bin/sh\nexit 0\n' > "$root/bin/claude.exe"
 chmod +x "$root/bin/claude.exe"
 ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$HOME/.local/bin/claude"
-cage_claude_manual_updates installed
+cage_claude_manual_updates
 rm "$root/bin/claude.exe"
 test -x "$HOME/.local/bin/claude"
 `)
@@ -122,6 +122,18 @@ func TestMobileTurnReportsMissingCLIWithoutBinding(t *testing.T) {
 				}
 				if _, err := os.Stat(filepath.Join(home, ".local/share/workbench/mobile-cli-identities")); !os.IsNotExist(err) {
 					t.Fatalf("a missing CLI bound the session identity: %v", err)
+				}
+				if managed && prefix[0] == "claude" && args[2] == "--session-id" {
+					// A personal command at the same path can use another executable.
+					entry := filepath.Join(home, ".local/bin/claude")
+					if err := os.WriteFile(entry, []byte("#!/bin/sh\necho personal\n"), 0700); err != nil {
+						t.Fatal(err)
+					}
+					retry := exec.Command(argv[0], argv[1:]...)
+					retry.Dir, retry.Env = home, cmd.Env
+					if out, err := retry.CombinedOutput(); err != nil || !strings.Contains(string(out), "personal") {
+						t.Fatalf("user command not reached: %v %s", err, out)
+					}
 				}
 			}
 		}

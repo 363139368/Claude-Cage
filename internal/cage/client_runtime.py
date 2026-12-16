@@ -96,7 +96,14 @@ def incomplete_claude_launcher(binary):
         target = package / "cli.js"
     else:
         return False
-    return not target.is_file() or not os.access(target, os.X_OK)
+    if target.is_file() and os.access(target, os.X_OK):
+        return False
+    try:
+        digest = Path.home() / CLAUDE_INSTALL_LOCK / "launcher.sha256"
+        return (launcher.stat().st_size < 1024 and digest.is_file() and digest.stat().st_size == 32 and
+                hashlib.sha256(launcher.read_bytes()).digest() == digest.read_bytes())
+    except OSError:
+        return False
 
 
 def claude_installing():

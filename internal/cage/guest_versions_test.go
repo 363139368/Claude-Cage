@@ -626,6 +626,13 @@ printf 'prefix=/usr\nfetch-retries=1\n' > "$HOME/global-npmrc"
 printf '#!/bin/sh\nprintf "9.9.9 (Claude Code)\\n"\n' > "$package/claude.exe"
 chmod +x "$package/claude.exe"
 if [ "$TEST_INSTALL" = npm ]; then
+  # A previous managed install can leave this exact version in the cache,
+  # even when a user has since reinstalled it with npm.
+  cache="$HOME/.cache/tool-downloads/archive"
+  mkdir -p "$cache" "$HOME/package"
+  printf '{"name":"@anthropic-ai/claude-code"}' > "$package/../package.json"
+  cp "$package/claude.exe" "$HOME/package/claude"
+  COPYFILE_DISABLE=1 tar czf "$cache/claude-code-linux-arm64.tgz" -C "$HOME" package/claude
   ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$HOME/.local/bin/claude"
 else
   # An old npm package may still be on disk after a native install.
@@ -647,6 +654,7 @@ cage_install_tool claude
 grep -qx 'fund=false' "$HOME/.npmrc"
 test "$(cat "$HOME/global-npmrc")" = $'prefix=/usr\nfetch-retries=1'
 if [ "$TEST_INSTALL" = npm ]; then
+  test "$(readlink "$HOME/.local/bin/claude")" = ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe
   grep -qx "prefix=$HOME/.local" "$HOME/.npmrc"
   test "$(npm prefix --global)" = "$HOME/.local"
   test "$(cat "$HOME/config-writes")" = config
@@ -692,7 +700,7 @@ npm() {
     install)
       test "$6" = "@anthropic-ai/claude-code@$version"
       package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
-      if [ -e "$package" ]; then mv "$package" "$HOME/before-update"; fi
+      if [ -e "$package" ]; then mv "$package" "$(mktemp -d "$HOME/before-update.XXXXXX")/old"; fi
       mkdir -p "$package/bin"
       printf '{"name":"@anthropic-ai/claude-code","bin":{"claude":"bin/claude.exe"}}' > "$package/package.json"
       echo "$version" > "$package/version"
@@ -702,7 +710,8 @@ if [ "$1" = --version ]; then cat "$HOME/.local/lib/node_modules/@anthropic-ai/c
 printf '%s|%s|%s|%s\n' "${DISABLE_AUTOUPDATER:-}" "${DISABLE_UPDATES:-}" "$1" "$2"
 CLI
       chmod +x "$package/bin/claude.exe"
-      ln -sf ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$HOME/.local/bin/claude";;
+      ln -sf ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$HOME/.local/bin/claude"
+      if [ "${interrupted:-}" = yes ]; then return 41; fi;;
     *) return 1;;
   esac
 }
@@ -714,6 +723,18 @@ for version in 1.0.0 2.0.0 2.0.0; do
   test "$observed" = '1||one two|$HOME'
   test -z "${DISABLE_AUTOUPDATER+x}"
 done
+# npm published the next release, but installation was interrupted before
+# the managed command could be set up. Retry at the same version.
+version=3.0.0
+set +e
+interrupted=yes cage_install_tool claude
+status=$?
+set -e
+test "$status" = 41
+test "$(claude --version)" = "$version"
+cage_install_tool claude
+echo "after retry: $(claude one two)"
+test "$(claude one two)" = '1||one|two'
 # A user's replacement at the same path must continue to behave normally.
 rm "$HOME/.local/bin/claude"
 cp "$HOME/.local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe" "$HOME/.local/bin/claude"
@@ -724,61 +745,6 @@ test "$(cat "$HOME/.claude/settings.json")" = untouched
 	cmd.Env = append(os.Environ(), "HOME="+dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("managed Claude updates: %v\n%s", err, out)
-	}
-}
-
-func TestOlderClaudeLauncherRequiresMatchingInstallerCache(t *testing.T) {
-	skipGuestScriptOnWindows(t)
-	start, _, ok := strings.Cut(guestStart, "missing_tool()")
-	if !ok {
-		t.Fatal("guest startup prelude not found")
-	}
-	cmd := exec.Command("bash", "-c", ToolInstallPrelude()+`
-set -euo pipefail
-unset DISABLE_AUTOUPDATER
-export PATH="$HOME/.local/bin:$PATH"
-flock() { test "${busy:-0}" = 0; }
-startup() {
-`+start+`
-}
-root="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
-entry="$HOME/.local/bin/claude"
-cache="$HOME/.cache/tool-downloads/archive/claude-code-linux-arm64.tgz"
-mkdir -p "$HOME/.local/bin" "$HOME/.cache/workbench/claude-install" "$root/bin" "${cache%/*}" "$HOME/package"
-printf '{"name":"@anthropic-ai/claude-code","bin":{"claude":"bin/claude.exe"}}' > "$root/package.json"
-cat > "$root/bin/claude.exe" <<'CLI'
-#!/bin/sh
-echo "${DISABLE_AUTOUPDATER:-unmanaged}"
-CLI
-chmod +x "$root/bin/claude.exe"
-ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$entry"
-echo 'a different install' > "$HOME/package/claude"
-tar czf "$cache" -C "$HOME" package/claude
-startup
-echo "with stale cache: $(claude)"
-test "$(claude)" = unmanaged
-cp "$root/bin/claude.exe" "$HOME/package/claude"
-tar czf "$cache" -C "$HOME" package/claude
-busy=1 startup
-test "$(claude)" = unmanaged
-echo 'unrelated' > "$root/bin/claude.sh"
-startup
-test "$(claude)" = unmanaged
-test "$(cat "$root/bin/claude.sh")" = unrelated
-rm "$root/bin/claude.sh"
-startup
-test "$(claude)" = 1
-startup
-test "$(claude)" = 1
-# A user reinstalling even this exact npm release owns the new link.
-rm "$entry"
-ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$entry"
-startup
-test "$(claude)" = unmanaged
-`)
-	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "COPYFILE_DISABLE=1")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("migrating previous CLI: %v\n%s", err, out)
 	}
 }
 
