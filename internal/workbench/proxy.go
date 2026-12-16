@@ -1062,7 +1062,16 @@ func (s *Server) refreshProxySubscriptions() {
 	}
 	for _, src := range p.Sources {
 		if src.URL != "" && src.Interval > 0 && time.Since(src.Updated) >= time.Duration(src.Interval)*time.Hour && time.Since(src.Attempted) > 15*time.Minute {
-			if _, err := p.Route(); errors.Is(err, managedproxy.ErrLocalProxyNode) {
+			// Startup can reach a due source before the applied core is up.
+			// No download was attempted, so leave the source due for the next
+			// round instead of recording a failure and waiting 15 minutes.
+			cfg, err := loadConfig(s.configPath)
+			if err != nil || s.proxyStore.Applied(s.profile, cfg.ProxyURL, cfg.ProxyRevision) != nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*time.Second)
+			defer cancel()
+			if !managedproxy.Running(ctx, s.profile, p) {
 				return
 			}
 			// Automatic refresh never opts into a host-network fallback.
