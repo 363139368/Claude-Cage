@@ -522,13 +522,15 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
   const browserNameHidden = browserFirst && store.hideNames;
   const nodeAvailable = !node || proxySources.some(source => source.nodes.some(n => n.id === node && !n.blocked_reason && !n.relay_required));
   const [requestingUsage, setRequestingUsage] = useState(false);
+  const manualUsageOnly = Boolean(store.scheduling.manual_usage_only);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
   const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected,
     values: [[browserLabel, tr("Claude 账号")]] }, tr) : showText, [store.hideNames, accounts, detected, browserLabel, tr]);
   const reorderable = store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
+  const changeScheduling = (scheduling) => perform(() => load({ action: "scheduling", scheduling }));
   const applyOrder = (order) => {
-    perform(() => load({ action: "scheduling", scheduling: store.scheduling, order }));
+    perform(() => load({ action: "scheduling", order }));
   };
   const moveAccount = (fromIndex, toIndex) => {
     if (!accounts || fromIndex === toIndex || toIndex < 0 || toIndex >= accounts.length) return;
@@ -590,8 +592,9 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     const openPanel = () => {
       if (requested || document.hidden) return;
       requested = true;
-      setRequestingUsage(running);
-      if (running) {
+      const queryUsage = running && !manualUsageOnly;
+      setRequestingUsage(queryUsage);
+      if (queryUsage) {
         load({ action: "usage_panel" })
           .catch(() => {})
           .finally(() => { if (mounted) setRequestingUsage(false); });
@@ -600,11 +603,12 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     openPanel();
     document.addEventListener("visibilitychange", openPanel);
     return () => { mounted = false; document.removeEventListener("visibilitychange", openPanel); };
-  }, [load, running]);
+  }, [load, running, manualUsageOnly]);
   useEffect(() => {
+    if (manualUsageOnly && !checking && !enrollmentID) return;
     const timer = setInterval(() => { if (!document.hidden) load(undefined, true); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
-  }, [load, checking]);
+  }, [load, checking, enrollmentID, manualUsageOnly]);
   const perform = async (operation) => {
     if (busy) return;
     setBusy(true);
@@ -664,7 +668,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
       </div>
       <div className="claude-toolbar-actions">
         <AccountPrivacyToggle />
-        <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
+        <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} disabled={accounts === null} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>
@@ -675,15 +679,21 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     {schedulingOpen && (
       <div className="claude-scheduling-card">
         <div className="claude-scheduling-grid">
-          <label>{tr("新会话分配")}<InlineSelect inline aria-label={tr("新会话分配")} value={store.scheduling.mode} disabled={busy}
-            onValueChange={mode => perform(() => load({action:"scheduling",scheduling:{...store.scheduling,mode}}))}>
+          <label>{tr("新会话分配")}<InlineSelect aria-label={tr("新会话分配")} value={store.scheduling.mode} aria-disabled={busy}
+            onValueChange={mode => changeScheduling({ mode })}>
             <option value="balanced">{tr("均衡分配")}</option><option value="sequential">{tr("按列表顺序优先")}</option>
           </InlineSelect></label>
-          <label>{tr("新会话切换授权")}<InlineSelect inline aria-label={tr("新会话切换授权")} value={store.scheduling.switch_policy} disabled={busy}
-            onValueChange={switch_policy => perform(() => load({action:"scheduling",scheduling:{...store.scheduling,switch_policy}}))}>
+          <label>{tr("新会话切换授权")}<InlineSelect aria-label={tr("新会话切换授权")} value={store.scheduling.switch_policy} aria-disabled={busy}
+            onValueChange={switch_policy => changeScheduling({ switch_policy })}>
             <option value="ask">{tr("每次询问")}</option><option value="allow">{tr("额度耗尽后自动接续")}</option><option value="wait">{tr("始终等待原账号")}</option>
           </InlineSelect></label>
         </div>
+        <label className="check-line">
+          <input type="checkbox" checked={manualUsageOnly} aria-disabled={busy}
+            onChange={event => changeScheduling({ manual_usage_only: event.target.checked })} />
+          {tr("仅手动查询额度")}
+        </label>
+        {manualUsageOnly && <p className="claude-order-hint">{tr("点击“检查状态”更新额度。没有有效读数时，自动接续会等待。")}</p>}
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}

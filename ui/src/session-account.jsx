@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { InlineSelect } from "./inline-select";
+import { inSelectPopup } from "./select-popup";
 import "./session-account.css";
 import { useTranslation } from "./interface-language.mjs";
 import { AccountPrivacyToggle, accountCaption, useAccountPrivacy } from "./account-privacy";
@@ -26,16 +27,14 @@ export function SessionAccount({ id, request, onChanged, accountNumbers, account
   useEffect(() => {
     if (!inline || !open) return;
     const dismiss = (event) => {
-      if (root.current?.contains(event.target)) return;
-      // InlineSelect renders its popup outside the panel. A pointer press
-      // there must reach the option's click handler before the panel closes.
-      const popup = event.target.closest?.('[role="listbox"]');
-      if (popup?.id && Array.from(root.current?.querySelectorAll('[aria-controls]') || [])
-        .some(control => control.getAttribute("aria-controls") === popup.id)) return;
-      setOpen(false);
+      if (!root.current?.contains(event.target) && !inSelectPopup(root.current, event.target)) setOpen(false);
     };
     const onKey = (event) => {
-      if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.stopPropagation();
+        root.current?.querySelector(".session-account-pill")?.focus();
+        setOpen(false);
+      }
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", onKey);
@@ -116,7 +115,7 @@ export function SessionAccount({ id, request, onChanged, accountNumbers, account
       {session.account_failure && <p role="status">{failures[session.account_failure] || tr("本轮发生错误，原会话已保留")}</p>}
       {sessionPaused && <p role="status">{tr("Claude 已暂停，原会话仍占用此账号，请先继续对话")}</p>}
       {sw && <p role="status">{sw.phase==="completed"?tr("已接续至"):tr("接续目标：")}{hideNames ? tr("Claude 账号") : sw.target_label}{sw.error && ` · ${redact(sw.error)}`}</p>}
-      <label>{tr("此会话切换授权")}<InlineSelect aria-label={tr("此会话切换授权")} disabled={busy || switching} value={view.switch_policy} onValueChange={policy=>change({action:"policy",policy})}>
+      <label>{tr("此会话切换授权")}<InlineSelect aria-label={tr("此会话切换授权")} disabled={switching} aria-disabled={busy || switching} value={view.switch_policy} onValueChange={policy=>change({action:"policy",policy})}>
         <option value="ask">{tr("每次询问")}</option><option value="allow">{tr("额度耗尽后自动接续")}</option><option value="wait">{tr("始终等待原账号")}</option>
       </InlineSelect></label>
       {!switching && <>

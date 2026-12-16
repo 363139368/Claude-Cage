@@ -255,6 +255,8 @@
   "仅允许经节点转发的 IPv4 TCP 和 DNS；公网 UDP、IPv6、ICMP 持续阻断。切换会关闭旧网络连接并重新检查出口。": "Kaliya IPv4 TCP iyo DNS ee loo gudbiyo node-ka ayaa la oggol yahay; UDP-ga internet-ka guud, IPv6 iyo ICMP si joogto ah ayaa loo xannibaa. Beddelidda waxay xidhaysaa isku xidhkii hore ee shabakadda waxayna dib u hubinaysaa bixitaanka.",
   "仅在你的操作下传递文本": "Qoraalka waxaa la gudbiyaa oo keliya marka aad adigu falgasho",
   "仅手动更新": "Cusbooneysiinta gacanta kaliya",
+  "仅手动查询额度": "Kootada gacanta oo keliya ku hubi",
+  "点击“检查状态”更新额度。没有有效读数时，自动接续会等待。": "Guji “Hubi xaaladda” si aad u cusboonaysiiso kootada. Isbeddelka tooska ah ee koontadu wuu sugi doonaa ilaa xog sax ah la helo.",
   "仅手动选择": "Xulashada gacanta oo kaliya",
   "仅提取时间、模型、入口分类及四类 Token 计数，不保存对话、代码或密钥。总量包含输入、输出、缓存读取和缓存写入；它不能直接换算成订阅剩余额度或实际费用。": "Kaliya waxaa la soo saaraa wakhtiga, moodeelka, nooca gelidda iyo afarta nooc ee tirinta Token; wada-hadallada, koodka iyo furayaasha lama kaydiyo. Wadarta waxaa ku jira gelinta, soo-saarka, akhrinta kaydka (cache) iyo qorista kaydka; si toos ah looguma beddeli karo baaqiga subscription-ka ama kharashka dhabta ah.",
   "仅本机虚拟机支持调整存储位置": "Kaliya mashiinka virtual-ka ah ee kombiyuutarkan ayaa taageera beddelka goobta kaydinta",
