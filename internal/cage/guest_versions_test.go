@@ -761,10 +761,20 @@ cp "$root/bin/claude.exe" "$HOME/package/claude"
 tar czf "$cache" -C "$HOME" package/claude
 busy=1 startup
 test "$(claude)" = unmanaged
+echo 'unrelated' > "$root/bin/claude.sh"
+startup
+test "$(claude)" = unmanaged
+test "$(cat "$root/bin/claude.sh")" = unrelated
+rm "$root/bin/claude.sh"
 startup
 test "$(claude)" = 1
 startup
 test "$(claude)" = 1
+# A user reinstalling even this exact npm release owns the new link.
+rm "$entry"
+ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe "$entry"
+startup
+test "$(claude)" = unmanaged
 `)
 	cmd.Env = append(os.Environ(), "HOME="+t.TempDir(), "COPYFILE_DISABLE=1")
 	if out, err := cmd.CombinedOutput(); err != nil {

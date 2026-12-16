@@ -156,7 +156,11 @@ cage_configure_claude_npm_prefix() {
 # inside the package so npm can retire and replace it on the next update.
 cage_claude_manual_updates() {
   [ -L "$HOME/.local/bin/claude" ] || return 0
-  python3 -I - "$1" <<'PY_CLI'
+  local receipt="$HOME/.cache/workbench/claude-install/manual-updates"
+  # Only migrate a previous install once. Reinstalling the same version
+  # outside the tool manager must leave the new npm link alone.
+  if [ "$1" = existing ] && [ -e "$receipt" ]; then return 0; fi
+  python3 -I - "$1" "$receipt" <<'PY_CLI'
 import json, os, sys, tarfile, tempfile
 from pathlib import Path
 
@@ -184,7 +188,9 @@ if link.parent.resolve() != link.parent or package.resolve() != package:
 # Never redirect a native install, a user shim, or an npm link to another tree.
 original = os.readlink(link)
 target = Path(os.path.normpath(link.parent / original))
-if target not in (package / "bin/claude.exe", package / "cli.js") or not target.is_file() or target.resolve() != target or not os.access(target, os.X_OK):
+if target not in (package / "bin/claude.exe", package / "cli.js") or not target.is_file():
+    sys.exit()
+if target.resolve() != target or not os.access(target, os.X_OK):
     sys.exit()
 try:
     metadata = json.loads((package / "package.json").read_text())
@@ -212,13 +218,15 @@ with tempfile.TemporaryDirectory(dir=package) as stage:
     try:
         os.link(script, launcher)
     except FileExistsError:
-        if launcher.is_symlink() or not launcher.is_file() or launcher.read_bytes() != body:
+        if launcher.is_symlink() or not launcher.is_file() or not os.access(launcher, os.X_OK) or launcher.read_bytes() != body:
             sys.exit()
     # If installation stopped after publishing the script, resume here.
     redirect = Path(stage) / "link"
     redirect.symlink_to(os.path.relpath(launcher, link.parent))
     if link.is_symlink() and os.readlink(link) == original:
         redirect.replace(link)
+        if not os.path.lexists(sys.argv[2]):
+            Path(sys.argv[2]).touch(exist_ok=False)
 PY_CLI
 }
 

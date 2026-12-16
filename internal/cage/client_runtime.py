@@ -84,6 +84,21 @@ class LauncherNotExecutable(ValueError):
 CLAUDE_INSTALL_LOCK = ".cache/workbench/claude-install"
 
 
+def incomplete_claude_launcher(binary):
+    """The managed launcher can survive the loss of the npm executable."""
+    if not binary or not sys.platform.startswith("linux"):
+        return False
+    package = Path.home() / ".local/lib/node_modules/@anthropic-ai/claude-code"
+    launcher = Path(binary).resolve()
+    if launcher == package / "bin/claude.sh":
+        target = package / "bin/claude.exe"
+    elif launcher == package / "claude.sh":
+        target = package / "cli.js"
+    else:
+        return False
+    return not target.is_file() or not os.access(target, os.X_OK)
+
+
 def claude_installing():
     if os.name == "nt":
         return False
