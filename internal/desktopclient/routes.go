@@ -71,12 +71,19 @@ func (current EndpointSource) Routes() *DiscoverableMux {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: s.CookieName(), Value: s.Session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		switch scope {
-		case TicketRemoteDesktop:
-			http.SetCookie(w, &http.Cookie{Name: s.CookieName() + "-remote-desktop", Value: RemoteDesktopProof(s.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
-		case TicketTrustedView:
-			http.SetCookie(w, &http.Cookie{Name: s.CookieName() + "-desktop", Value: TrustedViewProof(s.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+		// Reusing a WebView's cookie store must not combine capabilities
+		// from earlier launches. A new ticket replaces the whole view.
+		setView := func(suffix, proof string, grant bool) {
+			cookie := &http.Cookie{Name: s.CookieName() + suffix, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1}
+			if grant {
+				cookie.Value, cookie.MaxAge = proof, 86400*30
+			} else if _, err := r.Cookie(cookie.Name); err != nil {
+				return
+			}
+			http.SetCookie(w, cookie)
 		}
+		setView("-remote-desktop", RemoteDesktopProof(s.Token), scope == TicketRemoteDesktop)
+		setView("-desktop", TrustedViewProof(s.Token), scope == TicketTrustedView)
 		JSONReply(w, map[string]bool{"ok": true})
 	})
 	current.handle(mux, "POST /api/diagnostics/events", (*Endpoint).DiagnosticEvent)
@@ -171,7 +178,10 @@ func (current EndpointSource) Handler(mux *DiscoverableMux, local *LocalRoutes) 
 				return
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/agent/native") || r.URL.Path == "/api/agent/routes" {
+		// A route query with a selected generation belongs to that workload.
+		// Never serve the local list in response to an expired selection.
+		selection := RequestConnection(r)
+		if strings.HasPrefix(r.URL.Path, "/api/agent/native") || (r.URL.Path == "/api/agent/routes" && (selection == "" || selection == "local")) {
 			mux.ServeHTTP(w, r)
 			return
 		}

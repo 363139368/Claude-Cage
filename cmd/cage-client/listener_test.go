@@ -79,8 +79,8 @@ func TestClientListener(t *testing.T) {
 	call("/api/session", ticket, nil, http.StatusUnauthorized)
 	var current desktopclient.ClientContext
 	call("/api/client/context", nil, &current, http.StatusOK)
-	if !current.ClientOnly || current.DesktopGateway {
-		t.Fatal("client advertised a local workload")
+	if !current.ClientOnly || current.DesktopGateway || current.Mode == "local" || current.ConnectionID == "local" {
+		t.Error("client advertised a local workload")
 	}
 	call("/api/client/hosts", nil, nil, http.StatusOK)
 	call("/api/client/local", struct{}{}, nil, http.StatusConflict)
@@ -127,6 +127,32 @@ func TestClientListener(t *testing.T) {
 		t.Fatalf("native approval stream: %s", stream.Status)
 	}
 	call(approval, answer, nil, http.StatusNotFound)
+	// Reusing the same cookie jar for a less privileged ticket must drop
+	// the previous view's proof, in both directions.
+	for _, remoteView := range []bool{false, true} {
+		if remoteView {
+			native, err = desktopclient.RemoteLauncher().Desktop(config, desktopclient.DesktopOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			consume(native.URL)
+		}
+		var next desktopclient.LaunchResponse
+		call("/api/launch", map[string]any{"token": client.Record.Token, "remote_desktop": remoteView}, &next, http.StatusOK)
+		consume(next.URL)
+		code, err := client.Call(http.MethodPost, approval, answer, nil)
+		if err != nil || code != http.StatusForbidden {
+			t.Errorf("window proof survived ticket exchange (remote=%t): %d %v", remoteView, code, err)
+		}
+	}
+	input := filepath.Join(profile, "missing-host.json")
+	if err := os.WriteFile(input, []byte(`{"host_id":"missing","deploy":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if e := clientAgent(t, config, 1, "call", "client.connect", "--input", input); e["http_status"] != float64(http.StatusBadRequest) {
+		t.Errorf("connect did not reach host lookup: %v", e)
+	}
+
 	if _, err = desktopclient.WorkloadLauncher(nil, nil, nil).PrepareUpdate(config, false); err == nil {
 		t.Fatal("workload updater accepted the remote client's control record")
 	}

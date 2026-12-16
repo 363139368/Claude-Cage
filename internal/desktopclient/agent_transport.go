@@ -65,7 +65,7 @@ func AgentConnectTarget(ctx context.Context, configPath string, target AgentTarg
 		c.Close()
 		return nil, AgentHTTPError(401)
 	}
-	c.HTTP.Jar.SetCookies(u, []*http.Cookie{{Name: CookieName + "_" + u.Port() + "-desktop", Value: TrustedViewProof(c.Record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}})
+	c.SetTrustedViewCookie(u)
 	return c, nil
 }
 
@@ -210,7 +210,7 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 }
 
 func AgentCallTarget(ctx context.Context, configPath string, target AgentTarget, operation string, input json.RawMessage) (json.RawMessage, error) {
-	for _, op := range AgentOperations() {
+	for _, op := range target.Operations() {
 		if op.Name == operation {
 			if err := agentValidateInput(input, op); err != nil {
 				return nil, err

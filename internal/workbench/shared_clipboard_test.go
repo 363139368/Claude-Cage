@@ -230,18 +230,26 @@ func TestClipboardReceiveRequiresProducerCompletion(t *testing.T) {
 	for _, status := range []string{"ok", "failed", ""} {
 		t.Run(status, func(t *testing.T) {
 			temp := t.TempDir()
-			t.Setenv("TMPDIR", temp)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/x-tar")
 				w.Header().Set("Trailer", "X-Cage-Clipboard-Status")
 				_, _ = w.Write(archive.Bytes())
 				w.Header().Set("X-Cage-Clipboard-Status", status)
 			}))
 			defer server.Close()
-			response, err := server.Client().Get(server.URL)
-			if err != nil {
-				t.Fatal(err)
+			s := testServer(t)
+			s.remote = desktopclient.NewDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: server})
+			t.Cleanup(s.remote.Close)
+			generation := chooseLocal(t, s.remote.Desktop, s.remote.Desktop.Context().ConnectionID)
+			if got := gatewayRequest(s, "/api/status", generation); got.Code != http.StatusBadGateway {
+				t.Fatal("unrelated archive reached workbench")
+			}
+			response := gatewayRequest(s, "/api/clipboard/files/"+testBrowserFileID, generation).Result()
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("gateway refused clipboard: %v", response.StatusCode)
 			}
 			defer response.Body.Close()
+			t.Setenv("TMPDIR", temp)
 			cache := clipboardfiles.CacheStore{Directory: filepath.Join(t.TempDir(), "records")}
 			selection, err := desktopclient.ReceiveClipboardArchive(response, cache)
 			paths := selection.Paths

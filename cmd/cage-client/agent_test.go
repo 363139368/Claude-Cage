@@ -64,3 +64,27 @@ func TestClientAgentDoesNotOperateLocalWorkload(t *testing.T) {
 		t.Errorf("unselected status: %v", e)
 	}
 }
+
+func TestClientAgentAdvertisesListenerActions(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "client.json")
+	data := clientAgent(t, config, 0, "capabilities")
+	names := map[string]bool{}
+	for _, row := range data["operations"].([]any) {
+		op := row.(map[string]any)
+		name := op["name"].(string)
+		names[name] = true
+		if strings.HasPrefix(name, "client.") && strings.Contains(op["description"].(string), "desktop scope") {
+			t.Errorf("unsupported scope for %s", name)
+		}
+	}
+	for _, name := range []string{"client.context", "client.connect", "client.disconnect", "client.hosts", "settings.get"} {
+		if !names[name] {
+			t.Errorf("missing %s", name)
+		}
+	}
+	for _, name := range []string{"client.local-status", "client.local-stop", "client.candidate", "client.commit", "client.cancel", "client.trusted-login"} {
+		if names[name] {
+			t.Errorf("advertised unsupported %s", name)
+		}
+	}
+}

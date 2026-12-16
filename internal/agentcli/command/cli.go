@@ -219,7 +219,7 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 		data := map[string]any{
 			"platform": runtime.GOOS, "arch": runtime.GOARCH,
 			"commands":      []string{"capabilities", "doctor", "init", "service.start", "host.inspect", "call NAME", "request METHOD /api/PATH", "socket /api/PATH", "routes", "job ID", "diagnostics"},
-			"operations":    desktopclient.AgentOperations(),
+			"operations":    target.Operations(),
 			"call":          "call NAME accepts only names listed in operations; the other commands run directly as cage agent COMMAND",
 			"routes":        "agent routes reads the actual registered routes from the chosen live listener",
 			"exit_codes":    map[string]int{"completed_or_accepted": 0, "operation_failed": 1, "invalid_input": 2, "user_action_required": 3, "wait_timeout": 4},
@@ -296,7 +296,7 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 		return finish(result, err)
 	case "call", "job":
 		var data json.RawMessage
-		if command == "call" && directCommand(operand) {
+		if command == "call" && directCommand(target, operand) {
 			return finish(nil, &desktopclient.AgentError{Code: "unknown_operation", Message: operand + " is a top-level command, not a call operation. Run cage agent " + operand + " without call.", NextAction: operand})
 		}
 		if command == "call" {
@@ -319,7 +319,7 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 			if len(body) > 12<<20 || json.Unmarshal(body, &object) != nil || object == nil {
 				return bad("Input must be one JSON object of at most 12 MiB.")
 			}
-			for _, op := range desktopclient.AgentOperations() {
+			for _, op := range target.Operations() {
 				if op.Name == operand && !op.Mutates && len(object) > 0 {
 					return bad("Read operations accept no input fields.")
 				}
@@ -456,8 +456,8 @@ func JobRetryAction(kind string) string {
 
 // directCommand reports top-level commands that agents sometimes pass to call
 // because next_action names them.
-func directCommand(name string) bool {
-	for _, op := range desktopclient.AgentOperations() {
+func directCommand(target desktopclient.AgentTarget, name string) bool {
+	for _, op := range target.Operations() {
 		if op.Name == name {
 			return false
 		}

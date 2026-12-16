@@ -161,3 +161,29 @@ func TestRemoteDownloadsAreScopedToPersistentInstance(t *testing.T) {
 		t.Fatal("invalid instance path accepted")
 	}
 }
+
+func TestSelectedRoutesFollowPinnedConnection(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/routes" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"routes":["GET /api/selected-only"]}`))
+	}))
+	defer upstream.Close()
+	s := testServer(t)
+	s.remote = desktopclient.NewDesktopGateway(s.profile, &gatewayLocalFixture{endpoint: upstream})
+	t.Cleanup(s.remote.Close)
+	s.desktopEntry = true
+	generation := chooseLocal(t, s.remote.Desktop, s.remote.Desktop.Context().ConnectionID)
+	for _, conn := range []string{"", "local", generation, "stale"} {
+		w := gatewayRequest(s, "/api/agent/routes", conn)
+		want := http.StatusOK
+		if conn == "stale" {
+			want = http.StatusConflict
+		}
+		if w.Code != want || strings.Contains(w.Body.String(), "/api/selected-only") != (conn == generation) {
+			t.Errorf("selected=%t stale=%t: routes %d", conn == generation, conn == "stale", w.Code)
+		}
+	}
+}

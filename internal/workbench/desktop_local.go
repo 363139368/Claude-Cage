@@ -469,10 +469,7 @@ func (d *desktopLocal) localSession(life, bootstrap context.Context, c *desktopc
 		return nil, errors.New("本机工作台版本或环境身份不符")
 	}
 	manifest := remotehost.PublicManifest{APIProtocol: m.APIProtocol, InstanceID: m.InstanceID, Version: m.Version, Platform: m.Platform, Runtime: m.Runtime, Capabilities: m.Capabilities}
-	c.HTTP.Jar.SetCookies(u, []*http.Cookie{{
-		Name:  desktopclient.CookieName + "_" + u.Port() + "-desktop",
-		Value: desktopclient.TrustedViewProof(c.Record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-	}})
+	c.SetTrustedViewCookie(u)
 	return remotehost.LocalSession(life, c.Origin, manifest, c.HTTP.Jar)
 }
 

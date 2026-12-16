@@ -25,7 +25,11 @@ type AgentOperation struct {
 
 // Named operations are discoverable shortcuts for the same production handlers.
 // AgentRequest also accepts UI endpoints so the shortcut list is not a permission boundary.
-func AgentOperations() []AgentOperation {
+func AgentOperations() []AgentOperation { return (AgentTarget{}).Operations() }
+
+// Operations describes the connection protocol implemented by this listener.
+// Both listeners send the same workload operations to the chosen controller.
+func (target AgentTarget) Operations() []AgentOperation {
 	object := func(fields map[string]string) map[string]any {
 		properties := map[string]any{}
 		for name, kind := range fields {
@@ -154,15 +158,24 @@ func AgentOperations() []AgentOperation {
 	post("favorites.change", "Save, move, reorder or delete using the same collection owner", "/api/favorites", from(controlapi.FavoriteChange{}))
 	get("terminals.get", "Read terminal sessions", "/api/terminals")
 	post("terminals.create", "Create the same shell/Claude terminal as the UI", "/api/terminals", from(controlapi.TerminalRequest{}))
-	get("client.context", "Read the desktop connection generation; use desktop scope", "/api/client/context")
-	get("client.hosts", "Read saved SSH hosts; use desktop scope", "/api/client/hosts")
-	post("client.hosts.create", "Save an SSH host through the desktop store", "/api/client/hosts", from(remotehost.HostProfile{}))
-	get("client.local-status", "Inspect local workload from the desktop chooser", "/api/client/local-status")
-	for _, action := range []string{"candidate", "commit", "cancel", "disconnect", "local-stop"} {
-		post("client."+action, "Use the desktop chooser's same explicit connection/candidate protocol", "/api/client/"+action, from(SwitchRequest{}))
+	scope := "desktop"
+	if target.Scope == "client" {
+		scope = "client"
 	}
-	post("client.trusted-login", "Use resume/enable/disable/protect through the desktop's native trusted-login owner; a fresh profile registers with account.create first", "/api/client/trusted-login", object(map[string]string{"action": "string", "password": "string", "connection_id": "string"}))
-	post("native.submit", "Queue an existing native bridge action or clientPreferences request for the desktop window; use desktop scope", "/api/agent/native", object(map[string]string{"request": "object", "connection_id": "string"}))
+	get("client.context", "Read the desktop connection generation; use "+scope+" scope", "/api/client/context")
+	get("client.hosts", "Read saved SSH hosts; use "+scope+" scope", "/api/client/hosts")
+	post("client.hosts.create", "Save an SSH host through the desktop store", "/api/client/hosts", from(remotehost.HostProfile{}))
+	if target.Scope == "client" {
+		post("client.connect", "Connect to a saved SSH host by host_id; only set deploy with explicit permission", "/api/client/connect", from(clientConnectRequest{}))
+		post("client.disconnect", "Disconnect the selected connection_id without stopping the remote workload", "/api/client/disconnect", from(clientDisconnectRequest{}))
+	} else {
+		get("client.local-status", "Inspect local workload from the desktop chooser", "/api/client/local-status")
+		for _, action := range []string{"candidate", "commit", "cancel", "disconnect", "local-stop"} {
+			post("client."+action, "Use the desktop chooser's same explicit connection/candidate protocol", "/api/client/"+action, from(SwitchRequest{}))
+		}
+		post("client.trusted-login", "Use resume/enable/disable/protect through the desktop's native trusted-login owner; a fresh profile registers with account.create first", "/api/client/trusted-login", object(map[string]string{"action": "string", "password": "string", "connection_id": "string"}))
+	}
+	post("native.submit", "Queue an existing native bridge action or clientPreferences request for the desktop window; use "+scope+" scope", "/api/agent/native", object(map[string]string{"request": "object", "connection_id": "string"}))
 
 	get("diagnostics.status", "Read log collection status", "/api/diagnostics")
 	return ops
@@ -203,7 +216,7 @@ func agentRequest(ctx context.Context, configPath, method, path string, input js
 
 var agentOperationNames = sync.OnceValue(func() map[string]bool {
 	names := map[string]bool{}
-	for _, op := range AgentOperations() {
+	for _, op := range append(AgentOperations(), (AgentTarget{Scope: "client"}).Operations()...) {
 		names[op.Name] = true
 	}
 	return names

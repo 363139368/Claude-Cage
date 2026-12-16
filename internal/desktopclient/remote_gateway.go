@@ -62,6 +62,9 @@ func (g *Gateway) Context() ClientContext {
 	result.ClientOnly = g.ClientOnly
 	result.State = g.Manager.Snapshot()
 	if !g.IsRemote() {
+		if g.ClientOnly {
+			result.Mode, result.ConnectionID, result.ServerPlatform = "none", "", ""
+		}
 		return result
 	}
 	result.Mode, result.ConnectionID = "remote", result.State.ConnectionID
@@ -83,6 +86,16 @@ func (g *Gateway) Context() ClientContext {
 		result.ServerPlatform = result.State.Manifest.Platform
 	}
 	return result
+}
+
+type clientConnectRequest struct {
+	HostID     string `json:"host_id"`
+	Deploy     bool   `json:"deploy,omitempty"`
+	Passphrase string `json:"passphrase"`
+}
+
+type clientDisconnectRequest struct {
+	ConnectionID string `json:"connection_id"`
 }
 
 func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
@@ -167,11 +180,7 @@ func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		JSONReply(w, map[string]bool{"ok": true})
 	case r.Method == "POST" && path == "connect":
-		var input struct {
-			HostID     string `json:"host_id"`
-			Deploy     bool   `json:"deploy,omitempty"`
-			Passphrase string `json:"passphrase"`
-		}
+		var input clientConnectRequest
 		if !ReadJSON(w, r, &input) {
 			return
 		}
@@ -192,9 +201,7 @@ func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "轻量客户端仅连接远程环境", 409)
 			return
 		}
-		var input struct {
-			ConnectionID string `json:"connection_id"`
-		}
+		var input clientDisconnectRequest
 		if !ReadJSON(w, r, &input) {
 			return
 		}
@@ -368,6 +375,11 @@ func (s *Endpoint) RouteRemote(w http.ResponseWriter, r *http.Request) bool {
 				}
 				switch contentType {
 				case "application/json", "text/plain", "text/event-stream", "application/octet-stream", "application/zip", "image/png", "image/jpeg", "image/webp":
+				case "application/x-tar":
+					id, ok := strings.CutPrefix(r.URL.Path, "/api/clipboard/files/")
+					if !ok || !BrowserFileID.MatchString(id) || r.Method != http.MethodGet || response.StatusCode != http.StatusOK {
+						return errors.New("remote archive is only allowed for clipboard file downloads")
+					}
 				case "image/svg+xml":
 					if r.Method != http.MethodGet || r.URL.Path != HostPluginIconPath || response.StatusCode != http.StatusOK {
 						return errors.New("remote SVG is only allowed for plugin icons")
