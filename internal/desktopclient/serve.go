@@ -10,7 +10,7 @@ import (
 // Serve runs only this machine's connection service. No local workload
 // configuration, installer or environment is created.
 func Serve(configPath string) error {
-	return WithListener(configPath, func(l *Listener) error {
+	return withListener(configPath, ClientDiagnosticProfile(filepath.Dir(configPath)), func(l *Listener) error {
 		life, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		g := NewGateway(l.Profile)

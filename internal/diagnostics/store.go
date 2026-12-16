@@ -81,11 +81,11 @@ func privateFile(path string, flags int) (*os.File, error) {
 		if err = host.CheckPrivateFile(path); err != nil {
 			return nil, err
 		}
-	} else if flags&os.O_CREATE == 0 || !os.IsNotExist(err) {
+	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
 	f, err := os.OpenFile(path, flags, 0600)
-	if err == nil && flags != os.O_RDONLY {
+	if err == nil {
 		err = host.ProtectFile(path)
 		if err != nil {
 			f.Close()
@@ -122,16 +122,9 @@ func (s *Store) files() ([]os.FileInfo, error) {
 	return files, nil
 }
 func (s *Store) cleanLocked(reserve int64) error {
-	_, err := s.retainedLocked(reserve, os.Remove)
-	return err
-}
-
-// Select one bounded set for both normal rotation and offline client exports.
-// The latter may read a shared profile but never own its log rotation.
-func (s *Store) retainedLocked(reserve int64, remove func(string) error) ([]os.FileInfo, error) {
 	files, err := s.files()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var size int64
 	var live []os.FileInfo
@@ -141,22 +134,20 @@ func (s *Store) retainedLocked(reserve int64, remove func(string) error) ([]os.F
 		seen[path] = true
 		born := s.born(path, f)
 		if s.now().Sub(born) > s.retention {
-			if err := remove(filepath.Join(s.dir, f.Name())); err != nil {
-				return nil, err
+			if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
+				return err
 			}
 		} else {
 			size += f.Size()
 			live = append(live, f)
 		}
 	}
-	for len(live) > 0 {
+	for _, f := range live {
 		if size+reserve <= s.maxBytes {
 			break
 		}
-		f := live[0]
-		live = live[1:]
-		if err := remove(filepath.Join(s.dir, f.Name())); err != nil {
-			return nil, err
+		if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
+			return err
 		}
 		size -= f.Size()
 	}
@@ -165,13 +156,13 @@ func (s *Store) retainedLocked(reserve int64, remove func(string) error) ([]os.F
 			delete(rotatedBirths, path)
 		}
 	}
-	return live, nil
+	return nil
 }
 
 // Rotated files are never written again, so their first record's time stays
 // valid while name, size and modification time match. Every append runs a
-// cleanup. Caching avoids reopening each rotated file for every monitor
-// record. Guarded by storeMu.
+// cleanup; caching avoids reopening each rotated file (and, on Windows,
+// rewriting its ACL) for every monitor record. Guarded by storeMu.
 type rotatedBirth struct {
 	size      int64
 	mod, born time.Time

@@ -35,6 +35,18 @@ func TestClientListener(t *testing.T) {
 	}
 	profile := t.TempDir()
 	config := filepath.Join(profile, "client-settings.json")
+	// Simulate an explicit profile path shared with an offline full app.
+	if err := diagnostics.New(profile).Record("info", "frontend", "workload only"); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(profile, "logs", "events-older.jsonl")
+	if err := os.WriteFile(old, []byte("workload only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	expired := time.Now().Add(-90 * 24 * time.Hour)
+	if err := os.Chtimes(old, expired, expired); err != nil {
+		t.Fatal(err)
+	}
 	legacy := filepath.Join(profile, "control.log")
 	if err := os.WriteFile(legacy, []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
@@ -89,6 +101,7 @@ func TestClientListener(t *testing.T) {
 	ticket := map[string]string{"token": entry.Fragment}
 	call("/api/session", ticket, nil, http.StatusOK)
 	call("/api/session", ticket, nil, http.StatusUnauthorized)
+	call("/api/diagnostics/events", map[string]string{"source": "frontend", "level": "info", "message": "test connection failed"}, nil, http.StatusOK)
 	var current desktopclient.ClientContext
 	call("/api/client/context", nil, &current, http.StatusOK)
 	if !current.ClientOnly || current.DesktopGateway || current.Mode == "local" || current.ConnectionID == "local" {
@@ -209,6 +222,10 @@ func TestClientListener(t *testing.T) {
 	if err = <-stopped; err != nil {
 		t.Fatal(err)
 	}
+	checkOfflineDiagnostics(t, config)
+	if b, err := os.ReadFile(old); err != nil || string(b) != "workload only" {
+		t.Errorf("removed workload logs: %v", err)
+	}
 	if b, err := os.ReadFile(legacy); err != nil || string(b) != "preserve" {
 		t.Errorf("client listener imported workload logs: %v", err)
 	}
@@ -219,24 +236,10 @@ func TestClientListener(t *testing.T) {
 	}
 }
 
-func TestClientOfflineDiagnostics(t *testing.T) {
-	profile := t.TempDir()
-	t.Setenv(host.ConfigEnv, filepath.Join(profile, "config.json"))
+func checkOfflineDiagnostics(t *testing.T, config string) {
+	t.Helper()
+	t.Setenv(host.ConfigEnv, config)
 	defer diagnostics.SetDefault(diagnostics.Default())
-	store := diagnostics.New(profile)
-	if err := store.Record("info", "client", "test connection failed"); err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"control.log", filepath.Join("logs", "events-older.jsonl")} {
-		if err := os.WriteFile(filepath.Join(profile, path), []byte("workload only"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := filepath.Join(profile, "logs", "events-older.jsonl")
-	expired := time.Now().Add(-90 * 24 * time.Hour)
-	if err := os.Chtimes(old, expired, expired); err != nil {
-		t.Fatal(err)
-	}
 	out := filepath.Join(t.TempDir(), "report.zip")
 	for _, connection := range []string{"local", "gone"} {
 		if run([]string{"diagnostics", "--json", "--connection", connection, out}) == nil {
@@ -270,9 +273,5 @@ func TestClientOfflineDiagnostics(t *testing.T) {
 	if !found {
 		t.Error("missing offline client diagnostics")
 	}
-	for _, path := range []string{filepath.Join(profile, "control.log"), old} {
-		if b, err := os.ReadFile(path); err != nil || string(b) != "workload only" {
-			t.Errorf("client changed %s: %v", filepath.Base(path), err)
-		}
-	}
+
 }

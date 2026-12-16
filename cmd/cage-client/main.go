@@ -56,10 +56,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	// Reporting an export error must not rotate logs in an offline profile.
-	if args[0] != "diagnostics" {
-		diagnostics.SetDefault(diagnostics.New(filepath.Dir(config)))
-	}
+	store := diagnostics.New(desktopclient.ClientDiagnosticProfile(filepath.Dir(config)))
+	diagnostics.SetDefault(store)
 	printJSON := func(value any, err error) error {
 		if err != nil {
 			return err
@@ -78,7 +76,7 @@ func run(args []string) error {
 		if len(args) != 2 || args[1] != "controller" {
 			return errors.New("unsupported client service")
 		}
-		return relay(config)
+		return relay(config, store)
 	case "desktop":
 		options := desktopclient.DesktopOptions{}
 		for _, argument := range args[1:] {
@@ -113,7 +111,7 @@ func run(args []string) error {
 		if json.NewDecoder(io.LimitReader(os.Stdin, 32<<10)).Decode(&event) != nil || event.Source != "native" {
 			return errors.New("invalid diagnostic event")
 		}
-		return diagnostics.New(filepath.Dir(config)).Record("error", event.Source, event.Message)
+		return store.Record("error", event.Source, event.Message)
 	case "diagnostics":
 		connection := ""
 		if len(args) == 5 && args[1] == "--json" && args[2] == "--connection" {
@@ -176,14 +174,13 @@ func run(args []string) error {
 	}
 }
 
-func relay(config string) error {
+func relay(config string, store *diagnostics.Store) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd := exec.Command(executable, "serve")
 	cmd.Env = append(os.Environ(), host.ConfigEnv+"="+config)
-	store := diagnostics.New(filepath.Dir(config))
 	out, stderr := store.Stream("client", "info"), store.Stream("client", "error")
 	defer out.Close()
 	defer stderr.Close()

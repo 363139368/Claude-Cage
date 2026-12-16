@@ -5,11 +5,25 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
+
+// ClientDiagnosticProfile keeps the standalone controller's logs and
+// retention separate, even when an explicit path points at a full profile.
+func ClientDiagnosticProfile(profile string) string {
+	return filepath.Join(profile, "connection-service")
+}
+
+func (s *Endpoint) diagnosticProfile() string {
+	if s.ClientOnly {
+		return ClientDiagnosticProfile(s.Profile)
+	}
+	return s.Profile
+}
 
 func (s *Endpoint) DiagnosticEvent(w http.ResponseWriter, r *http.Request) {
 	if !s.diagnosticReports.Admit(60, time.Minute, time.Now()) {
@@ -29,7 +43,7 @@ func (s *Endpoint) DiagnosticEvent(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "日志来源无效", 400)
 		return
 	}
-	if err := diagnostics.New(s.Profile).Record(event.Level, event.Source, event.Message); err != nil {
+	if err := diagnostics.New(s.diagnosticProfile()).Record(event.Level, event.Source, event.Message); err != nil {
 		http.Error(w, "诊断日志写入失败", 503)
 		return
 	}
@@ -45,7 +59,7 @@ func (s *Endpoint) AddDesktopDiagnosticResponse(response *http.Response) error {
 	if int64(len(data)) > MaxDiagnosticBundle {
 		return errors.New("诊断包超过允许大小")
 	}
-	data, err = DiagnosticBundleWithDesktop(data, s.Profile)
+	data, err = DiagnosticBundleWithDesktop(data, s.diagnosticProfile())
 	if err != nil {
 		return err
 	}

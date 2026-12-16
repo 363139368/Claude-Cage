@@ -41,7 +41,6 @@ func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) err
 		return errors.New("请选择本机绝对保存路径")
 	}
 	profile := filepath.Dir(configPath)
-	store := diagnostics.New(profile)
 	dir := filepath.Dir(destination)
 	f, err := os.CreateTemp(dir, ".cage-diagnostics-*.zip")
 	if err != nil {
@@ -66,8 +65,9 @@ func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) err
 				return errors.New("远程连接不可用，无法导出云端诊断包")
 			}
 			if ft.clientOnly {
-				return store.ExportOfflineClient(f, version.Version)
+				return diagnostics.New(ClientDiagnosticProfile(profile)).Export(f, version.Version, nil, "controller unavailable; client logs only")
 			}
+			store := diagnostics.New(profile)
 			if e := store.ImportLegacy(profile); e != nil {
 				return e
 			}

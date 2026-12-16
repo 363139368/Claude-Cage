@@ -28,7 +28,11 @@ type Listener struct {
 }
 
 func WithListener(configPath string, run func(*Listener) error) error {
-	store := diagnostics.New(filepath.Dir(configPath))
+	return withListener(configPath, filepath.Dir(configPath), run)
+}
+
+func withListener(configPath, logProfile string, run func(*Listener) error) error {
+	store := diagnostics.New(logProfile)
 	diagnostics.SetDefault(store)
 	if err := store.Clean(); err != nil {
 		return err

@@ -14,23 +14,8 @@ import (
 // Export accepts only an explicit metadata map and fixed-name supplements. It
 // never traverses the profile or includes configuration, projects or credentials.
 func (s *Store) Export(w io.Writer, version string, guest []byte, guestState string) error {
-	return s.export(w, version, guest, guestState, false)
-}
-
-// ExportOfflineClient reads only current client logs. A local workload's
-// saved network checks and old log files belong to the full application.
-func (s *Store) ExportOfflineClient(w io.Writer, version string) error {
-	return s.export(w, version, nil, "controller unavailable; client logs only", true)
-}
-
-func (s *Store) export(w io.Writer, version string, guest []byte, guestState string, clientOnly bool) error {
 	return s.withLock(func() error {
-		remove := os.Remove
-		if clientOnly {
-			remove = func(string) error { return nil }
-		}
-		files, err := s.retainedLocked(0, remove)
-		if err != nil {
+		if err := s.cleanLocked(0); err != nil {
 			return err
 		}
 		archive := zip.NewWriter(w)
@@ -42,11 +27,7 @@ func (s *Store) export(w io.Writer, version string, guest []byte, guestState str
 			_, err = f.Write(b)
 			return err
 		}
-		var safety []byte
-		safetyState := "not applicable"
-		if !clientOnly {
-			safety, safetyState = s.safetySnapshot()
-		}
+		safety, safetyState := s.safetySnapshot()
 		meta, _ := json.MarshalIndent(map[string]any{"format": 1, "created_at": s.now().UTC().Format(time.RFC3339), "app_version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "go_version": runtime.Version(), "retention_days": RetentionDays, "host_max_bytes": MaxBytes, "guest_max_bytes": 10 << 20, "guest_collection": Redact(guestState), "safety_collection": safetyState}, "", "  ")
 		if err := add("manifest.json", meta); err != nil {
 			return err
@@ -58,6 +39,10 @@ func (s *Store) export(w io.Writer, version string, guest []byte, guestState str
 			if err := add("safety/latest-report.json", safety); err != nil {
 				return err
 			}
+		}
+		files, err := s.files()
+		if err != nil {
+			return err
 		}
 		for _, file := range files {
 			path := filepath.Join(s.dir, file.Name())
