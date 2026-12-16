@@ -20,6 +20,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/cli"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -184,7 +185,7 @@ func run() int {
 		if len(args) != 1 {
 			return 2
 		}
-		if err := workbench.VerifyWebAssets(); err != nil {
+		if err := desktopclient.VerifyWebAssets(); err != nil {
 			return fail(err)
 		}
 		return 0

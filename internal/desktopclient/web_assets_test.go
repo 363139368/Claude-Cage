@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"crypto/sha256"

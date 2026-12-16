@@ -1,12 +1,23 @@
-package workbench
+package desktopclient
 
 import (
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
 )
+
+//go:embed web/*
+var assets embed.FS
+
+// WebHandler serves the same embedded UI in the full and remote-only clients.
+func WebHandler() http.Handler {
+	web, _ := fs.Sub(assets, "web")
+	return http.FileServer(http.FS(web))
+}
 
 // VerifyWebAssets checks the bytes embedded in this executable against the
 // frontend builder's manifest, before a build is accepted for packaging.

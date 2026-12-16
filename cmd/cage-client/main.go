@@ -16,6 +16,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/agentcli"
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/uilocale"
@@ -43,7 +44,7 @@ func run(args []string) error {
 		if len(args) != 1 {
 			return errors.New("verify-web-assets does not accept arguments")
 		}
-		return workbench.VerifyWebAssets()
+		return desktopclient.VerifyWebAssets()
 	}
 	config := os.Getenv(cage.ConfigEnv)
 	if config == "" {

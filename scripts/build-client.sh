@@ -34,7 +34,7 @@ if [[ "$skip_ui" == false ]]; then
 else
   node ui/scripts/verify-build.mjs
 fi
-[[ -f internal/workbench/web/index.html ]] || { echo 'Build the UI before using --skip-ui.' >&2; exit 1; }
+[[ -f internal/desktopclient/web/index.html ]] || { echo 'Build the UI before using --skip-ui.' >&2; exit 1; }
 go list -deps ./cmd/cage-client > "$stage/dependencies.txt"
 if grep -Eq 'internal/limaembed|github.com/lima-vm/lima/v2|github.com/Code-Hex/vz' "$stage/dependencies.txt"; then
   echo 'The client unexpectedly depends on a virtual machine runtime; build stopped.' >&2; exit 1

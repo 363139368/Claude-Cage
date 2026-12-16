@@ -27,7 +27,7 @@ try {
         if (-not (Test-Path -LiteralPath 'ui/node_modules')) { Invoke-BuildTool $npm @('--prefix', 'ui', 'ci', '--include=dev', '--no-audit', '--no-fund') }
         Invoke-BuildTool $npm @('--prefix', 'ui', 'run', 'build')
     }
-    if (-not (Test-Path -LiteralPath 'internal/workbench/web/index.html')) { throw 'Build the UI before using -SkipUI.' }
+    if (-not (Test-Path -LiteralPath 'internal/desktopclient/web/index.html')) { throw 'Build the UI before using -SkipUI.' }
     if ($SkipUI) { Invoke-BuildTool $node @('ui/scripts/verify-build.mjs') }
     $env:GOOS = 'windows'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
     $goDependencies = & $go 'list' '-deps' './cmd/cage-client'
