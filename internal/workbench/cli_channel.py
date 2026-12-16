@@ -78,7 +78,9 @@ class ClaudeMissing(FileNotFoundError):
 
 
 def missing_cli(error):
-    if os.name != "nt" and not shutil.which("claude") and client_runtime()["claude_installing"]():
+    binary = shutil.which("claude")
+    if (os.name != "nt" and (not binary or client_runtime()["incomplete_claude_launcher"](binary))
+            and client_runtime()["claude_installing"]()):
         # The controller distinguishes this from transport and CLI failures.
         raise SystemExit(76)
     if sys.platform.startswith("linux"):
@@ -841,6 +843,8 @@ def running_sessions(config="", failure="无法检查原会话是否仍在运行
     except FileNotFoundError as error:
         missing_cli(error)
     if listing.returncode != 0:
+        if client_runtime()["incomplete_claude_launcher"](shutil.which("claude")):
+            missing_cli(FileNotFoundError())
         if sys.platform.startswith("linux") and "is truncated. Part of its embedded program is missing." in listing.stderr:
             raise ClaudeMissing()
         raise ValueError(failure)
@@ -1401,6 +1405,8 @@ def launch(request):
     # Managed account wrappers need their private launch state until they reach
     # the official executable; the ordinary direct launch crosses that boundary here.
     managed = len(request["prefix"]) == 5 and request["prefix"][3] == "run"
+    if args[0] == "claude" and _runtime["incomplete_claude_launcher"](shutil.which("claude")):
+        missing_cli(FileNotFoundError())
     try:
         os.execvpe(args[0], args, os.environ if managed else _runtime["environment"](os.environ))
     except FileNotFoundError as error:
