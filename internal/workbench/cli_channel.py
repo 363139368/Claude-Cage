@@ -354,19 +354,28 @@ def session_transcript(config, session_id):
     return None
 
 
+def history_row(line):
+    # A writer can pause mid-character. Never decode a partial row into a
+    # plausible workspace or title, and keep all the complete rows readable.
+    if isinstance(line, str) and not line.isascii() and re.search(r"[\udc80-\udcff]", line):
+        return None
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) and not row.get("isSidechain") else None
+
+
 def transcript(path):
     turns, seen, workspace, custom_title, auto_title = [], set(), "", "", ""
     if not path or not path.is_file() or path.is_symlink():
         return turns, workspace, "", seen
-    with path.open(encoding="utf-8") as stream:
+    with path.open(encoding="utf-8", errors="surrogateescape") as stream:
         for line in stream:
             if len(line) > 4 * 1024 * 1024:
                 continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if row.get("type") == "custom-title":
@@ -527,18 +536,16 @@ def view_token(config, session_id):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest(), status != "exited"
 
 
-def history_summary(path):
+def history_summary(path, *, display=False):
     workspace, title = "", ""
-    with path.open(encoding="utf-8") as stream:
+    # Purge also checks the workspace here. Keep its strict UTF-8 reader.
+    with path.open(encoding="utf-8", errors="surrogateescape" if display else "strict") as stream:
         for _ in range(256):
             line = stream.readline(4 << 20)
             if not line:
                 break
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if not title:
@@ -551,11 +558,8 @@ def history_summary(path):
         stream.seek(max(0, path.stat().st_size - (64 << 10)))
         lines = stream.read().splitlines()
     for line in lines:
-        try:
-            row = json.loads(line)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
+        row = history_row(line)
+        if not row:
             continue
         workspace = row.get("cwd") or workspace
         if row.get("type") == "custom-title":
@@ -649,7 +653,7 @@ def discover(request):
             if isinstance(entry, list) and len(entry) == 4 and entry[0] == sig and entry[3] == SUMMARY_CACHE_VERSION:
                 workspace, title = entry[1], entry[2]
             else:
-                workspace, title = history_summary(source)
+                workspace, title = history_summary(source, display=True)
                 summaries[key] = [sig, workspace, title, SUMMARY_CACHE_VERSION]
                 changed = True
             if not any(workspace_within(workspace, root) for root in allowed):

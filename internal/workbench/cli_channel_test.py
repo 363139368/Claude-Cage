@@ -979,6 +979,30 @@ class ChannelTests(unittest.TestCase):
         path.unlink()
         changed("a removed transcript")
 
+    def test_discovery_while_last_character_is_being_written(self):
+        path = self.history(self.session, self.project, [{"type": "system"}])
+        other = str(uuid.uuid4())
+        self.history(other, self.project, [{"type": "user", "message": {"content": "second"}}])
+        last = ('{"type":"user","uuid":"' + str(uuid.uuid4()) + '","message":{"content":"更新"}}\n').encode()
+        split = last.index("新".encode()) + 1
+        with path.open("ab") as stream:
+            stream.write(last[:split])
+        before = path.read_bytes()
+        request = {"accounts": ["default"], "workspaces": [self.project]}
+        with patch.object(channel, "running_sessions", return_value=[]):
+            rows = {r["cli_id"]: r["title"] for r in channel.discover(request)}
+            self.assertEqual(rows, {self.session: "Claude Code", other: "second"})
+            self.assertEqual(channel.view(self.home / ".claude", self.session)["turns"], [])
+            # A best-effort display read must not relax deletion checks.
+            with self.assertRaises(ValueError):
+                channel.purge_session({"cli_id": self.session, "account": "default", "workspace": self.project})
+            self.assertEqual(path.read_bytes(), before)
+            with path.open("ab") as stream:
+                stream.write(last[split:])
+            rows = {r["cli_id"]: r["title"] for r in channel.discover({**request, "fresh": True})}
+            self.assertEqual(rows[self.session], "更新")
+            self.assertEqual(channel.view(self.home / ".claude", self.session)["turns"][0]["prompt"], "更新")
+
     def test_discovery_summary_cache_follows_transcript_changes(self):
         path = self.history(self.session, self.project, [{"type":"user", "message":{"content":"first title"}}])
         request = {"accounts":["default"], "workspaces":{self.project:self.project}}

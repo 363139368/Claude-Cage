@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
 // Periodic session views and discovery must reuse the control connection
@@ -56,6 +59,35 @@ func TestCLIChannelUsesSharedControlSession(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local/share/workbench/cli-channel-code")); err != nil {
 		t.Fatalf("helper did not run in the guest home: %v", err)
+	}
+
+	// #1797: a broken state file must be diagnosable without logging the
+	// traceback, account directory or session contents.
+	state := filepath.Join(home, ".local/share/workbench/cli-channels/private-session/state.json")
+	if err := os.MkdirAll(filepath.Dir(state), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("private-prompt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var found []terminalConversation
+	if err := s.runCLIChannel(ctx, "discover", map[string]any{"accounts": []string{"default"}, "workspaces": []string{"/work"}}, &found); err == nil {
+		t.Fatal("could not verify session ownership but discovery reported success")
+	}
+	events, err := diagnostics.New(s.profile).EventsSince(time.Time{}, "cli-channel")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("discovery diagnostics: %v %v", events, err)
+	}
+	line := events[0].Message
+	if !strings.Contains(line, "exception=JSONDecodeError") || !strings.Contains(line, "shared=true") ||
+		strings.Contains(line, "private-") || strings.Contains(line, home) || strings.Contains(line, "Traceback") {
+		t.Fatalf("missing or unsafe discovery classification: %s", line)
+	}
+	if err := os.Remove(state); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runCLIChannel(ctx, "discover", map[string]any{"accounts": []string{"default"}, "workspaces": []string{"/work"}, "fresh": true}, &found); err != nil || starts.Load() != 1 {
+		t.Fatalf("failed discovery poisoned the shared connection: %v (%d starts)", err, starts.Load())
 	}
 }
 
