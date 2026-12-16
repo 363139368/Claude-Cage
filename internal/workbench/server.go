@@ -839,7 +839,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if input.GuestProfile != nil {
-		if err := input.GuestProfile.Validate(); err != nil {
+		if err := input.profileOptions().Validate(); err != nil {
 			requestError(w, err)
 			return
 		}
@@ -892,7 +892,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		kind = "rebuild"
 	}
 	s.launchRequest(w, r, kind, func() error {
-		if err := s.prepareGuestProfile(input.GuestProfile); err != nil {
+		if err := s.prepareGuestProfile(input.profileOptions()); err != nil {
 			return err
 		}
 		if err := s.prepareEnvironment(); err != nil {
@@ -939,7 +939,7 @@ func (s *Server) startAfterSettingAside(w http.ResponseWriter, r *http.Request, 
 		if _, err := s.setAsideAbandonedEnvironment(); err != nil {
 			return err
 		}
-		if err := s.prepareGuestProfile(input.GuestProfile); err != nil {
+		if err := s.prepareGuestProfile(input.profileOptions()); err != nil {
 			return err
 		}
 		if err := s.prepareEnvironment(); err != nil {

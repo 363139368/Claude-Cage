@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
@@ -162,7 +163,7 @@ func (s *Server) connectTerminal(w http.ResponseWriter, r *http.Request, automat
 			return
 		}
 	}
-	terminal, err := s.createTerminal(terminalRequest{Workspace: view.Workspace, Kind: "claude", sharedID: view.ID, requestContext: r.Context()})
+	terminal, err := s.createTerminal(terminalRequest{TerminalRequest: controlapi.TerminalRequest{Workspace: view.Workspace, Kind: "claude"}, sharedID: view.ID, requestContext: r.Context()})
 	if err != nil {
 		http.Error(w, err.Error(), 409)
 		return
@@ -377,7 +378,7 @@ func (s *Server) mobileNewSession(w http.ResponseWriter, r *http.Request) {
 	// Older phones do not send shared. The host chooses the common session
 	// implementation, so updating only the computer still fixes new sessions.
 	if len(view.Turns) == 0 {
-		if _, err := s.createTerminal(terminalRequest{Workspace: workspace, Kind: "claude", sharedID: view.ID, requestContext: r.Context()}); err != nil {
+		if _, err := s.createTerminal(terminalRequest{TerminalRequest: controlapi.TerminalRequest{Workspace: workspace, Kind: "claude"}, sharedID: view.ID, requestContext: r.Context()}); err != nil {
 			http.Error(w, err.Error(), 409)
 			return
 		}

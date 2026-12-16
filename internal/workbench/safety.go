@@ -951,7 +951,7 @@ func (s *Server) locationForIP(ctx context.Context, cfg cage.Config, ip string) 
 	if !ok && s.location != nil && s.location.IP == ip {
 		loc, ok = *s.location, true
 	}
-	options := s.preferences.locationOptions()
+	options := locationOptions(s.preferences)
 	s.mu.Unlock()
 	if ok && time.Since(loc.CheckedAt) < time.Hour && loc.CountryCode != "" {
 		return loc, nil
@@ -1133,7 +1133,7 @@ func (s *Server) runSafetyCheck() (returned error) {
 	if cfg.ExitPolicy.NeedsBinding() {
 		s.setMessage("正在首次绑定此出口节点的 IP 或地区…")
 		s.mu.Lock()
-		options := s.preferences.locationOptions()
+		options := locationOptions(s.preferences)
 		s.mu.Unlock()
 		loc, err := probeLocation(ctx, cfg, options)
 		if err != nil {

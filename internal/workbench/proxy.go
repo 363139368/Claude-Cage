@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
@@ -36,26 +37,7 @@ var (
 	}
 )
 
-type proxyInput struct {
-	ID           string                  `json:"id"`
-	Name         string                  `json:"name"`
-	URL          string                  `json:"url"`
-	Content      string                  `json:"content"`
-	Interval     int                     `json:"interval_hours"`
-	HostDownload bool                    `json:"host_download"`
-	NodeID       string                  `json:"node_id"`
-	NodeIDs      []string                `json:"node_ids"`
-	Hops         []managedproxy.RouteHop `json:"hops"`
-	Port         int                     `json:"port"`
-	Server       string                  `json:"server"`
-	ServerPort   int                     `json:"server_port"`
-	RealityMLKEM string                  `json:"reality_mlkem"`
-	// Action may repeat the operation named by the request path, which
-	// scripted callers tend to send (#763); a different value is rejected.
-	Action string `json:"action"`
-	// ConfirmRefresh identifies the failed job whose subscription was reviewed.
-	ConfirmRefresh string `json:"confirm_refresh"`
-}
+type proxyInput = controlapi.ProxyInput
 
 // Keep only the last manually requested conflicting refresh in memory. Its
 // subscription can contain node credentials and must not be sent to the UI.
@@ -186,7 +168,7 @@ func (s *Server) proxyStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if state == "stopped" {
 		last := s.jobs.snapshot()
-		if last.Kind == "proxy" && last.stoppedProxyRevision == p.Revision && p.Revision != "" {
+		if last.Kind == "proxy" && last.StoppedProxyRevision == p.Revision && p.Revision != "" {
 			routeError = last.Error
 		}
 	}

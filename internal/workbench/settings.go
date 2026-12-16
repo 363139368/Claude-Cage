@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
@@ -21,54 +22,9 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
 
-type Preferences struct {
-	TransferAllowUnclean bool `json:"transfer_allow_unclean"`
-	BalancedDisplay      bool `json:"balanced_display"`
-	ProjectFileCache     bool `json:"project_file_cache"`
-	// HostTools lets Claude in the environment run commands on this computer.
-	HostTools bool `json:"host_tools,omitempty"`
-	// HostPluginsOff names the plugins the user turned off, separated by
-	// commas; "commands" is the built-in one. One string keeps preferences
-	// comparable.
-	HostPluginsOff        string `json:"host_plugins_off,omitempty"`
-	MobileRelay           string `json:"mobile_relay,omitempty"`
-	Workspace             string `json:"workspace"`
-	BrowserHomeURL        string `json:"browser_home_url"`
-	ClaudeTerminalCommand string `json:"claude_terminal_command"`
-	Keyboard              string `json:"keyboard"`
-	Clock12Hour           bool   `json:"clock_12_hour"`
-	AutoTimezone          bool   `json:"auto_timezone"`
-	AutoLanguage          bool   `json:"auto_language"`
-	// DebianMirror is the APT source policy for Debian guests, chosen in the
-	// install dialog after measuring the sources through the proxy. Empty
-	// keeps the guest default ("auto": official first); "nju" or "ustc" puts
-	// that mirror first.
-	DebianMirror string `json:"debian_mirror,omitempty"`
-	// InstallTLS12Compat caps curl at TLS 1.2 during guest installation and
-	// tool downloads for proxies that drop curl's TLS 1.3 ClientHello. Off by
-	// default; does not affect normal browsing or API connections.
-	InstallTLS12Compat bool `json:"install_tls12_compat,omitempty"`
-	// TLSClientHelloSplit splits large (>1000 byte) TLS ClientHello records
-	// across two writes with a short gap on outbound proxy tunnels, keeping
-	// full TLS 1.3 / post-quantum handshakes intact for proxy chains that drop
-	// large initial writes with EOF. Off by default.
-	TLSClientHelloSplit bool `json:"tls_client_hello_split,omitempty"`
-	// LocationIPInfoFallback lets ipinfo.io receive the measured exit IP
-	// after the five default location providers all fail. Off by default; its
-	// answer counts at country level only.
-	LocationIPInfoFallback bool `json:"location_ipinfo_fallback,omitempty"`
-	// AutoDismissHostTerminals closes the workbench tab of a Claude terminal
-	// started from a host terminal once its process exits normally. Off by
-	// default; a stop, disconnect or lock keeps the ended tab listed.
-	AutoDismissHostTerminals bool `json:"auto_dismiss_host_terminals,omitempty"`
-	// EgressInterface is the host NIC the proxy core binds to. Empty means
-	// automatic selection, which remains the default. A name is used exactly:
-	// if that NIC is missing, down, or has no routable IPv4, egress stays
-	// closed instead of switching to another NIC.
-	EgressInterface string `json:"egress_interface"`
-}
+type Preferences = controlapi.Preferences
 
-func (p Preferences) locationOptions() exitpolicy.LookupOptions {
+func locationOptions(p Preferences) exitpolicy.LookupOptions {
 	return exitpolicy.LookupOptions{IPInfoFallback: p.LocationIPInfoFallback}
 }
 
@@ -161,20 +117,7 @@ func (s *Server) prepareEnvironment() error {
 	return nil
 }
 
-type Settings struct {
-	Preferences
-	DNSURL string `json:"dns_url"`
-	// Backup DoH endpoints tried through the selected proxy after dns_url,
-	// the opt-in second public provider, and numeric DoH endpoints that
-	// resolve proxy server names on the host network.
-	DNSFallbackURLs   []string        `json:"dns_fallback_urls"`
-	DNSPublicFallback bool            `json:"dns_public_fallback"`
-	DNSBootstrapURLs  []string        `json:"dns_bootstrap_urls"`
-	Timezone          string          `json:"timezone"`
-	Locale            string          `json:"locale"`
-	BrowserLanguage   string          `json:"browser_language"`
-	ExitPolicy        cage.ExitPolicy `json:"exit_policy"`
-}
+type Settings = controlapi.Settings
 type Location struct {
 	IP                       string                       `json:"ip"`
 	Country                  string                       `json:"country"`
@@ -294,7 +237,7 @@ func probeLocation(ctx context.Context, c cage.Config, options exitpolicy.Lookup
 // All exit modes need country evidence. Manual locale settings only control
 // whether the observed timezone/language is applied to the environment.
 var probeEnvironmentLocation = func(ctx context.Context, c cage.Config, p Preferences) (Location, error) {
-	return probeLocation(ctx, c, p.locationOptions())
+	return probeLocation(ctx, c, locationOptions(p))
 }
 
 func (l Location) exitLocation() cage.ExitLocation {
