@@ -20,15 +20,16 @@ import (
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
+	"github.com/lima-vm/lima/v2/pkg/guestidentity"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
-	"github.com/lima-vm/lima/v2/pkg/guestidentity"
 )
 
 //go:embed device_reset.py
@@ -418,7 +419,7 @@ func (s *Server) loadLastDeviceResetResult() *deviceResetResult {
 func (s *Server) saveLastDeviceResetResult(result *deviceResetResult) error {
 	// With moved storage profile/state is a directory junction, which the
 	// private writer refuses: write through its real directory.
-	dir, err := cage.StoragePhysicalPath(filepath.Dir(s.deviceResetLastResultPath()))
+	dir, err := storagepath.Physical(filepath.Dir(s.deviceResetLastResultPath()))
 	if err != nil {
 		return err
 	}

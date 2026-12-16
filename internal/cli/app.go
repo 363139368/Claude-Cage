@@ -10,6 +10,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/state"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 	"github.com/Lee-xeo/Claude-Cage/internal/ui"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
@@ -185,7 +186,7 @@ func newApp(io IO) (*app, error) {
 	if config := os.Getenv(cage.ConfigEnv); config != "" {
 		e.migrate = nil
 		e.cageProfile = filepath.Dir(config)
-		e.privateStorage, err = cage.StoragePrivatePaths(filepath.Dir(config))
+		e.privateStorage, err = storagepath.Private(filepath.Dir(config))
 		if err != nil {
 			return nil, err
 		}

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/paths"
-	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"github.com/lima-vm/lima/v2/pkg/osutil"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
+	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 )
 
 const (
@@ -30,7 +32,7 @@ func ProfileLimaHome(profile string, custom bool) (string, error) {
 	}
 	// Resolve junctions and symlinks, including the existing prefix before
 	// the first create, so Lima sees the same home before and after creation.
-	real, err := StoragePhysicalPath(filepath.Join(profile, "state", "lima"))
+	real, err := storagepath.Physical(filepath.Join(profile, "state", "lima"))
 	if err != nil {
 		return "", errors.New("无法解析 Lima 存储目录，请检查环境存储及其链接。")
 	}
@@ -50,7 +52,7 @@ func ValidateLimaSocketPath(instanceDir string) error {
 // ValidateProfileLimaSocketPaths checks all the instances this profile needs
 // to create an environment. It reads the storage record without modifying it.
 func ValidateProfileLimaSocketPaths(profile string) error {
-	record, err := readStorageRecord(profile)
+	record, err := storagepath.ReadRecord(profile)
 	if err != nil {
 		return errors.New("无法读取 Cage 环境存储配置，请在设置中检查环境存储。")
 	}

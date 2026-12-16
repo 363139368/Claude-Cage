@@ -17,10 +17,10 @@ import (
 
 	"github.com/lima-vm/sshocker/pkg/reversesshfs"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 // ClientProjectShare is a desktop-local grant. Only ID crosses the tunnel.
@@ -208,11 +208,11 @@ func (s *Server) clientProjectRoot(path string) (string, error) {
 		private = []string{"/proc", "/sys", "/dev", "/etc", "/boot", "/run", "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/System", "/Library", "/Applications"}
 	}
 	for _, p := range private {
-		if cage.StoragePathsOverlap(root, p) {
+		if storagepath.Overlap(root, p) {
 			return "", errors.New("系统目录不能共享")
 		}
 		real, err := paths.Resolve(p)
-		if err == nil && cage.StoragePathsOverlap(root, real) {
+		if err == nil && storagepath.Overlap(root, real) {
 			return "", errors.New("系统目录不能共享")
 		}
 	}
@@ -262,7 +262,7 @@ func (s *Server) createClientProjectShare(request context.Context, session *remo
 		return empty, errViewChanged
 	}
 	for _, active := range g.clientShares {
-		if (!readonly || !active.Readonly) && cage.StoragePathsOverlap(active.Path, root) {
+		if (!readonly || !active.Readonly) && storagepath.Overlap(active.Path, root) {
 			g.mu.Unlock()
 			cancel()
 			files.Close()

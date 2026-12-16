@@ -5,13 +5,13 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/mounts"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 func (s *Server) validateStoragePlacement(directory string) error {
-	target, err := cage.StoragePhysicalPath(directory)
+	target, err := storagepath.Physical(directory)
 	if err != nil {
 		return err
 	}
@@ -20,11 +20,11 @@ func (s *Server) validateStoragePlacement(directory string) error {
 		return err
 	}
 	for _, project := range projects {
-		physical, err := cage.StoragePhysicalPath(project)
+		physical, err := storagepath.Physical(project)
 		if err != nil {
 			return err
 		}
-		if cage.StoragePathsOverlap(physical, target) {
+		if storagepath.Overlap(physical, target) {
 			return errors.New("环境存储目录与已共享的项目重叠，请选择项目以外的专用文件夹")
 		}
 	}
@@ -35,13 +35,13 @@ func (s *Server) validateStoragePlacement(directory string) error {
 // can be reached through a Windows junction even if its saved path looks
 // unrelated to the requested project.
 func privateProjectDirectories(profile string) ([]string, error) {
-	directories, err := cage.StoragePrivatePaths(profile)
+	directories, err := storagepath.Private(profile)
 	if err != nil {
 		return nil, err
 	}
 	directories = append(directories, profile)
 	for _, directory := range directories {
-		physical, err := cage.StoragePhysicalPath(directory)
+		physical, err := storagepath.Physical(directory)
 		if os.IsNotExist(err) {
 			// A detached backup drive still reserves its recorded location.
 			continue
@@ -69,7 +69,7 @@ func validateHostProjectData(root, profile string) error {
 			return err
 		}
 		for _, dir := range private {
-			if cage.StoragePathsOverlap(root, dir) {
+			if storagepath.Overlap(root, dir) {
 				return errors.New("Cage 配置、环境存储及备份不能共享")
 			}
 		}

@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 // Directory browsing lists names without granting a share. The existing
@@ -44,7 +44,7 @@ func (s *Server) projectDirectories(w http.ResponseWriter, r *http.Request) {
 	}
 	private := func(path string) bool {
 		for _, dir := range reserved {
-			if cage.StorageContains(dir, path) {
+			if storagepath.Contains(dir, path) {
 				return true
 			}
 		}

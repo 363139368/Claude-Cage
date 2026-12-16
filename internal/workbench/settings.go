@@ -19,6 +19,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/mobilelink"
 	"github.com/Lee-xeo/Claude-Cage/internal/mounts"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 type Preferences struct {
@@ -298,7 +299,7 @@ func validateWorkspace(path, profile string) (string, error) {
 		home = realHome
 	}
 	if executable, e := os.Executable(); e == nil {
-		if real, e := paths.Resolve(executable); e == nil && cage.StorageContains(abs, real) {
+		if real, e := paths.Resolve(executable); e == nil && storagepath.Contains(abs, real) {
 			return "", errors.New("不能共享正在运行的工作台程序所在目录。请将安装版 Cage 放在项目外，并重启控制服务后选择此项目。")
 		}
 	}
@@ -313,7 +314,7 @@ func validateWorkspace(path, profile string) (string, error) {
 		return "", err
 	}
 	for _, dir := range private {
-		if cage.StoragePathsOverlap(abs, dir) {
+		if storagepath.Overlap(abs, dir) {
 			return "", errors.New("Cage 配置、环境存储、迁移备份及其上级目录不能共享给虚拟机")
 		}
 	}
