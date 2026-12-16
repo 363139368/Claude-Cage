@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -295,7 +296,7 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 		}
 		return finish(result, err)
 	case "call", "job":
-		var data json.RawMessage
+		var result desktopclient.AgentResponse
 		if command == "call" && directCommand(target, operand) {
 			return finish(nil, &desktopclient.AgentError{Code: "unknown_operation", Message: operand + " is a top-level command, not a call operation. Run cage agent " + operand + " without call.", NextAction: operand})
 		}
@@ -324,15 +325,15 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 					return bad("Read operations accept no input fields.")
 				}
 			}
-			data, err = desktopclient.AgentCallTarget(ctx, path, target, operand, body)
+			result, err = desktopclient.AgentCallTarget(ctx, path, target, operand, body)
 		} else {
-			result, e := desktopclient.AgentRequest(ctx, path, target, "GET", "/api/agent/jobs/"+operand, nil, "", "")
-			data, err = result.Data, e
+			result, err = desktopclient.AgentRequest(ctx, path, target, "GET", "/api/agent/jobs/"+operand, nil, "", "")
 		}
 		if err != nil {
 			return finish(nil, err)
 		}
 
+		data := result.Data
 		var job controlapi.Job
 		_ = json.Unmarshal(data, &job)
 		var shape map[string]json.RawMessage
@@ -343,7 +344,7 @@ func Run(args []string, stdin io.Reader, stdout io.Writer, workload Workload) in
 				Error  string `json:"error"`
 			}
 			_ = json.Unmarshal(data, &native)
-			if native.Status == "pending" || native.Status == "running" {
+			if (clientOnly && result.HTTPStatus == http.StatusAccepted) || native.Status == "pending" || native.Status == "running" {
 				reply.Status = "accepted"
 			}
 			if native.Status == "failed" {

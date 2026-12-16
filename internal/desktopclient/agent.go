@@ -182,7 +182,8 @@ func (target AgentTarget) Operations() []AgentOperation {
 }
 
 func AgentCall(ctx context.Context, configPath, operation string, input json.RawMessage) (json.RawMessage, error) {
-	return AgentCallTarget(ctx, configPath, AgentTarget{}, operation, input)
+	result, err := AgentCallTarget(ctx, configPath, AgentTarget{}, operation, input)
+	return result.Data, err
 }
 
 func agentValidateInput(input json.RawMessage, op AgentOperation) error {

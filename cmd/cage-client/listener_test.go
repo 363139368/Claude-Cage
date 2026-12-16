@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -166,9 +167,20 @@ func TestClientListener(t *testing.T) {
 	var saved remotehost.HostProfile
 	call("/api/client/hosts", hostRecord, &saved, http.StatusOK)
 	var connecting remotehost.ConnectionState
-	call("/api/client/connect", map[string]string{"host_id": saved.ID}, nil, http.StatusAccepted)
+	body, err := json.Marshal(map[string]string{"host_id": saved.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reply := clientAgentReply(t, config, 0, "call", "client.connect", "--input", input)
+	data := reply["data"].(map[string]any)
+	if reply["status"] != "accepted" || data["state"] != "connecting" {
+		t.Errorf("pending handshake reported as finished: %v", reply)
+	}
 	call("/api/client/connection", nil, &connecting, http.StatusOK)
-	if connecting.ConnectionID == "" {
+	if connecting.ConnectionID == "" || connecting.ConnectionID != data["connection_id"] {
 		t.Fatal("no pending SSH connection")
 	}
 	var disconnected desktopclient.ClientContext

@@ -209,18 +209,17 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	return result, nil
 }
 
-func AgentCallTarget(ctx context.Context, configPath string, target AgentTarget, operation string, input json.RawMessage) (json.RawMessage, error) {
+func AgentCallTarget(ctx context.Context, configPath string, target AgentTarget, operation string, input json.RawMessage) (AgentResponse, error) {
 	for _, op := range target.Operations() {
 		if op.Name == operation {
 			if err := agentValidateInput(input, op); err != nil {
-				return nil, err
+				return AgentResponse{}, err
 			}
 			if len(input) == 0 {
 				input = json.RawMessage(`{}`)
 			}
-			result, err := AgentRequest(ctx, configPath, target, op.method, op.path, strings.NewReader(string(input)), "application/json", "")
-			return result.Data, err
+			return AgentRequest(ctx, configPath, target, op.method, op.path, strings.NewReader(string(input)), "application/json", "")
 		}
 	}
-	return nil, &AgentError{Code: "unknown_operation", Message: "Unknown operation. Read capabilities or use request for an existing UI endpoint.", NextAction: "capabilities"}
+	return AgentResponse{}, &AgentError{Code: "unknown_operation", Message: "Unknown operation. Read capabilities or use request for an existing UI endpoint.", NextAction: "capabilities"}
 }

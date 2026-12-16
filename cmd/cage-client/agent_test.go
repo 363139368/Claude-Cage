@@ -13,16 +13,22 @@ import (
 
 func clientAgent(t *testing.T, config string, want int, args ...string) map[string]any {
 	t.Helper()
+	reply := clientAgentReply(t, config, want, args...)
+	if want != 0 {
+		return reply["error"].(map[string]any)
+	}
+	return reply["data"].(map[string]any)
+}
+
+func clientAgentReply(t *testing.T, config string, want int, args ...string) map[string]any {
+	t.Helper()
 	var out bytes.Buffer
 	code := command.ClientMain(append(args, "--config", config), strings.NewReader(""), &out)
 	var reply map[string]any
 	if json.Unmarshal(out.Bytes(), &reply) != nil || code != want {
 		t.Fatalf("%v exited %d, want %d: %s", args, code, want, &out)
 	}
-	if want != 0 {
-		return reply["error"].(map[string]any)
-	}
-	return reply["data"].(map[string]any)
+	return reply
 }
 
 func TestClientAgentInitOnlyPreparesStorage(t *testing.T) {
