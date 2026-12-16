@@ -22,9 +22,9 @@
 
 Ubuntu 24.04 等系统的 [AppArmor 策略](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/) 可能限制非特权用户命名空间。如果私有引擎的用户服务日志中 RootlessKit 报 `permission denied` 并提示 `apparmor_restrict_unprivileged_userns`，请管理员为实际安装路径的 RootlessKit 配置 `userns` 权限。自动部署使用配置目录下的 `cloud-host/engine/tools/rootlesskit`；其他路径已有的 AppArmor 规则不会自动覆盖它。
 
-如果容器已经运行，但启动时出现“容器文件共享连接失败”，可直接重试启动。Cage 会先核对容器隔离与资源限制，再恢复共享。外网仍需通过原有检查，已暂停的联网不会因恢复共享而开启。若仍然失败，请管理员检查服务器的 `/dev/fuse`、配置目录下的 `state/container/environment/network.log` 和同一时刻的 AppArmor 拒绝记录。单凭 `EOF` 无法判断拒绝原因。
+如果容器已经运行，但启动时出现“容器文件共享连接失败”，可直接重试启动。Cage 会先核对容器隔离与资源限制，再恢复共享。再次点击启动会请求恢复联网，检查通过后才会放行。启动期间点击暂停，外网会保持关闭。若仍然失败，请管理员检查服务器的 `/dev/fuse`、配置目录下的 `state/container/environment/network.log` 和同一时刻的 AppArmor 拒绝记录。单凭 `EOF` 无法判断拒绝原因。
 
-服务器启用 AppArmor、安装了 `/etc/apparmor.d/fusermount3`，且没有相应的 `disable` 或 `force-complain` 标记时，下载目录和服务器项目使用容器内的 `mount.fuse3` 挂载。文件共享进程以普通用户运行，挂载保留 `nodev,nosuid` 限制。无需修改服务器的 AppArmor 规则来挂载这些目录。
+服务器启用 AppArmor、安装了 `/etc/apparmor.d/fusermount3`，且没有相应的 `disable` 或 `force-complain` 标记时，下载目录和服务器项目使用容器内的 `mount.fuse3` 挂载。文件共享进程以普通用户运行，挂载保留 `nodev,nosuid` 限制。Cage 不修改服务器的 AppArmor 规则。
 
 每个用户的数据根默认为 `~/.claude-cage`。容器引擎的数据固定在 `~/.claude-cage/container-engine/data`，与版本号和可执行文件目录分开。显式使用其他 `CLAUDE_CAGE_CONFIG` 时，须同步修改两个用户服务中的绝对配置路径和引擎数据根；后续升级继续使用同一组路径。
 
