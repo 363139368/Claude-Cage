@@ -15,6 +15,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
@@ -22,7 +23,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/hostimage"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
-	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
 )
 
@@ -328,7 +328,7 @@ func (s *Server) runCage(args ...string) error {
 			cmd.Dir = s.profile
 		}
 	}
-	cmd.Env = append(vm.ChildEnv(), cage.ConfigEnv+"="+s.configPath)
+	cmd.Env = append(workloadChildEnv(), cage.ConfigEnv+"="+s.configPath)
 	execution := s.jobs.execution()
 	if len(args) == 1 && args[0] == "setup" {
 		cmd.Env = append(cmd.Env, "CAGE_SETUP_PROGRESS=1")
@@ -456,7 +456,7 @@ func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
 			return errors.New("请从首次安装入口完成本机系统材料准备")
 		}
 	}
-	if _, err := validateWorkspace(s.environmentDir(), s.profile); err != nil {
+	if _, err := desktopclient.ValidateWorkspace(s.environmentDir(), s.profile); err != nil {
 		return err
 	}
 	reconnectContainer := false
@@ -698,6 +698,11 @@ func (s *Server) stopEnvironment() (returned error) {
 	// Internal restarts keep the already validated core alive. Explicit stop
 	// releases it above only after the environment has stopped successfully.
 	if err := s.runCage("stop", "--keep-proxy"); err != nil {
+		if cage.ContainerOnly {
+			if _, loadErr := containerenv.Load(s.profile); loadErr != nil {
+				return usererror.New("停止环境", "无法读取容器配置，尚未确认环境已停止", "请恢复原有容器配置后重试。", err)
+			}
+		}
 		return err
 	}
 	return nil
@@ -1131,7 +1136,7 @@ func vmAlive(profile, workspace string) bool {
 	if json.Unmarshal(b, &record) != nil || record.PID < 1 {
 		return false
 	}
-	return processExists(record.PID) && cage.ProcessStartMatches(record.PID, record.Started)
+	return host.ProcessExists(record.PID) && cage.ProcessStartMatches(record.PID, record.Started)
 }
 func (s *Server) vmRunning() bool {
 	return vmAlive(s.profile, s.environmentDir())

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
@@ -28,27 +29,9 @@ func (e *accountProbeError) Unwrap() error { return e.cause }
 
 var errClaudeAccessLost = errors.New("Cage 已锁定，请先解锁")
 
-// Each control submits only the field it changed. In particular, an older
-// client omitting manual_usage_only must not re-enable automatic queries.
-type claudeSchedulingUpdate struct {
-	Mode            *string `json:"mode,omitempty"`
-	SwitchPolicy    *string `json:"switch_policy,omitempty"`
-	ManualUsageOnly *bool   `json:"manual_usage_only,omitempty"`
-}
+type claudeSchedulingUpdate = controlapi.ClaudeSchedulingUpdate
 
-type claudeAccountInput struct {
-	ProxyNodeID             *string                `json:"proxy_node_id,omitempty"`
-	DesktopDedicatedNetwork *bool                  `json:"desktop_dedicated_network,omitempty"`
-	Action                  string                 `json:"action"`
-	Identity                string                 `json:"identity"`
-	ID                      string                 `json:"id"`
-	Name                    *string                `json:"name,omitempty"`
-	Label                   string                 `json:"label"`
-	Enabled                 *bool                  `json:"enabled"`
-	HandoffGroup            *string                `json:"handoff_group"`
-	Scheduling              claudeSchedulingUpdate `json:"scheduling"`
-	Order                   []string               `json:"order"`
-}
+type claudeAccountInput = controlapi.ClaudeAccountInput
 
 func (s *Server) listClaudeAccounts(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("panel") == "visible" {
