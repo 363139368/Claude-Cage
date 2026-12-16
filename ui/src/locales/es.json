@@ -3305,7 +3305,7 @@
   "重置环境与换机": "Restablecer y cambiar de entorno",
   "键盘习惯无效": "Preferencia de teclado no válida",
   "随附的 Mihomo 核心未通过配置校验，请核对节点协议和参数；可在设置的“日志与诊断”中导出诊断包查看校验记录；原配置已保留": "El núcleo Mihomo incluido no superó la validación de la configuración; revisa los protocolos y parámetros de los nodos. Puedes exportar un paquete de diagnóstico en Configuración → «Registros y diagnóstico» para ver el registro de validación. Se ha conservado la configuración original",
-  "代理核心未能完成配置校验。原配置已保留，请重试或查看“日志与诊断”。": "El núcleo del proxy no pudo terminar de validar la configuración. Se conservó la configuración anterior. Vuelve a intentarlo o consulta «Registros y diagnóstico».",
+  "代理核心未能完成配置校验，请重试或查看“日志与诊断”。": "El núcleo del proxy no pudo terminar de validar la configuración. Vuelve a intentarlo o consulta «Registros y diagnóstico».",
   "需要直接使用设备域名、HTTPS 或多个端口时，在 Cage 内的应用中配置 HTTP 代理。仅允许访问此私网中可见的设备，公网继续使用原有出口。": "Cuando necesites usar directamente nombres de dominio de dispositivos, HTTPS o varios puertos, configura el proxy HTTP en las aplicaciones dentro de Cage. Solo permite acceder a los dispositivos visibles en esta red privada; el tráfico público sigue usando la salida original.",
   "需要迁移代理节点": "Es necesario migrar los nodos de proxy",
   "预览新机配置": "Previsualizar configuración del nuevo entorno",

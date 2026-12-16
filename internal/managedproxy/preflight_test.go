@@ -155,7 +155,13 @@ func TestHelperPreflightCore(t *testing.T) {
 			fmt.Fprintln(os.Stderr, "starting configuration test")
 			os.Exit(1)
 		}
+		if mode == "unreadable-file" {
+			fmt.Fprintf(os.Stderr, "time=now level=error msg=\"read %s: is a directory\"\n", configPath)
+		}
 		if mode == "invalid-config" {
+			fmt.Fprintln(os.Stderr, `time=now level=error msg="proxy 0: unsupport proxy type: invalid"`)
+		}
+		if mode == "invalid-config" || mode == "unreadable-file" || mode == "summary-only" {
 			fmt.Fprintf(os.Stderr, "configuration file %s test failed\n", configPath)
 			os.Exit(1)
 		}
@@ -363,6 +369,8 @@ func TestStartPreflightUsesCandidateDNSAndIsolatesFromActiveProxy(t *testing.T) 
 	}{
 		{"fail-validate", 5, "未能完成配置校验"},
 		{"early-exit", 1, "未能完成配置校验"},
+		{"summary-only", 1, "未能完成配置校验"},
+		{"unreadable-file", 1, "未能完成配置校验"},
 		{"invalid-config", 1, "核对节点协议和参数"},
 	} {
 		if err := os.WriteFile(modeFile, []byte(tc.mode), 0600); err != nil {
@@ -372,6 +380,9 @@ func TestStartPreflightUsesCandidateDNSAndIsolatesFromActiveProxy(t *testing.T) 
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != tc.code || !strings.Contains(err.Error(), tc.message) || strings.Contains(err.Error(), profile) {
 			t.Errorf("%s: want status %d and %q without private paths, got %v", tc.mode, tc.code, tc.message, err)
+		}
+		if tc.mode != "invalid-config" && err != nil && strings.Contains(err.Error(), "原配置已保留") {
+			t.Errorf("%s: the validator cannot know which settings have been saved: %v", tc.mode, err)
 		}
 	}
 	events, readErr := diagnostics.New(profile).EventsSince(time.Time{}, "proxy-validation")
