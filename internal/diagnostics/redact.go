@@ -32,8 +32,11 @@ var patterns = []struct {
 	// Consecutive drive paths can share one unquoted command line. Consume
 	// the next drive separator too, but retain a trailing ": error". Older
 	// records may have lost the drive letter just after a masked path.
-	{regexp.MustCompile("(?i)(?:[a-z]|\\[home path\\]):[\\\\/](?:[^\\r\\n\"'<>:`]|:[\\\\/])+"), "[home path]"},
+	{regexp.MustCompile("(?i)(?:(?:[a-z]|\\[home path\\]):[\\\\/]|\\\\{1,2}Users[\\\\/])(?:[^\\r\\n\"'<>:`]|:[\\\\/])+"), "[home path]"},
 	{regexp.MustCompile("(?i)/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/[^\\r\\n\"'<>:`]+"), "[home path]"},
+	// An apostrophe inside a name can leave a suffix after the mask, even
+	// in an old log. Keep closing quotes followed by a space or an error.
+	{regexp.MustCompile("\\[home path\\](?:'+[^\\s\"'<>:;,.`][^\\r\\n\"'<>:`]*)+"), "[home path]"},
 	{regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), "[email]"},
 	// IPv6 must precede IPv4 so mapped addresses are removed as a whole. These
 	// expressions also run in GuestRunner's Python re engine.
