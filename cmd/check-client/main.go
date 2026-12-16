@@ -4,7 +4,9 @@ package main
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"debug/buildinfo"
 	"errors"
 	"flag"
@@ -122,7 +124,7 @@ func checkPackage(name string, cloud bool) error {
 	return nil
 }
 
-// Only read the executable that lifecycle.sh will use. Never run the server
+// Inspect the server and any existing image helpers. Never run the server
 // or unpack paths supplied by a private archive into the build directory.
 func serverInfo(filename string) (*buildinfo.BuildInfo, error) {
 	f, err := os.Open(filename)
@@ -132,7 +134,9 @@ func serverInfo(filename string) (*buildinfo.BuildInfo, error) {
 	defer f.Close()
 	reader := tar.NewReader(f)
 	var info *buildinfo.BuildInfo
-	var online, compressed bool
+	var online, compressed, offline bool
+	var helpers [][]byte
+	serverHash := sha256.New()
 	for {
 		h, err := reader.Next()
 		if err == io.EOF {
@@ -145,24 +149,38 @@ func serverInfo(filename string) (*buildinfo.BuildInfo, error) {
 		switch name {
 		case "engine-downloads":
 			online = true
+		case "guest.tar.zst":
+			if offline || h.Typeflag != tar.TypeReg {
+				return nil, errors.New("expected one regular cloud image")
+			}
+			offline = true
+			helpers, err = imageRuntimes(reader)
+			if err != nil {
+				return nil, fmt.Errorf("inspect guest image: %w", err)
+			}
 		case "cage", "cage.gz":
-			if info != nil || !h.FileInfo().Mode().IsRegular() {
+			if info != nil || h.Typeflag != tar.TypeReg {
 				return nil, errors.New("expected one regular cloud server executable")
 			}
 			compressed = name == "cage.gz"
-			info, err = readServer(reader, compressed)
+			info, err = readServer(reader, compressed, serverHash)
 			if err != nil {
 				return nil, err
 			}
 		}
 	}
-	if info == nil || online != compressed {
+	if info == nil || online != compressed || offline == online {
 		return nil, errors.New("cloud kit has no matching server binary")
+	}
+	for _, hash := range helpers {
+		if !bytes.Equal(hash, serverHash.Sum(nil)) {
+			return nil, errors.New("offline image contains a different runtime executable; rebuild the image with the container-only server")
+		}
 	}
 	return info, nil
 }
 
-func readServer(r io.Reader, compressed bool) (*buildinfo.BuildInfo, error) {
+func readServer(r io.Reader, compressed bool, hash io.Writer) (*buildinfo.BuildInfo, error) {
 	if compressed {
 		gz, err := gzip.NewReader(r)
 		if err != nil {
@@ -177,7 +195,7 @@ func readServer(r io.Reader, compressed bool) (*buildinfo.BuildInfo, error) {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if _, err = io.Copy(f, r); err != nil {
+	if _, err = io.Copy(io.MultiWriter(f, hash), r); err != nil {
 		return nil, err
 	}
 	return buildinfo.Read(f)
