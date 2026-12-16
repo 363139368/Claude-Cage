@@ -22,7 +22,6 @@ import (
 	"github.com/coreos/go-semver/semver"
 	"github.com/lima-vm/lima/v2/pkg/driver/external/server"
 	"github.com/lima-vm/lima/v2/pkg/driverutil"
-	"github.com/lima-vm/lima/v2/pkg/guestidentity"
 	"github.com/lima-vm/lima/v2/pkg/imgutil/nativeimgutil"
 	"github.com/lima-vm/lima/v2/pkg/instance"
 	"github.com/lima-vm/lima/v2/pkg/limatmpl"
@@ -45,6 +44,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
+	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
 )
 
 // Lima runs VMs with the Lima built into agent-vm, as limactl's commands

@@ -13,10 +13,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/lima-vm/lima/v2/pkg/guestidentity"
-
 	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
+	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
 )
 
 const Filename = "guest-profile.json"

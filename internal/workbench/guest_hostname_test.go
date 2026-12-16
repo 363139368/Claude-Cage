@@ -9,12 +9,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lima-vm/lima/v2/pkg/guestidentity"
-
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
+	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
 )
 
 func TestGuestHostnameRecoveryRequiresOriginalIdentity(t *testing.T) {

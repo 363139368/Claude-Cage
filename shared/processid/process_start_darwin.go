@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Claude Cage contributors
 // SPDX-License-Identifier: MIT
 
-package osutil
+package processid
 
 import (
 	"fmt"
@@ -9,8 +9,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ProcessStartToken identifies the process currently using pid across PID reuse.
-func ProcessStartToken(pid int) string {
+// StartToken identifies the process currently using pid across PID reuse.
+func StartToken(pid int) string {
 	if pid <= 0 {
 		return ""
 	}

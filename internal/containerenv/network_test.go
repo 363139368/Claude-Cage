@@ -12,11 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/google/gopacket"
 	"github.com/google/gopacket/layers"
-	"github.com/lima-vm/lima/v2/pkg/guestidentity"
 	"github.com/miekg/dns"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/shared/guestidentity"
 )
 
 func TestFramesRejectInvalidLengthsAndTruncation(t *testing.T) {

@@ -5,12 +5,10 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
-	"github.com/lima-vm/lima/v2/pkg/osutil"
-
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
+	"github.com/Lee-xeo/Claude-Cage/shared/socketpath"
 )
 
 const (
@@ -42,11 +40,11 @@ func ProfileLimaHome(profile string, custom bool) (string, error) {
 // ValidateLimaSocketPath takes an instance directory as seen by Lima. The
 // trailing NUL must fit as well. Report lengths without exposing the path.
 func ValidateLimaSocketPath(instanceDir string) error {
-	n := len(filepath.Join(instanceDir, filenames.LongestSock))
-	if n < osutil.UnixPathMax {
+	n := len(filepath.Join(instanceDir, socketpath.LongestSock))
+	if n < socketpath.UnixPathMax {
 		return nil
 	}
-	return fmt.Errorf("%w（需要 %d 字节，最多 %d 字节）。%s", ErrLimaSocketPathTooLong, n, osutil.UnixPathMax-1, LimaSocketPathHelp)
+	return fmt.Errorf("%w（需要 %d 字节，最多 %d 字节）。%s", ErrLimaSocketPathTooLong, n, socketpath.UnixPathMax-1, LimaSocketPathHelp)
 }
 
 // ValidateProfileLimaSocketPaths checks all the instances this profile needs
