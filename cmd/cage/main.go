@@ -177,7 +177,7 @@ func run() int {
 	// These read only this build's own metadata. Answering them before the
 	// profile is opened keeps `cage version --min` usable on a fresh install.
 	if args[0] == "version" || args[0] == "--version" || args[0] == "-V" || args[0] == "licenses" {
-		return cli.Main(args, cli.Stdio())
+		return cli.BuildInfo(args[0], args[1:], cli.Stdio())
 	}
 	if args[0] == "agent" {
 		return runAgent(args[1:], os.Stdin, os.Stdout)
