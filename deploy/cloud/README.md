@@ -12,6 +12,19 @@
 
 制作可选的私有离线包时，准备目标架构的 Cage 后端、下文构建的完整镜像目录和两份校验过的 Docker 存档。设置 `CAGE_SERVER_BINARY`、`CAGE_GUEST_BUILD`、`CAGE_DOCKER_DOWNLOADS` 后运行 `bash deploy/cloud/pack-kit.sh`（默认 amd64；ARM64 需设置 `CAGE_CLOUD_ARCH=arm64`）。构建桌面应用时，用 `CAGE_CLOUD_KIT` 或 `CAGE_CLOUD_KIT_ARM64` 指定对应离线包的绝对路径。桌面程序按需从磁盘流式上传。
 
+### 轻量客户端的部署包
+
+在 macOS 或 Linux 上运行 `bash scripts/build-client.sh`，在 Windows 上运行 `pwsh -File scripts/build-client-windows.ps1`。轻量客户端的在线部署包使用 `cage_cloud` 构建标签。它包含服务器需要的代理核心和容器网络组件，可在空白主机上部署。客户端和服务程序均不包含虚拟机驱动。完整版保持原有构建方式。
+
+为轻量客户端准备私有离线包时，先构建前端和 Tailscale 组件。以下示例面向 Linux ARM64 服务器，在仓库根目录运行。为 x86_64 服务器构建时，将 `arm64` 换成 `amd64`。
+
+```sh
+make cage-ui tailnet-assets
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags cage_cloud -trimpath -ldflags="-s -w" -o _output/bin/cage-cloud ./cmd/cage
+```
+
+制作镜像和离线包时都将 `CAGE_SERVER_BINARY` 设为这个文件的绝对路径。轻量客户端打包会核对包内服务程序的目标架构、构建标签和依赖。使用完整服务程序生成的离线包仅供完整版使用。
+
 ## 服务器前提
 
 自动部署预检会在 SSH 会话的 `PATH` 之外搜索 `/usr/sbin` 和 `/sbin`，无需为 `iptables` 创建符号链接。私有引擎通过 `/run/user/<UID>/bus` 使用 D-Bus 创建容器的资源控制组。即使 `systemctl --user show-environment` 成功，也需要确认此套接字可用。Debian 和 Ubuntu 的安装与检查步骤见[准备服务器](../../docs/guide/cloud.md#准备服务器)。

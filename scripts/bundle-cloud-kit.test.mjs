@@ -73,3 +73,12 @@ test("Windows 预取依赖只列出需要在线构建的架构", t => {
   assert.match(amd.file, /linux-amd64/);
   assert.deepEqual(second, arm);
 });
+
+test("轻量客户端拒绝摘要正确但无法验证服务程序的离线包", t => {
+  const { root, env } = offlineKits(t);
+  const dest = path.join(root, "client");
+  const result = spawnSync(process.execPath, [script, "--container-only", dest], { env, encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Cloud kit verification failed/);
+  assert.deepEqual(readdirSync(dest), []);
+});
