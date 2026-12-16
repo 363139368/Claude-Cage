@@ -3645,7 +3645,7 @@
   "邮箱验证": "Vérification par e-mail",
   "邮箱验证失败（HTTP {0}）": "Échec de la vérification par e-mail (HTTP {0})",
   "邮箱验证码请填回原登录网页。只有 Claude Code 授权码才填入终端。": "Saisissez le code reçu par e-mail sur la page de connexion initiale. Seul le code d’autorisation Claude Code va dans le terminal.",
-  "如果验证失败，请在发起登录的浏览器中重新申请并打开最新邮件链接。": "En cas d’échec, demandez un nouveau lien et ouvrez le dernier e-mail dans le navigateur où vous avez lancé la connexion.",
+  "链接过期后，请在原浏览器申请新邮件。若 Claude 提示无法完成登录，请停止重试并联系 Claude 支持。": "Si le lien a expiré, demandez un nouvel e-mail dans le navigateur d’origine. Si Claude indique que la connexion est impossible, arrêtez les tentatives et contactez l’assistance Claude.",
   "授权回调未通过，请从原窗口重新授权。": "Échec du retour d’autorisation. Réessayez depuis la fenêtre initiale.",
   "Claude Code 换取凭据失败，请重新授权。": "Claude Code n’a pas obtenu les identifiants. Relancez l’autorisation.",
   "无法连接 Claude 授权服务，请检查账号网络。": "Service d’autorisation Claude inaccessible. Vérifiez le réseau du compte.",
