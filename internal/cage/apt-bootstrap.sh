@@ -86,7 +86,8 @@ apt_bootstrap_get() {
     printf '%s\n' "$errors" | awk '
       /^E: Failed to fetch / {
         sub(/^E: Failed to fetch [^ ]+ +/, "")
-        if (/^Connection timed out( |$)/ || /^(OpenSSL error|SSL connection failed): .*unexpected eof while reading/) {
+        if (/^(Connection timed out|unexpected eof while reading)( |$)/ ||
+            /^(OpenSSL error|SSL connection failed): .*unexpected eof while reading/) {
           dropped=1
           next
         }
@@ -96,7 +97,7 @@ apt_bootstrap_get() {
       /^E:/ { other=1 }
       END { exit !(dropped && incomplete && !other) }
     ' || break
-    printf 'Retrying interrupted APT download...\n'
+    printf 'APT_RETRY interrupted download\n' >&2
   done
   # The same marker as agent-vm.setup.sh, so the host can name the failure.
   printf 'APT_FAILED exit=%s command=apt-get %s\n' "$status" "$*" >&2
