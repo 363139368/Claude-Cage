@@ -1168,7 +1168,9 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
           const route = a.proxy_node_id ? node?.name || tr("已绑定节点不可用") : tr("跟随环境出口");
           const blocked = Boolean(a.proxy_node_id && (!node || node.blocked_reason || node.relay_required));
           const run = Boolean(model.pending) || !ready || desktopUpdating;
-          const authorizing = (enrollmentID && enrollmentAccountID === a.account_id) || loginBrowsers.includes(a.id);
+          const enrolling = enrollmentID && enrollmentAccountID === a.account_id;
+          const authorizing = enrolling || loginBrowsers.includes(a.id);
+          const cancelEnrollment = () => cancelLogin().catch(error => onStatus(error.message));
           return <DesktopPane
             key={a.id}
             account={a}
@@ -1186,10 +1188,10 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
                 onClick={() => authorizeAccount(a.account_id, undefined, true).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
               {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID) || authorizing}
                 onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
-              {authorizing && <LoginReturn />}
+              {authorizing && <LoginReturn onCancelLogin={enrolling && !run ? cancelEnrollment : undefined} />}
               {authorizing && <button disabled={run || blocked}
                 onClick={() => model.act(a, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
-              {enrollmentID && enrollmentAccountID === a.account_id && <button disabled={run} onClick={() => cancelLogin().catch(error => onStatus(error.message))}>{tr("取消授权")}</button>}
+              {enrolling && <button disabled={run} onClick={cancelEnrollment}>{tr("取消授权")}</button>}
             </span> || undefined}
             toolbarCollapsible={a.number > 0}
             claudeDesktop={!a.browser_only}
