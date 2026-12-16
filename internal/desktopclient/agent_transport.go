@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -13,16 +13,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
 const (
-	measuredIPHeader    = "X-Cage-Measured-IP"
-	locationErrorHeader = "X-Cage-Location-Error"
+	MeasuredIPHeader    = "X-Cage-Measured-IP"
+	LocationErrorHeader = "X-Cage-Location-Error"
 )
+
+// The entry and the local workload must never share a controller lock,
+// shutdown hook or service cookie, even with an explicitly selected profile.
+func DesktopConfigPath(fullConfig string) string {
+	return filepath.Join(filepath.Dir(fullConfig), "desktop-entry", "config.json")
+}
 
 // AgentTarget separates the desktop's client configuration from its selected
 // workload. A selected workload always requires an explicit generation.
@@ -31,9 +36,9 @@ type AgentTarget struct {
 	Connection string `json:"connection_id,omitempty"`
 }
 
-func agentConnectTarget(ctx context.Context, configPath string, target AgentTarget) (*desktopclient.Controller, error) {
+func AgentConnectTarget(ctx context.Context, configPath string, target AgentTarget) (*Controller, error) {
 	if target.Scope == "" || target.Scope == "local" {
-		return desktopclient.AgentConnect(ctx, configPath)
+		return AgentConnect(ctx, configPath)
 	}
 	if target.Scope != "desktop" && target.Scope != "selected" && target.Scope != "client" {
 		return nil, &AgentError{Code: "invalid_input", Message: "scope must be local, desktop, selected or client.", NextAction: "capabilities"}
@@ -41,16 +46,16 @@ func agentConnectTarget(ctx context.Context, configPath string, target AgentTarg
 	if target.Scope == "selected" && target.Connection == "" {
 		return nil, &AgentError{Code: "invalid_input", Message: "selected scope requires --connection from client.context.", NextAction: "client.context"}
 	}
-	path := desktopConfigPath(configPath)
+	path := DesktopConfigPath(configPath)
 	if target.Scope == "client" {
 		path = configPath
 	}
-	c, err := desktopclient.ConnectController(filepath.Dir(path))
+	c, err := ConnectController(filepath.Dir(path))
 	if err != nil {
 		return nil, &AgentError{Code: "service_unavailable", Message: "Open the Cage desktop before managing client configuration.", NextAction: "open_desktop"}
 	}
-	want, err := desktopclient.CurrentController()
-	if err != nil || !want.Matches(c.Launch.Controller) || (target.Scope != "client" && !c.Launch.DesktopGateway) || (target.Scope == "client" && !c.Launch.ClientOnly) || !desktopclient.SameControllerConfig(c.Launch.ConfigPath, path) {
+	want, err := CurrentController()
+	if err != nil || !want.Matches(c.Launch.Controller) || (target.Scope != "client" && !c.Launch.DesktopGateway) || (target.Scope == "client" && !c.Launch.ClientOnly) || !SameControllerConfig(c.Launch.ConfigPath, path) {
 		c.Close()
 		return nil, &AgentError{Code: "controller_mismatch", Message: "The desktop controller does not match this CLI and configuration.", NextAction: "open_desktop"}
 	}
@@ -58,9 +63,9 @@ func agentConnectTarget(ctx context.Context, configPath string, target AgentTarg
 	code, err := c.CallContext(ctx, "POST", "/api/session", map[string]string{"token": u.Fragment}, nil)
 	if err != nil || code != 200 {
 		c.Close()
-		return nil, desktopclient.AgentHTTPError(401)
+		return nil, AgentHTTPError(401)
 	}
-	c.HTTP.Jar.SetCookies(u, []*http.Cookie{{Name: desktopclient.CookieName + "_" + u.Port() + "-desktop", Value: desktopclient.TrustedViewProof(c.Record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}})
+	c.HTTP.Jar.SetCookies(u, []*http.Cookie{{Name: CookieName + "_" + u.Port() + "-desktop", Value: TrustedViewProof(c.Record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode}})
 	return c, nil
 }
 
@@ -110,7 +115,7 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 			return result, &AgentError{Code: "invalid_input", Message: "Existing output files are preserved", NextAction: "capabilities"}
 		}
 	}
-	c, err := agentConnectTarget(ctx, configPath, target)
+	c, err := AgentConnectTarget(ctx, configPath, target)
 	if err != nil {
 		return result, err
 	}
@@ -128,8 +133,8 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	if target.Connection != "" {
 		connection = target.Connection
 	}
-	req.Header.Set(desktopclient.ConnectionHeader, connection)
-	req.Header.Set(desktopclient.JobInitiatorHeader, desktopclient.JobInitiatorAgent)
+	req.Header.Set(ConnectionHeader, connection)
+	req.Header.Set(JobInitiatorHeader, JobInitiatorAgent)
 	response, err := c.HTTP.Do(req)
 	if err != nil {
 		return result, &AgentError{Code: "outcome_unknown", Message: "The request was interrupted. Inspect the original target before repeating a mutation.", NextAction: "status"}
@@ -140,11 +145,11 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	result.Recovery = response.Header.Get("X-Cage-Recovery")
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
-		e := desktopclient.AgentResponseError(response.StatusCode, result.Recovery)
+		e := AgentResponseError(response.StatusCode, result.Recovery)
 		message := strings.TrimSpace(string(body))
 		if method == http.MethodPost && u.Path == "/api/settings/probe" && response.StatusCode == http.StatusBadRequest {
-			code := response.Header.Get(locationErrorHeader)
-			ip, err := netip.ParseAddr(response.Header.Get(measuredIPHeader))
+			code := response.Header.Get(LocationErrorHeader)
+			ip, err := netip.ParseAddr(response.Header.Get(MeasuredIPHeader))
 			if err == nil && ip.Is4() && ip.IsGlobalUnicast() && !ip.IsPrivate() {
 				switch code {
 				case exitpolicy.LocationRateLimited, exitpolicy.LocationTLSFailed, exitpolicy.LocationUnavailable:
@@ -158,7 +163,7 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 		// Only these controller-generated instructions use bare operation names.
 		// The same words in an upstream error can be private DNS names.
 		clientError := response.StatusCode == http.StatusBadRequest || response.StatusCode == http.StatusConflict
-		if clientError && result.Recovery != "" && (result.Recovery == desktopclient.AgentCapabilitiesRecovery || agentOperationNames()[result.Recovery]) {
+		if clientError && result.Recovery != "" && (result.Recovery == AgentCapabilitiesRecovery || agentOperationNames()[result.Recovery]) {
 			e.Message = diagnostics.RedactWithPublicNames(message, agentOperationNames())
 			e.NextAction = result.Recovery
 		} else if e.Code != "account_missing" {

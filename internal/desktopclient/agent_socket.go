@@ -1,4 +1,4 @@
-package workbench
+package desktopclient
 
 import (
 	"context"
@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-
-	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 )
 
 // AgentSocket carries the same WebSocket messages as the UI without exporting
@@ -23,7 +21,7 @@ func AgentSocket(ctx context.Context, configPath string, target AgentTarget, pat
 	if !strings.HasPrefix(path, "/api/") || strings.ContainsAny(path, "\r\n\\") || strings.Contains(path, "#") || strings.Contains(path, "://") {
 		return &AgentError{Code: "invalid_input", Message: "Use a relative /api/ WebSocket path", NextAction: "routes"}
 	}
-	c, err := agentConnectTarget(ctx, configPath, target)
+	c, err := AgentConnectTarget(ctx, configPath, target)
 	if err != nil {
 		return err
 	}
@@ -39,7 +37,7 @@ func AgentSocket(ctx context.Context, configPath string, target AgentTarget, pat
 		connection = target.Connection
 	}
 	req, _ := http.NewRequest("GET", c.Origin, nil)
-	headers := http.Header{"Origin": []string{c.Origin}, desktopclient.ConnectionHeader: []string{connection}}
+	headers := http.Header{"Origin": []string{c.Origin}, ConnectionHeader: []string{connection}}
 	for _, cookie := range c.HTTP.Jar.Cookies(req.URL) {
 		headers.Add("Cookie", cookie.String())
 	}
@@ -47,7 +45,7 @@ func AgentSocket(ctx context.Context, configPath string, target AgentTarget, pat
 	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.Origin, "http")+path, headers)
 	if err != nil {
 		if response != nil {
-			return desktopclient.AgentResponseError(response.StatusCode, response.Header.Get("X-Cage-Recovery"))
+			return AgentResponseError(response.StatusCode, response.Header.Get("X-Cage-Recovery"))
 		}
 		return &AgentError{Code: "connection_failed", Message: "WebSocket connection failed", NextAction: "status"}
 	}

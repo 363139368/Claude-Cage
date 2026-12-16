@@ -16,6 +16,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestos"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -24,12 +25,12 @@ import (
 )
 
 type agentReply struct {
-	Protocol int                   `json:"protocol"`
-	Version  string                `json:"version"`
-	Profile  string                `json:"config_path,omitempty"`
-	Status   string                `json:"status"`
-	Data     any                   `json:"data,omitempty"`
-	Error    *workbench.AgentError `json:"error,omitempty"`
+	Protocol int                       `json:"protocol"`
+	Version  string                    `json:"version"`
+	Profile  string                    `json:"config_path,omitempty"`
+	Status   string                    `json:"status"`
+	Data     any                       `json:"data,omitempty"`
+	Error    *desktopclient.AgentError `json:"error,omitempty"`
 }
 
 // A shell may leave its heredoc open at EOF. Inspect the current offset
@@ -49,18 +50,18 @@ func ClientMain(args []string, stdin io.Reader, stdout io.Writer) int {
 	return runAgent(args, stdin, stdout, true)
 }
 func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool) int {
-	reply := agentReply{Protocol: workbench.AgentProtocol, Version: version.Version, Status: "completed"}
+	reply := agentReply{Protocol: desktopclient.AgentProtocol, Version: version.Version, Status: "completed"}
 	finish := func(data any, err error) int {
 		reply.Data = data
 		code := 0
 		if err != nil {
 			reply.Status = "error"
 			code = 1
-			var ae *workbench.AgentError
+			var ae *desktopclient.AgentError
 			if errors.As(err, &ae) {
 				reply.Error = ae
 			} else {
-				reply.Error = &workbench.AgentError{Code: "operation_failed", Message: "Cage could not complete the operation. Inspect diagnostics.", NextAction: "doctor"}
+				reply.Error = &desktopclient.AgentError{Code: "operation_failed", Message: "Cage could not complete the operation. Inspect diagnostics.", NextAction: "doctor"}
 			}
 			if reply.Error.Code == "invalid_input" || reply.Error.Code == "unknown_operation" {
 				code = 2
@@ -78,7 +79,7 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 		return code
 	}
 	bad := func(message string) int {
-		return finish(nil, &workbench.AgentError{Code: "invalid_input", Message: message, NextAction: "capabilities"})
+		return finish(nil, &desktopclient.AgentError{Code: "invalid_input", Message: message, NextAction: "capabilities"})
 	}
 	command := "capabilities"
 	if len(args) > 0 {
@@ -188,14 +189,14 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 	defer stop()
 	switch command {
 	case "routes":
-		response, err := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/agent/routes", nil, "", "")
+		response, err := desktopclient.AgentRequest(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/agent/routes", nil, "", "")
 		return finish(response.Data, err)
 	case "help", "--help", "capabilities":
-		return finish(map[string]any{"platform": runtime.GOOS, "arch": runtime.GOARCH, "commands": []string{"capabilities", "doctor", "init", "service.start", "host.inspect", "call NAME", "request METHOD /api/PATH", "socket /api/PATH", "routes", "job ID", "diagnostics"}, "operations": workbench.AgentOperations(), "call": "call NAME accepts only names listed in operations; the other commands run directly as cage agent COMMAND", "routes": "agent routes reads the actual registered routes from the chosen live listener", "exit_codes": map[string]int{"completed_or_accepted": 0, "operation_failed": 1, "invalid_input": 2, "user_action_required": 3, "wait_timeout": 4}, "guide": "https://claude-cage.com/docs/agent/", "scope": "local: owning workload; desktop: client configuration; selected: explicit desktop connection generation; client: lightweight client listener", "request": map[string]any{"methods": []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}, "path": "relative /api/ endpoint from the UI", "binary": "--input FILE --content-type application/octet-stream; --output ABSOLUTE_NEW_FILE", "native": "call native.submit --scope desktop; request GET /api/agent/native/ID --scope desktop; use the same native action and connection_id as the open window"}, "job_retention": "the latest job and the job it replaced (initiator records agent/desktop/setup; canceled_by and superseded_by name the cancellation source and replacement job when a running job is canceled or replaced by a stop); query promptly and never resubmit an unknown mutation automatically"}, nil)
+		return finish(map[string]any{"platform": runtime.GOOS, "arch": runtime.GOARCH, "commands": []string{"capabilities", "doctor", "init", "service.start", "host.inspect", "call NAME", "request METHOD /api/PATH", "socket /api/PATH", "routes", "job ID", "diagnostics"}, "operations": desktopclient.AgentOperations(), "call": "call NAME accepts only names listed in operations; the other commands run directly as cage agent COMMAND", "routes": "agent routes reads the actual registered routes from the chosen live listener", "exit_codes": map[string]int{"completed_or_accepted": 0, "operation_failed": 1, "invalid_input": 2, "user_action_required": 3, "wait_timeout": 4}, "guide": "https://claude-cage.com/docs/agent/", "scope": "local: owning workload; desktop: client configuration; selected: explicit desktop connection generation; client: lightweight client listener", "request": map[string]any{"methods": []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}, "path": "relative /api/ endpoint from the UI", "binary": "--input FILE --content-type application/octet-stream; --output ABSOLUTE_NEW_FILE", "native": "call native.submit --scope desktop; request GET /api/agent/native/ID --scope desktop; use the same native action and connection_id as the open window"}, "job_retention": "the latest job and the job it replaced (initiator records agent/desktop/setup; canceled_by and superseded_by name the cancellation source and replacement job when a running job is canceled or replaced by a stop); query promptly and never resubmit an unknown mutation automatically"}, nil)
 	case "init":
 		if _, err := os.Stat(path); err == nil {
 			if _, err := cage.Load(path); err != nil {
-				return finish(nil, &workbench.AgentError{Code: "config_invalid", Message: "Existing configuration is invalid. Preserve it and export diagnostics.", NextAction: "diagnostics"})
+				return finish(nil, &desktopclient.AgentError{Code: "config_invalid", Message: "Existing configuration is invalid. Preserve it and export diagnostics.", NextAction: "diagnostics"})
 			}
 			return finish(map[string]bool{"created": false}, nil)
 		} else if !os.IsNotExist(err) {
@@ -211,7 +212,7 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 		return finish(map[string]bool{"created": err == nil}, err)
 	case "service.start":
 		if clientOnly {
-			return finish(nil, &workbench.AgentError{Code: "user_action_required", Message: "Open the installed Cage client to start its connection service", NextAction: "open_desktop"})
+			return finish(nil, &desktopclient.AgentError{Code: "user_action_required", Message: "Open the installed Cage client to start its connection service", NextAction: "open_desktop"})
 		}
 		if err := host.ConfigureWindowsRuntime(); err != nil {
 			return finish(nil, err)
@@ -232,13 +233,13 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 			if *scope == "selected" {
 				endpoint = "/api/status"
 			}
-			response, err := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, "GET", endpoint, nil, "", "")
+			response, err := desktopclient.AgentRequest(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, "GET", endpoint, nil, "", "")
 			return finish(map[string]any{"scope": *scope, "snapshot": response.Data, "note": "Read-only snapshot of the explicit target. No repairs were applied.", "host_virtualization": targetVirtualizationNote(*scope)}, err)
 		}
 		return finish(agentDoctor(ctx, path, clientOnly), nil)
 	case "diagnostics":
 		if *scope != "local" {
-			result, err := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/diagnostics/export", nil, "", *output)
+			result, err := desktopclient.AgentRequest(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/diagnostics/export", nil, "", *output)
 			return finish(result, err)
 		}
 		if err := desktopclient.ExportAgentDiagnostics(path, *output); err != nil {
@@ -253,13 +254,13 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 		if !ok {
 			inputStream = io.NopCloser(stdin)
 		}
-		err := workbench.AgentSocket(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, operand, inputStream, stdout)
+		err := desktopclient.AgentSocket(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, operand, inputStream, stdout)
 		return finish(nil, err)
 	case "request":
 		if reader == nil && operand != "GET" && operand != "HEAD" {
 			reader = strings.NewReader("{}")
 		}
-		result, err := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, operand, requestPath, reader, *contentType, *output)
+		result, err := desktopclient.AgentRequest(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, operand, requestPath, reader, *contentType, *output)
 		var shape struct {
 			ID      string `json:"id"`
 			Running bool   `json:"running"`
@@ -272,7 +273,7 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 	case "call", "job":
 		var data json.RawMessage
 		if command == "call" && directCommand(operand) {
-			return finish(nil, &workbench.AgentError{Code: "unknown_operation", Message: operand + " is a top-level command, not a call operation. Run cage agent " + operand + " without call.", NextAction: operand})
+			return finish(nil, &desktopclient.AgentError{Code: "unknown_operation", Message: operand + " is a top-level command, not a call operation. Run cage agent " + operand + " without call.", NextAction: operand})
 		}
 		if command == "call" {
 			body := []byte("{}")
@@ -294,21 +295,21 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 			if len(body) > 12<<20 || json.Unmarshal(body, &object) != nil || object == nil {
 				return bad("Input must be one JSON object of at most 12 MiB.")
 			}
-			for _, op := range workbench.AgentOperations() {
+			for _, op := range desktopclient.AgentOperations() {
 				if op.Name == operand && !op.Mutates && len(object) > 0 {
 					return bad("Read operations accept no input fields.")
 				}
 			}
-			data, err = workbench.AgentCallTarget(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, operand, body)
+			data, err = desktopclient.AgentCallTarget(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, operand, body)
 		} else {
-			result, e := workbench.AgentRequest(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/agent/jobs/"+operand, nil, "", "")
+			result, e := desktopclient.AgentRequest(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, "GET", "/api/agent/jobs/"+operand, nil, "", "")
 			data, err = result.Data, e
 		}
 		if err != nil {
 			return finish(nil, err)
 		}
 
-		var job workbench.Job
+		var job controlapi.Job
 		_ = json.Unmarshal(data, &job)
 		var shape map[string]json.RawMessage
 		_ = json.Unmarshal(data, &shape)
@@ -322,12 +323,12 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 				reply.Status = "accepted"
 			}
 			if native.Status == "failed" {
-				return finish(data, &workbench.AgentError{Code: "native_failed", Message: native.Error, NextAction: "status"})
+				return finish(data, &desktopclient.AgentError{Code: "native_failed", Message: native.Error, NextAction: "status"})
 			}
 			return finish(data, nil)
 		}
 		if *wait > 0 && job.Running {
-			data, err = agentWaitTarget(ctx, path, workbench.AgentTarget{Scope: *scope, Connection: *connection}, job.ID, *wait)
+			data, err = agentWaitTarget(ctx, path, desktopclient.AgentTarget{Scope: *scope, Connection: *connection}, job.ID, *wait)
 			if err != nil {
 				return finish(data, err)
 			}
@@ -342,7 +343,7 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 			if job.CanceledBy != "" {
 				message = "The original job was canceled by " + job.CanceledBy + ". Inspect status before retrying."
 			}
-			return finish(data, &workbench.AgentError{Code: "job_canceled", Message: message, NextAction: "status"})
+			return finish(data, &desktopclient.AgentError{Code: "job_canceled", Message: message, NextAction: "status"})
 		}
 		if job.Error != "" {
 			return finish(data, jobFailure(job))
@@ -354,10 +355,10 @@ func runAgent(args []string, stdin io.Reader, stdout io.Writer, clientOnly bool)
 }
 
 func agentWait(parent context.Context, path, id string, duration time.Duration) (json.RawMessage, error) {
-	return agentWaitTarget(parent, path, workbench.AgentTarget{}, id, duration)
+	return agentWaitTarget(parent, path, desktopclient.AgentTarget{}, id, duration)
 }
 
-func agentWaitTarget(parent context.Context, path string, target workbench.AgentTarget, id string, duration time.Duration) (json.RawMessage, error) {
+func agentWaitTarget(parent context.Context, path string, target desktopclient.AgentTarget, id string, duration time.Duration) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(parent, duration)
 	defer cancel()
 	tick := time.NewTicker(500 * time.Millisecond)
@@ -366,9 +367,9 @@ func agentWaitTarget(parent context.Context, path string, target workbench.Agent
 	for {
 		select {
 		case <-ctx.Done():
-			return latest, &workbench.AgentError{Code: "wait_timeout", Message: "Waiting ended; the job may still be running. Query the same job id.", NextAction: "job " + id, Retryable: true}
+			return latest, &desktopclient.AgentError{Code: "wait_timeout", Message: "Waiting ended; the job may still be running. Query the same job id.", NextAction: "job " + id, Retryable: true}
 		case <-tick.C:
-			response, err := workbench.AgentRequest(ctx, path, target, "GET", "/api/agent/jobs/"+id, nil, "", "")
+			response, err := desktopclient.AgentRequest(ctx, path, target, "GET", "/api/agent/jobs/"+id, nil, "", "")
 			data := response.Data
 			if ctx.Err() != nil {
 				continue
@@ -377,9 +378,9 @@ func agentWaitTarget(parent context.Context, path string, target workbench.Agent
 				return latest, err
 			}
 			latest = data
-			var job workbench.Job
+			var job controlapi.Job
 			if json.Unmarshal(data, &job) != nil || job.ID != id {
-				return data, &workbench.AgentError{Code: "job_not_found", Message: "Original job state is unavailable. Inspect status before retrying.", NextAction: "status"}
+				return data, &desktopclient.AgentError{Code: "job_not_found", Message: "Original job state is unavailable. Inspect status before retrying.", NextAction: "status"}
 			}
 			if !job.Running {
 				return data, nil
@@ -391,16 +392,16 @@ func agentWaitTarget(parent context.Context, path string, target workbench.Agent
 // jobFailure maps a finished, failed job. Only a failure the controller
 // recorded as clearing by itself is retryable; everything else, including an
 // interrupted or broken package state and missing permissions, is not.
-func jobFailure(job workbench.Job) *workbench.AgentError {
-	if job.Recovery == workbench.PackageManagerBusyRecovery {
-		return &workbench.AgentError{
+func jobFailure(job controlapi.Job) *desktopclient.AgentError {
+	if job.Recovery == controlapi.PackageManagerBusyRecovery {
+		return &desktopclient.AgentError{
 			Code:       "package_manager_busy",
 			Message:    job.Error,
 			NextAction: jobRetryAction(job.Kind),
 			Retryable:  true,
 		}
 	}
-	return &workbench.AgentError{Code: "job_failed", Message: job.Error, NextAction: "doctor"}
+	return &desktopclient.AgentError{Code: "job_failed", Message: job.Error, NextAction: "doctor"}
 }
 
 // jobRetryAction names the operation that submits the same work again.
@@ -420,10 +421,10 @@ func jobRetryAction(kind string) string {
 // refuses guest connections, so it is not reported as ready (#761).
 func environmentCheck(state json.RawMessage) (code, status, next string) {
 	var view struct {
-		Ready     bool          `json:"ready"`
-		Running   bool          `json:"vm_running"`
-		Update    bool          `json:"environment_update_required"`
-		Job       workbench.Job `json:"job"`
+		Ready     bool           `json:"ready"`
+		Running   bool           `json:"vm_running"`
+		Update    bool           `json:"environment_update_required"`
+		Job       controlapi.Job `json:"job"`
 		BaseBuild *struct {
 			Instance string `json:"instance"`
 		} `json:"untracked_base_build"`
@@ -442,7 +443,7 @@ func environmentCheck(state json.RawMessage) (code, status, next string) {
 		return "job_running", "waiting", "job " + view.Job.ID
 	case view.BaseBuild != nil && view.BaseBuild.Instance == "base-building":
 		return "untracked_base_build", "blocked", "environment.stop"
-	case view.Job.Error != "" && view.Job.Recovery == workbench.PackageManagerBusyRecovery:
+	case view.Job.Error != "" && view.Job.Recovery == controlapi.PackageManagerBusyRecovery:
 		return "package_manager_busy", "blocked", jobRetryAction(view.Job.Kind)
 	case view.Job.Error != "":
 		return "job_failed", "blocked", "diagnostics"
@@ -465,7 +466,7 @@ func environmentCheck(state json.RawMessage) (code, status, next string) {
 // directCommand reports top-level commands that agents sometimes pass to call
 // because next_action names them.
 func directCommand(name string) bool {
-	for _, op := range workbench.AgentOperations() {
+	for _, op := range desktopclient.AgentOperations() {
 		if op.Name == name {
 			return false
 		}
@@ -563,10 +564,10 @@ func agentDoctor(ctx context.Context, path string, clientOnly bool) map[string]a
 			add("private_file_permissions", "blocked", "repair_profile_permissions")
 		}
 	}
-	data, err := workbench.AgentCall(ctx, path, "account.status", nil)
+	data, err := desktopclient.AgentCall(ctx, path, "account.status", nil)
 	if err != nil {
 		code, next := "service_unavailable", "service.start"
-		var ae *workbench.AgentError
+		var ae *desktopclient.AgentError
 		if errors.As(err, &ae) {
 			code, next = ae.Code, ae.NextAction
 		}
@@ -591,7 +592,7 @@ func agentDoctor(ctx context.Context, path string, clientOnly bool) map[string]a
 			add("account_locked", "blocked", "account.unlock")
 		} else {
 			add("account_unlocked", "ok", "")
-			if proxy, e := workbench.AgentCall(ctx, path, "proxy.status", nil); e == nil {
+			if proxy, e := desktopclient.AgentCall(ctx, path, "proxy.status", nil); e == nil {
 				result["proxy"] = proxy
 				var view struct {
 					Active        bool   `json:"active"`
@@ -622,7 +623,7 @@ func agentDoctor(ctx context.Context, path string, clientOnly bool) map[string]a
 			} else {
 				add("proxy_status_unavailable", "blocked", "diagnostics")
 			}
-			if state, e := workbench.AgentCall(ctx, path, "status", nil); e == nil {
+			if state, e := desktopclient.AgentCall(ctx, path, "status", nil); e == nil {
 				result["environment"] = state
 				add(environmentCheck(state))
 			} else {

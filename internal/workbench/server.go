@@ -174,7 +174,7 @@ func Serve(configPath string) error {
 // ServeDesktop is the desktop window's connection gateway. Its control lock and
 // logs live separately from the workload it may later attach to.
 func ServeDesktop(fullConfigPath string) error {
-	return desktopclient.WithListener(desktopConfigPath(fullConfigPath), func(l *desktopclient.Listener) error { return serve(l, fullConfigPath) })
+	return desktopclient.WithListener(desktopclient.DesktopConfigPath(fullConfigPath), func(l *desktopclient.Listener) error { return serve(l, fullConfigPath) })
 }
 
 func serve(l *desktopclient.Listener, fullConfigPath string) (returned error) {
@@ -759,8 +759,8 @@ func (s *Server) probe(w http.ResponseWriter, r *http.Request) {
 		// the agent probe receives structured evidence on a failed lookup.
 		var lookup *exitpolicy.LocationLookupError
 		if desktopclient.RequestInitiator(r) == desktopclient.JobInitiatorAgent && loc.IP != "" && errors.As(err, &lookup) {
-			w.Header().Set(measuredIPHeader, loc.IP)
-			w.Header().Set(locationErrorHeader, lookup.Code)
+			w.Header().Set(desktopclient.MeasuredIPHeader, loc.IP)
+			w.Header().Set(desktopclient.LocationErrorHeader, lookup.Code)
 		}
 		requestError(w, err)
 		return

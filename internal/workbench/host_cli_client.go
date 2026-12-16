@@ -175,7 +175,7 @@ func showHostCLIDesktop(ctx context.Context, config string, workload *desktopcli
 	}()
 	for {
 		if desktop == nil {
-			desktop, _ = agentConnectTarget(ctx, config, AgentTarget{Scope: "desktop"})
+			desktop, _ = desktopclient.AgentConnectTarget(ctx, config, desktopclient.AgentTarget{Scope: "desktop"})
 		}
 		if desktop != nil {
 			var view ClientContext

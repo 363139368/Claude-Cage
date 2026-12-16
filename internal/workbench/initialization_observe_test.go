@@ -206,7 +206,7 @@ func TestOpeningFreshWindowLeavesAgentInstallInControl(t *testing.T) {
 			s.op.Unlock()
 		}
 	}()
-	data, err := AgentCall(t.Context(), s.configPath, "environment.start", json.RawMessage(`{"guest_system":"debian-13"}`))
+	data, err := desktopclient.AgentCall(t.Context(), s.configPath, "environment.start", json.RawMessage(`{"guest_system":"debian-13"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

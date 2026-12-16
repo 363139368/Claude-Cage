@@ -16,18 +16,12 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
 )
 
-// The entry and the local workload must never share a controller lock,
-// shutdown hook or service cookie, even with an explicitly selected profile.
-func desktopConfigPath(fullConfig string) string {
-	return filepath.Join(filepath.Dir(fullConfig), "desktop-entry", "config.json")
-}
-
 // DesktopHelperConfig routes native calls that captured a selected connection.
 // Plain CLI operations and older clients using the legacy "local" identity
 // continue to address the original workload profile.
 func DesktopHelperConfig(fullConfig, connection string) string {
 	if connection != "" && connection != "local" {
-		entry := desktopConfigPath(fullConfig)
+		entry := desktopclient.DesktopConfigPath(fullConfig)
 		if _, err := os.Lstat(filepath.Join(filepath.Dir(entry), "control.json")); !os.IsNotExist(err) {
 			return entry
 		}
@@ -59,7 +53,7 @@ func DesktopEntry(fullConfig string, opts DesktopOptions) (DesktopResult, error)
 		}
 		opts.CompleteUpdate = false
 	}
-	profile := filepath.Dir(desktopConfigPath(fullConfig))
+	profile := filepath.Dir(desktopclient.DesktopConfigPath(fullConfig))
 	owner := 0
 	if value := os.Getenv("CAGE_DESKTOP_OWNER_PID"); value != "" {
 		var err error
@@ -186,5 +180,5 @@ func PrepareDesktopUpdate(fullConfig string, stop bool) (DesktopResult, error) {
 	if err != nil || result.Status != "prepared" {
 		return result, err
 	}
-	return workloadLauncher.PrepareEntryUpdate(desktopConfigPath(fullConfig))
+	return workloadLauncher.PrepareEntryUpdate(desktopclient.DesktopConfigPath(fullConfig))
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
@@ -157,7 +158,7 @@ func (c agentShareClient) call(ctx context.Context, operation string, input any)
 		}
 		body = data
 	}
-	result, err := AgentCall(ctx, c.configPath, operation, body)
+	result, err := desktopclient.AgentCall(ctx, c.configPath, operation, body)
 	var agentErr *AgentError
 	if errors.As(err, &agentErr) {
 		return nil, errors.New(strings.TrimSpace(agentErr.Message))

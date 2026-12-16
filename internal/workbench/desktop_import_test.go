@@ -12,7 +12,7 @@ import (
 
 func TestDesktopImportPreservesBothLegacyProfilesAndRemovedHost(t *testing.T) {
 	full := t.TempDir()
-	entry := filepath.Dir(desktopConfigPath(filepath.Join(full, "config.json")))
+	entry := filepath.Dir(desktopclient.DesktopConfigPath(filepath.Join(full, "config.json")))
 	client := filepath.Join(full, "client")
 	first, err := remotehost.NewStore(full).Upsert(remotehost.HostProfile{Name: "full", Host: "full.example", User: "test", Auth: remotehost.AuthConfig{Kind: "agent"}})
 	if err != nil {

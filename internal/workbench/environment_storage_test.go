@@ -162,7 +162,7 @@ func TestDeletedStorageDirectoryCanBeReplaced(t *testing.T) {
 		}
 		// #1649: the transfer folder in environment_directory is not the
 		// missing VM storage. Report the latter only while it is unavailable.
-		raw, err := AgentCall(t.Context(), s.configPath, "status", nil)
+		raw, err := desktopclient.AgentCall(t.Context(), s.configPath, "status", nil)
 		var agent struct {
 			Directory string `json:"storage_missing_directory"`
 		}
@@ -192,7 +192,7 @@ func TestDeletedStorageDirectoryCanBeReplaced(t *testing.T) {
 	if job := write(map[string]any{"directory": next, "previous": gone.Directory, "migrate": false}); job.Error == "" {
 		t.Fatal("a request unaware of the deleted directory was accepted")
 	}
-	observed, err := AgentCall(t.Context(), s.configPath, "storage.get", nil)
+	observed, err := desktopclient.AgentCall(t.Context(), s.configPath, "storage.get", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestDeletedStorageDirectoryCanBeReplaced(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := AgentCall(t.Context(), s.configPath, "storage.set", input); err != nil {
+	if _, err := desktopclient.AgentCall(t.Context(), s.configPath, "storage.set", input); err != nil {
 		t.Fatal(err)
 	}
 	if job := awaitJobIdle(t, &s.jobs); job.Error != "" {
