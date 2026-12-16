@@ -34,6 +34,9 @@ func ExportAgentDiagnostics(configPath, destination string) error {
 
 func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) error {
 	configPath, connectionID := ft.ConfigPath, ft.ConnectionID
+	if ft.clientOnly && connectionID == "local" {
+		return errors.New("轻量客户端不支持导出本机环境的诊断包")
+	}
 	if !filepath.IsAbs(destination) {
 		return errors.New("请选择本机绝对保存路径")
 	}
@@ -61,6 +64,9 @@ func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) err
 		if e != nil {
 			if connectionID != "" && connectionID != "local" {
 				return errors.New("远程连接不可用，无法导出云端诊断包")
+			}
+			if ft.clientOnly {
+				return store.ExportOfflineClient(f, version.Version)
 			}
 			if e := store.ImportLegacy(profile); e != nil {
 				return e
@@ -96,7 +102,7 @@ func (ft NativeFiles) exportDiagnostics(destination string, agentLocal bool) err
 		return e
 	}
 	err = export()
-	if err == nil {
+	if err == nil && !ft.clientOnly {
 		err = addDesktopDiagnosticFile(f, profile)
 	}
 	if err == nil {

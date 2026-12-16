@@ -56,7 +56,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	diagnostics.SetDefault(diagnostics.New(filepath.Dir(config)))
+	// Reporting an export error must not rotate logs in an offline profile.
+	if args[0] != "diagnostics" {
+		diagnostics.SetDefault(diagnostics.New(filepath.Dir(config)))
+	}
 	printJSON := func(value any, err error) error {
 		if err != nil {
 			return err

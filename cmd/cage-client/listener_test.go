@@ -1,9 +1,12 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -11,10 +14,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
@@ -30,6 +35,10 @@ func TestClientListener(t *testing.T) {
 	}
 	profile := t.TempDir()
 	config := filepath.Join(profile, "client-settings.json")
+	legacy := filepath.Join(profile, "control.log")
+	if err := os.WriteFile(legacy, []byte("preserve"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestClientListener$", "--", "--serve-test-client")
@@ -200,9 +209,70 @@ func TestClientListener(t *testing.T) {
 	if err = <-stopped; err != nil {
 		t.Fatal(err)
 	}
+	if b, err := os.ReadFile(legacy); err != nil || string(b) != "preserve" {
+		t.Errorf("client listener imported workload logs: %v", err)
+	}
 	for _, name := range []string{"control.json", filepath.Base(config), "state", "account.json"} {
 		if _, err := os.Lstat(filepath.Join(profile, name)); !os.IsNotExist(err) {
 			t.Errorf("unexpected client file %s: %v", name, err)
+		}
+	}
+}
+
+func TestClientOfflineDiagnostics(t *testing.T) {
+	profile := t.TempDir()
+	t.Setenv(host.ConfigEnv, filepath.Join(profile, "config.json"))
+	defer diagnostics.SetDefault(diagnostics.Default())
+	store := diagnostics.New(profile)
+	if err := store.Record("info", "client", "test connection failed"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"control.log", filepath.Join("logs", "events-older.jsonl")} {
+		if err := os.WriteFile(filepath.Join(profile, path), []byte("workload only"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := filepath.Join(profile, "logs", "events-older.jsonl")
+	expired := time.Now().Add(-90 * 24 * time.Hour)
+	if err := os.Chtimes(old, expired, expired); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "report.zip")
+	for _, connection := range []string{"local", "gone"} {
+		if run([]string{"diagnostics", "--json", "--connection", connection, out}) == nil {
+			t.Errorf("accepted %q", connection)
+		}
+		if _, err := os.Stat(out); !os.IsNotExist(err) {
+			t.Errorf("wrote bundle for unavailable %q", connection)
+		}
+	}
+	if err := run([]string{"diagnostics", "--json", out}); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	found := false
+	for _, f := range archive.File {
+		if f.Name == "logs/events-older.jsonl" || strings.HasPrefix(f.Name, "desktop/") {
+			t.Errorf("unexpected %s", f.Name)
+		}
+		if f.Name == "logs/events.jsonl" {
+			content, err := fs.ReadFile(&archive.Reader, f.Name)
+			if err != nil || bytes.Contains(content, []byte("workload only")) {
+				t.Errorf("unexpected diagnostic content: %v", err)
+			}
+			found = bytes.Contains(content, []byte("test connection failed"))
+		}
+	}
+	if !found {
+		t.Error("missing offline client diagnostics")
+	}
+	for _, path := range []string{filepath.Join(profile, "control.log"), old} {
+		if b, err := os.ReadFile(path); err != nil || string(b) != "workload only" {
+			t.Errorf("client changed %s: %v", filepath.Base(path), err)
 		}
 	}
 }

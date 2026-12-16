@@ -179,6 +179,9 @@ func ServeDesktop(fullConfigPath string) error {
 
 func serve(l *desktopclient.Listener, fullConfigPath string) (returned error) {
 	profile, configPath, exe := l.Profile, l.ConfigPath, l.Executable
+	if err := diagnostics.New(profile).ImportLegacy(profile); err != nil {
+		diagnostics.Log("warn", "diagnostics", "legacy log import failed: "+err.Error())
+	}
 	var err error
 	s := &Server{profile: profile, configPath: configPath, exe: exe, origin: l.Origin, token: l.Token, session: l.Session, preferences: Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, ProjectFileCache: true}}
 	s.desktopEntry = fullConfigPath != ""

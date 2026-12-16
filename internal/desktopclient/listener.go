@@ -61,9 +61,6 @@ func WithListener(configPath string, run func(*Listener) error) error {
 	if err := RemoveStaleControlRecord(profile); err != nil {
 		return err
 	}
-	if err := store.ImportLegacy(filepath.Dir(configPath)); err != nil {
-		diagnostics.Log("warn", "diagnostics", "legacy log import failed: "+err.Error())
-	}
 	exe, err := host.Executable()
 	if err != nil {
 		return err
