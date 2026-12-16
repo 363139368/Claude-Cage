@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
+	"github.com/Lee-xeo/Claude-Cage/internal/remotehost"
 )
 
 // Exercise the real listener on a private profile. A subprocess keeps signal
@@ -152,6 +154,29 @@ func TestClientListener(t *testing.T) {
 	if e := clientAgent(t, config, 1, "call", "client.connect", "--input", input); e["http_status"] != float64(http.StatusBadRequest) {
 		t.Errorf("connect did not reach host lookup: %v", e)
 	}
+
+	// Cancel while the SSH handshake is pending. A lightweight client has
+	// neither a Linux server nor a local fallback after the connection is gone.
+	pending, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pending.Close()
+	hostRecord := remotehost.HostProfile{Name: "pending", Host: "127.0.0.1", Port: pending.Addr().(*net.TCPAddr).Port, User: "test", Platform: "linux", Auth: remotehost.AuthConfig{Kind: "key_file", IdentityFile: filepath.Join(profile, "test-key")}}
+	var saved remotehost.HostProfile
+	call("/api/client/hosts", hostRecord, &saved, http.StatusOK)
+	var connecting remotehost.ConnectionState
+	call("/api/client/connect", map[string]string{"host_id": saved.ID}, nil, http.StatusAccepted)
+	call("/api/client/connection", nil, &connecting, http.StatusOK)
+	if connecting.ConnectionID == "" {
+		t.Fatal("no pending SSH connection")
+	}
+	var disconnected desktopclient.ClientContext
+	call("/api/client/disconnect", map[string]string{"connection_id": connecting.ConnectionID}, &disconnected, http.StatusOK)
+	if disconnected.Mode != "none" || disconnected.ConnectionID != "" || disconnected.ServerPlatform != "" || disconnected.State.State != "disconnected" {
+		t.Errorf("disconnected client still advertises a workload: %+v", disconnected)
+	}
+	call("/api/start", struct{}{}, nil, http.StatusConflict)
 
 	if _, err = desktopclient.WorkloadLauncher(nil, nil, nil).PrepareUpdate(config, false); err == nil {
 		t.Fatal("workload updater accepted the remote client's control record")

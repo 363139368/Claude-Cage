@@ -43,6 +43,9 @@ func (g *Gateway) Close() {
 }
 
 func (g *Gateway) IsRemote() bool {
+	if g.ClientOnly {
+		return g.Manager.Snapshot().ConnectionID != ""
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.remote
@@ -61,10 +64,14 @@ func (g *Gateway) Context() ClientContext {
 	result := ClientContext{Mode: "local", ConnectionID: "local", ClientPlatform: runtime.GOOS, ServerPlatform: runtime.GOOS}
 	result.ClientOnly = g.ClientOnly
 	result.State = g.Manager.Snapshot()
-	if !g.IsRemote() {
-		if g.ClientOnly {
+	// The lightweight client cannot fall back to a local environment.
+	// Use the same snapshot for the selected host and its generation.
+	if g.ClientOnly {
+		if result.State.ConnectionID == "" {
 			result.Mode, result.ConnectionID, result.ServerPlatform = "none", "", ""
+			return result
 		}
+	} else if !g.IsRemote() {
 		return result
 	}
 	result.Mode, result.ConnectionID = "remote", result.State.ConnectionID
@@ -193,7 +200,9 @@ func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
 			RequestError(w, err)
 			return
 		}
-		g.SetRemote(true)
+		if !g.ClientOnly {
+			g.SetRemote(true)
+		}
 		w.WriteHeader(http.StatusAccepted)
 		JSONReply(w, state)
 	case r.Method == "POST" && (path == "disconnect" || path == "local"):
