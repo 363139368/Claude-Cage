@@ -3305,6 +3305,7 @@
   "重置环境与换机": "Dib u dejinta deegaanka iyo beddelidda aaladda",
   "键盘习惯无效": "Dejinta dhaqanka kiiboodhku ma saxna",
   "随附的 Mihomo 核心未通过配置校验，请核对节点协议和参数；可在设置的“日志与诊断”中导出诊断包查看校验记录；原配置已保留": "Xudunta Mihomo ee la socota ma dhaafin xaqiijinta habaynta, fadlan hubi hab-maamuuska noodhka iyo cabbirrada; waxaad ka dhoofin kartaa xirmada ogaanshaha gudaha Dejimaha \"Diiwaannada iyo Ogaanshaha\" si aad u aragto diiwaanka xaqiijinta; habayntii hore waa la haystaa",
+  "代理核心未能完成配置校验，请重试或查看“日志与诊断”。": "Matoorka wakiilka ayaa dhammaystiri waayay hubinta dejimaha. Mar kale isku day ama eeg “Diiwaannada iyo ogaanshaha”.",
   "需要直接使用设备域名、HTTPS 或多个端口时，在 Cage 内的应用中配置 HTTP 代理。仅允许访问此私网中可见的设备，公网继续使用原有出口。": "Marka aad u baahato inaad si toos ah u isticmaasho magaca domain-ka aaladda, HTTPS ama dekedo badan, ku habee wakiilka HTTP barnaamijyada ku dhex jira Cage. Waxaa la oggol yahay oo keliya aaladaha ka muuqda shabakaddan gaarka ah, internetka guudna wuxuu sii adeegsanayaa bixitaankii hore.",
   "需要迁移代理节点": "Waxaa loo baahan yahay in la wareejiyo noodhadhka wakiilka",
   "预览新机配置": "Hore u eegidda habaynta aaladda cusub",

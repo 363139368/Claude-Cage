@@ -3305,6 +3305,7 @@
   "重置环境与换机": "Réinitialiser et changer d'environnement",
   "键盘习惯无效": "Préférence de clavier invalide",
   "随附的 Mihomo 核心未通过配置校验，请核对节点协议和参数；可在设置的“日志与诊断”中导出诊断包查看校验记录；原配置已保留": "Le noyau Mihomo intégré a échoué à la validation de la configuration ; vérifiez les protocoles et paramètres des nœuds. Exportez un paquet de diagnostic dans Paramètres → « Journaux et diagnostics » pour consulter le journal de validation. La configuration d'origine a été conservée",
+  "代理核心未能完成配置校验，请重试或查看“日志与诊断”。": "Le moteur du proxy n’a pas pu terminer la vérification de la configuration. Réessayez ou consultez « Journaux et diagnostics ».",
   "需要直接使用设备域名、HTTPS 或多个端口时，在 Cage 内的应用中配置 HTTP 代理。仅允许访问此私网中可见的设备，公网继续使用原有出口。": "Si vous devez utiliser directement des noms de domaine d'appareils, HTTPS ou plusieurs ports, configurez le proxy HTTP dans les applications de Cage. Seuls les appareils visibles sur ce réseau privé sont accessibles ; le trafic public continue d'utiliser la sortie existante.",
   "需要迁移代理节点": "Migration des nœuds proxy requise",
   "预览新机配置": "Prévisualiser la configuration de la nouvelle machine",
