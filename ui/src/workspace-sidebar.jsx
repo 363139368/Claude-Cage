@@ -235,13 +235,11 @@ function ProjectActionMenu({
 function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, children }) {
   const tr = useTranslation();
   const [menu, setMenu] = useState(null);
-  const { proxySources, loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin, onRename } = actions;
+  const { loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin, onRename } = actions;
   const label = tr("{0} 的操作", name);
   const id = "browser-actions-" + (item?.id || "default");
   const enrolling = Boolean(item && enrollmentID && enrollmentAccountID === item.account_id);
   const authorizing = item && loginWindows.some(entry => entry.id === item.id);
-  const node = item?.proxy_node_id && proxySources.flatMap(source => source.nodes).find(n => n.id === item.proxy_node_id);
-  const blocked = item?.proxy_node_id && (!node || node.blocked_reason || node.relay_required);
   const openMenu = anchor => setMenu({ anchor, bounds: anchor.closest(".account-desktop-nav") });
   const main = !item && children;
   return <div className={"account-desktop-row browser-instance-row" + (selected ? " active" : "")}
@@ -265,19 +263,16 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
     </button>
     {children}
     {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
-      <button role="menuitem" disabled={disabled || blocked}
+      <button role="menuitem" disabled={disabled}
         onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
         <img src={claudeLogo} width="16" height="16" alt="" />{tr("打开 claude.ai")}
       </button>
       {item && <>
-        <button role="menuitem" disabled={disabled || blocked} onClick={() => model.act(item, "browser-ip")}>
-          <Network size={15} />{tr("查询出口 IP")}
-        </button>
-        {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || blocked || Boolean(enrollmentID)}
-          onClick={() => authorizeAccount(item.account_id, undefined, true).catch(error => onStatus(error.message))}>
+        {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || Boolean(enrollmentID)}
+          onClick={() => authorizeAccount(item.account_id, true).catch(error => onStatus(error.message))}>
           <SquareTerminal size={15} />{tr("授权 Code")}
         </button>}
-        {authorizing && <button role="menuitem" disabled={disabled || blocked}
+        {authorizing && <button role="menuitem" disabled={disabled}
           onClick={() => model.act(item, "browser-resume")}><SquareArrowOutUpRight size={15} />{tr("返回 Code 授权页")}</button>}
         {enrolling && <button role="menuitem" disabled={disabled}
           onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}

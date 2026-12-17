@@ -366,7 +366,7 @@ try {
   await page.getByRole("button", {name: "开始授权"}).click();
   await page.getByText("正在等待 Claude 授权…").waitFor();
   assert.equal(await page.getByRole("tab", {name:/新账号登录/}).count(), 0);
-  assert.deepEqual(starts[1], { kind: "claude-login", background_login: true, login_proxy_node: "" });
+  assert.deepEqual(starts[1], { kind: "claude-login", background_login: true });
   assert.equal(profiles.length, 0, "opening a login terminal must not create a pool account");
   state.terminals[1].closed = true;
   const email = "example@test.invalid";

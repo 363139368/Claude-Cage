@@ -276,17 +276,7 @@ export class Firefox {
         }
       }
       case "Target.createBrowserContext": {
-        let proxy;
-        if (p.proxyServer) {
-          if (!/^socks5:\/\/127\.0\.0\.1:\d+$/.test(p.proxyServer)) throw new Error("无效的账号代理");
-          proxy = {
-            proxyType: "manual",
-            socksProxy: new URL(p.proxyServer).host,
-            socksVersion: 5,
-            noProxy: [],
-          };
-        }
-        const { userContext } = await call("browser.createUserContext", { proxy });
+        const { userContext } = await call("browser.createUserContext", {});
         return { browserContextId: userContext };
       }
       case "Target.disposeBrowserContext":

@@ -114,12 +114,6 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 					s.requestCLIBrowser(hostCLIFocus{Desktop: a.BrowserInstanceID})
 					return c.event(hostCLIEvent{Type: "exit", Message: "Claude 账号已登录，可使用 Claude Code。"})
 				}
-				if a.ProxyNodeID != "" {
-					if err = s.ensureAccountNetwork(ctx, a.ID, a.ProxyNodeID); err != nil {
-						return err
-					}
-					data["route"] = a.ID
-				}
 				data["account"] = a.ID
 			}
 			body, _ := json.Marshal(data)

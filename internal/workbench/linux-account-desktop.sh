@@ -114,29 +114,9 @@ if systemctl is-active --quiet "$unit.service"; then
   sudo systemctl stop "$unit.service"
 fi
 sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
-# The controller creates node namespaces. Older administrator-managed
-# namespaces keep their Desktop-only binding until the account is changed.
+# Isolate account data and displays while inheriting the environment network.
+[[ $scope == shared ]] || exit 2
 props=("--property=EnvironmentFile=-/etc/workbench/environment")
-if [[ $scope == dedicated || $scope == node-* ]]; then
-  namespace=$unit
-  if [[ $scope == node-* ]]; then route=${scope#node-}; [[ $route =~ ^[0-9a-f]{24}$ ]]; namespace="net-$route"; fi
-  test -e "/run/netns/$namespace" || { echo '专属网络尚未就绪'; exit 1; }
-  props+=("--property=NetworkNamespacePath=/run/netns/$namespace")
-  [[ -s /etc/netns/$namespace/resolv.conf ]] || { echo '专属网络尚未就绪'; exit 1; }
-  bindings="/etc/netns/$namespace/resolv.conf:/etc/resolv.conf"
-  if [[ $scope == node-* ]]; then
-    [[ -s /etc/netns/$namespace/nsswitch.conf ]] || { echo '专属网络尚未就绪'; exit 1; }
-    bindings+=" /etc/netns/$namespace/nsswitch.conf:/etc/nsswitch.conf"
-  fi
-  props+=("--property=BindReadOnlyPaths=$bindings"
-          "--property=InaccessiblePaths=-/run/systemd/resolve/io.systemd.Resolve -/run/dbus/system_bus_socket -/run/nscd/socket")
-elif [[ $scope != shared ]]; then exit 2; fi
-if [[ "${CAGE_ACCOUNT_TZ:-}" =~ ^[A-Za-z0-9_/+.-]{1,64}$ && "${CAGE_ACCOUNT_TZ}" != *..* ]]; then
-  props+=("--property=Environment=account_tz=${CAGE_ACCOUNT_TZ}")
-fi
-if [[ "${CAGE_ACCOUNT_LANGUAGE:-}" =~ ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$ ]]; then
-  props+=("--property=Environment=account_language=${CAGE_ACCOUNT_LANGUAGE}")
-fi
 program=$(mktemp "$base/session.XXXXXX")
 trap 'rm -f -- "$program"' EXIT
 cat >"$program" <<'SESSION'
@@ -267,14 +247,10 @@ Xtigervnc -displayfd 3 3>"$XDG_RUNTIME_DIR/display" -geometry "$geometry" -depth
 for _ in {1..100}; do test -s "$XDG_RUNTIME_DIR/display" && break; sleep .05; done
 export DISPLAY=":$(cat "$XDG_RUNTIME_DIR/display")"
 xauth -f "$XAUTHORITY" add "$DISPLAY" . "$cookie"
-# The environment file's values win over the unit's own Environment=, so the
-# account's region arrives under other names and is applied here.
-if [[ -n "${account_tz:-}" ]]; then export TZ=$account_tz; fi
-browser_lang="${account_language:-}"
-if [[ -z "$browser_lang" && -r /etc/workbench/browser.env ]]; then
+browser_lang=""
+if [[ -r /etc/workbench/browser.env ]]; then
   browser_lang=$(sed -n 's/^BROWSER_LANG=//p' /etc/workbench/browser.env | head -n1)
 fi
-unset account_tz account_language
 desktop_lang=""
 if [[ "$browser_lang" =~ ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$ ]]; then
   desktop_lang="$browser_lang"

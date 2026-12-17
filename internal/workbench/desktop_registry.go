@@ -133,10 +133,10 @@ func (list *claudeAccountList) desktopEntry(id string) desktopEntry {
 	if a := list.displayOwner(id); a != nil {
 		entry = desktopEntry{
 			ID: id, AccountID: a.ID, Number: a.Number, Label: a.Label,
-			Dedicated:         a.DesktopDedicatedNetwork || a.ProxyNodeID != "",
+
 			BrowserProfile:    a.hasBrowser() && a.BrowserInstanceID == id,
 			BrowserStandalone: a.BrowserInstanceID == id && a.DesktopInstanceID != id,
-			AccountBound:      a.Email != "", ProxyNodeID: a.ProxyNodeID,
+			AccountBound:      a.Email != "",
 		}
 		if entry.BrowserProfile {
 			entry.BrowserLabel = a.BrowserLabel
@@ -530,7 +530,7 @@ func (list *claudeAccountList) bindDesktop(id string, observation claudeGuestSna
 			return true, id, false
 		}
 		// This display owns persistent web data and a chosen route. A
-		// different login cannot inherit the profile or change its route.
+		// different login cannot inherit the profile or take its profile.
 		if owner.DesktopStatus != "identity_conflict" {
 			owner.DesktopStatus = "identity_conflict"
 			return true, id, false
@@ -573,7 +573,7 @@ func (list *claudeAccountList) bindDesktop(id string, observation claudeGuestSna
 	target.DesktopInstanceID = id
 	target.DesktopStatus = "ready"
 	// The default Desktop needs a new process to read the existing Code profile.
-	return true, id, owner != nil || target.ProxyNodeID != "" || existingCodeProfile
+	return true, id, owner != nil || existingCodeProfile
 }
 
 func (list *claudeAccountList) accountForDesktopLogin(target *claudeAccount, observation claudeGuestSnapshot) *claudeAccount {
@@ -636,7 +636,7 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			continue
 		}
 		changed, dest, restart := list.bindDesktop(id, *v.Identity)
-		if owner := list.desktopOwner(dest); owner != nil && validClaudeID(dest) && !owner.BrowserProfile && !owner.DesktopDedicatedNetwork {
+		if owner := list.desktopOwner(dest); owner != nil && validClaudeID(dest) && !owner.BrowserProfile {
 			owner.BrowserProfile, owner.BrowserInstanceID = true, dest
 			changed = true
 		}
@@ -732,7 +732,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		add("default")
 	}
 	for _, a := range list.Accounts {
-		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Dedicated: a.DesktopDedicatedNetwork || a.ProxyNodeID != "", Running: observed[a.DesktopInstanceID].Running}
+		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Running: observed[a.DesktopInstanceID].Running}
 		accounts = append(accounts, e)
 		if a.hasBrowser() && a.BrowserInstanceID != a.DesktopInstanceID {
 			add(a.BrowserInstanceID)
@@ -775,20 +775,6 @@ func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
 	}
 	mode := "shared"
 	config := "[Service]\nBindReadOnlyPaths=" + marker + ":/run/desktop-session/account-scope\n"
-	if account.ProxyNodeID != "" {
-		if err := s.ensureAccountNetwork(ctx, account.ID, account.ProxyNodeID); err != nil {
-			return "", err
-		}
-		mode = "node"
-		ns := "net-" + account.ID
-		config += "NetworkNamespacePath=/run/netns/" + ns + "\nBindReadOnlyPaths=/etc/netns/" + ns + "/resolv.conf:/etc/resolv.conf /etc/netns/" + ns + "/nsswitch.conf:/etc/nsswitch.conf\nInaccessiblePaths=-/run/systemd/resolve/io.systemd.Resolve -/run/dbus/system_bus_socket -/run/nscd/socket\n"
-	} else if account.DesktopDedicatedNetwork && validClaudeID(account.DesktopInstanceID) {
-		mode = "dedicated"
-		ns := "desktop-" + account.DesktopInstanceID
-		config += "NetworkNamespacePath=/run/netns/" + ns + "\nBindReadOnlyPaths=/etc/netns/" + ns + "/resolv.conf:/etc/resolv.conf\nInaccessiblePaths=-/run/systemd/resolve/io.systemd.Resolve -/run/dbus/system_bus_socket -/run/nscd/socket\n"
-	} else if account.DesktopDedicatedNetwork && list.RestoredDefault != nil {
-		return "", errors.New("此账号的专属网络尚未就绪")
-	}
 	subject := claudeIdentityHash(account.Email, account.Organization)
 	return "sudo install -d -m 0755 " + directory + "\nprintf '%s\\n' " + shellescape.Quote(account.ID+" "+mode+" "+account.guestID()+" "+subject) + " | sudo tee " + marker + " >/dev/null\nprintf %s " + shellescape.Quote(config) + " | sudo tee " + override + " >/dev/null\n", nil
 }

@@ -24,14 +24,15 @@ var errClaudeNeedsLogin = errors.New("所选 Claude 账号需要重新登录")
 // A profile ID selects a guest CLI configuration directory. Only public status
 // fields enter this registry; the official CLI owns authentication in the VM.
 type claudeAccount struct {
-	BrowserInstanceID       string       `json:"browser_instance_id,omitempty"`
-	BrowserRemoved          bool         `json:"browser_removed,omitempty"`
-	BrowserLabel            string       `json:"browser_label,omitempty"`
-	BrowserProfile          bool         `json:"browser_profile,omitempty"`
-	DesktopRemoved          bool         `json:"desktop_removed,omitempty"`
-	DesktopInstanceID       string       `json:"desktop_instance_id,omitempty"`
-	DesktopStatus           string       `json:"desktop_status,omitempty"`
-	CodeUnlinked            bool         `json:"code_unlinked,omitempty"`
+	BrowserInstanceID string `json:"browser_instance_id,omitempty"`
+	BrowserRemoved    bool   `json:"browser_removed,omitempty"`
+	BrowserLabel      string `json:"browser_label,omitempty"`
+	BrowserProfile    bool   `json:"browser_profile,omitempty"`
+	DesktopRemoved    bool   `json:"desktop_removed,omitempty"`
+	DesktopInstanceID string `json:"desktop_instance_id,omitempty"`
+	DesktopStatus     string `json:"desktop_status,omitempty"`
+	CodeUnlinked      bool   `json:"code_unlinked,omitempty"`
+	// Legacy route settings are preserved on disk only. All clients inherit the environment network.
 	ProxyNodeID             string       `json:"proxy_node_id,omitempty"`
 	DesktopDedicatedNetwork bool         `json:"desktop_dedicated_network,omitempty"`
 	Number                  uint32       `json:"number"`
@@ -192,7 +193,7 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 		if a.Source == "" {
 			a.Source = "managed"
 		}
-		if a.ProxyNodeID != "" && !validClaudeID(a.ProxyNodeID) || !validClaudeID(a.ID) || ids[a.ID] || a.Source != "managed" && a.Source != "default" || a.Source == "default" && (a.Email == "" || a.ProfileID != "") || a.ProfileID != "" && !validClaudeID(a.ProfileID) || len(a.HandoffGroup) > 64 {
+		if !validClaudeID(a.ID) || ids[a.ID] || a.Source != "managed" && a.Source != "default" || a.Source == "default" && (a.Email == "" || a.ProfileID != "") || a.ProfileID != "" && !validClaudeID(a.ProfileID) || len(a.HandoffGroup) > 64 {
 			return list, errors.New("Claude 账号文件含无效或重复的记录，请从备份恢复")
 		}
 		// Existing browsers live in their numbered Desktop's HOME.
@@ -202,7 +203,7 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 		if a.BrowserRemoved && !a.BrowserProfile ||
 			a.BrowserLabel != "" && !validClaudeLabel(a.BrowserLabel) ||
 			a.BrowserProfile != (a.BrowserInstanceID != "") ||
-			a.BrowserProfile && (!validClaudeID(a.BrowserInstanceID) || a.DesktopDedicatedNetwork ||
+			a.BrowserProfile && (!validClaudeID(a.BrowserInstanceID) ||
 				validClaudeID(a.DesktopInstanceID) && a.DesktopInstanceID != a.BrowserInstanceID) {
 			return list, errors.New("账号浏览器配置无效，请从备份恢复")
 		}
@@ -324,11 +325,8 @@ func (list *claudeAccountList) change(input claudeAccountInput) error {
 		}
 		next.Label = label
 	}
-	if input.DesktopDedicatedNetwork != nil {
-		if input.ProxyNodeID != nil || a.ProxyNodeID != "" || a.BrowserProfile {
-			return errors.New("请从账号出口选择代理节点或跟随环境出口")
-		}
-		next.DesktopDedicatedNetwork = *input.DesktopDedicatedNetwork
+	if input.DesktopDedicatedNetwork != nil || input.ProxyNodeID != nil && *input.ProxyNodeID != "" {
+		return errUnsupportedAccountNetwork
 	}
 	if input.Enabled != nil {
 		next.Enabled = *input.Enabled

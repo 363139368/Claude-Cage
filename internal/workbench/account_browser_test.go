@@ -214,3 +214,49 @@ func TestExistingAccountBrowsersGainDesktopsWithoutRecreatingRemovedOnes(t *test
 		t.Fatal("refresh recreated a removed Desktop or lost its browser")
 	}
 }
+
+func TestLegacyNodeDoesNotRouteAccountApps(t *testing.T) {
+	s := testServer(t)
+	id, node := strings.Repeat("a", 24), strings.Repeat("b", 24)
+	a := claudeAccount{ID: id, Label: "工作", Source: "managed", BrowserProfile: true, BrowserInstanceID: id, DesktopInstanceID: "default", ProxyNodeID: node}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}}); err != nil {
+		t.Fatal(err)
+	}
+	if s.accountNetworksSupported() {
+		t.Error("workbench still advertises account-specific routes")
+	}
+	cmd, err := s.routeAccountCommand(t.Context(), id, "true")
+	if err != nil || !strings.Contains(cmd, "LOGIN_OWNER="+id) || strings.Contains(cmd, "netns") || strings.Contains(cmd, "account-routes") {
+		t.Error("Code did not use shared egress and its own browser", err)
+	}
+	scope, err := s.defaultDesktopScope(t.Context())
+	if err != nil || !strings.Contains(scope, id+" shared "+id) || strings.Contains(scope, "NetworkNamespacePath") {
+		t.Error("default Desktop did not inherit the environment network", err)
+	}
+	r := request(s, "POST", "/api/desktop-instances/"+id+"/browser-ip", s.origin, "{}", true)
+	if r.Code != 404 {
+		t.Errorf("obsolete browser IP action still reachable: %d", r.Code)
+	}
+	r = request(s, "POST", "/api/desktop-instances/"+id+"/metadata", s.origin, `{"browser":true,"label":"研究"}`, true)
+	list, err := s.loadClaudeAccounts()
+	if err != nil || r.Code != 200 || list.find(id).ProxyNodeID != node || list.find(id).BrowserLabel != "研究" {
+		t.Fatal("saving browser metadata discarded old node or account binding", err)
+	}
+}
+
+func TestLegacyManualNetworkDoesNotBlockBrowser(t *testing.T) {
+	s := testServer(t)
+	id := strings.Repeat("d", 24)
+	a := claudeAccount{ID: id, Source: "managed", Label: "研发", DesktopDedicatedNetwork: true}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}}); err != nil {
+		t.Fatal(err)
+	}
+	r := request(s, "POST", "/api/claude-account-browsers", s.origin, `{"account_id":"`+id+`"}`, true)
+	if r.Code != 200 || strings.Contains(r.Body.String(), "dedicated_network") {
+		t.Fatalf("attach browser: %d %s", r.Code, r.Body.String())
+	}
+	view, list, err := s.claudePanelView(t.Context())
+	if err != nil || len(view.Accounts) != 1 || !view.Accounts[0].BrowserProfile || view.Accounts[0].DesktopDedicatedNetwork || !list.find(id).DesktopDedicatedNetwork {
+		t.Fatal("manual network should be archived only, without blocking browser attachment", err)
+	}
+}

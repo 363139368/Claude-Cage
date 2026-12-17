@@ -6,14 +6,11 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 )
 
 const (
 	pendingBrowserLabel      = "待登录账号"
 	accountBrowserOpener     = "/usr/local/lib/desktop-auth-browser.py"
-	accountBrowserIPPage     = "https://api.ip.sb/ip"
 	accountBrowserClaudePage = "https://claude.ai/"
 )
 
@@ -26,6 +23,10 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 		Node      string `json:"proxy_node_id"`
 	}
 	if !readJSON(w, r, &input) {
+		return
+	}
+	if input.Node != "" {
+		http.Error(w, errUnsupportedAccountNetwork.Error(), http.StatusBadRequest)
 		return
 	}
 	if !s.accountDesktopsSupported() {
@@ -43,7 +44,7 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 	list, err := s.loadClaudeAccounts()
 	if err == nil {
 		var id string
-		id, err = s.configureAccountBrowser(&list, input.AccountID, input.Label, input.Node)
+		id, err = s.configureAccountBrowser(&list, input.AccountID, input.Label)
 		if err == nil {
 			err = s.saveClaudeAccounts(list)
 		}
@@ -55,26 +56,21 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 	requestError(w, err)
 }
 
-func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, label, node string) (string, error) {
+func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, label string) (string, error) {
 	if accountID == "" {
 		label = strings.TrimSpace(label)
 		if !validClaudeLabel(label) {
 			return "", errors.New("请填写账号浏览器名称，最多 64 个字符，不能含控制字符")
 		}
-		if node != "" {
-			if err := s.validateAccountNode(node); err != nil {
-				return "", err
-			}
-		}
 		accountID = randomToken()[:24]
 		if list.find(accountID) != nil || list.PendingLogin == accountID {
 			return "", errors.New("账号浏览器标识冲突，请重试")
 		}
-		list.Accounts = append(list.Accounts, claudeAccount{ID: accountID, Source: "managed", Status: "signed_out", Label: label, ProxyNodeID: node})
+		list.Accounts = append(list.Accounts, claudeAccount{ID: accountID, Source: "managed", Status: "signed_out", Label: label})
 	}
 	a := list.find(accountID)
-	if a == nil || a.DesktopDedicatedNetwork {
-		return "", errors.New("请使用独立账号和账号出口创建浏览器")
+	if a == nil {
+		return "", errors.New("未找到 Claude 账号，请刷新面板")
 	}
 	if a.BrowserProfile {
 		a.BrowserRemoved = false
@@ -129,7 +125,7 @@ func (s *Server) prepareAccountBrowser(id, guest string) (claudeAccount, error) 
 	if a.hasBrowser() {
 		return *a, nil
 	}
-	if _, err = s.configureAccountBrowser(&list, a.ID, "", ""); err != nil {
+	if _, err = s.configureAccountBrowser(&list, a.ID, ""); err != nil {
 		return empty, err
 	}
 	if err = s.saveClaudeAccounts(list); err != nil {
@@ -138,23 +134,8 @@ func (s *Server) prepareAccountBrowser(id, guest string) (claudeAccount, error) 
 	return *a, nil
 }
 
-// Check the node before opening an account window, using the egress gate's
-// existing policy. The browser itself still runs inside the selected scope.
-func (s *Server) checkAccountBrowserNode(parent context.Context, node string) error {
-	ctx, cancel := context.WithTimeout(parent, 24*time.Second)
-	defer cancel()
-	gate, err := cage.OpenGateClient(s.instanceDir())
-	if err == nil {
-		err = gate.CheckAccountNode(ctx, node)
-	}
-	if err != nil {
-		return errors.New("账号出口不可用，请检查节点或确认切换出口。")
-	}
-	return nil
-}
-
 // Start the registered profile and send the address under the same operation
-// lock used to change its route or delete it.
+// lock used to remove the instance.
 func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, address string) error {
 	if !a.hasBrowser() {
 		return errors.New("此账号没有独立浏览器配置")

@@ -26,7 +26,7 @@ const { page, browser, errors, state } = await createWorkbench({
       detection_status: "signed_out",
     }}));
     await page.route("**/api/claude-account-browsers", route => {
-      assert.deepEqual(route.request().postDataJSON(), { label: "研发浏览器", proxy_node_id: "fixture-node" });
+      assert.deepEqual(route.request().postDataJSON(), { label: "研发浏览器" });
       created = true;
       return route.fulfill({ json: browserInstance });
     });
@@ -57,7 +57,7 @@ const { page, browser, errors, state } = await createWorkbench({
     });
     await page.route("**/api/desktop-instances/" + id + "/browser*", route => {
       const action = new URL(route.request().url()).pathname.split("/").at(-1);
-      if (action !== "browser" && action !== "browser-ip" && action !== "browser-claude" && action !== "browser-resume") return route.fallback();
+      if (action !== "browser" && action !== "browser-claude" && action !== "browser-resume") return route.fallback();
       actions.push(action);
       return route.fulfill({ json: { id: action, running: false } });
     });
@@ -76,7 +76,7 @@ const { page, browser, errors, state } = await createWorkbench({
       }
       if (request.claude_account_id) assert.equal(request.claude_account_id, id);
       else {
-        assert.equal(request.login_proxy_node, "");
+        assert.equal(request.login_proxy_node, undefined);
         created = true;
       }
       assert.equal(request.kind, "claude-login");
@@ -94,23 +94,7 @@ try {
   assert.equal(await navigation.getByRole("button", { name: "账号浏览器", exact: true }).count(), 0);
   await navigation.getByRole("button", { name: "新建浏览器" }).click();
   await accountPage.getByLabel("账号名称", { exact: true }).fill("研发浏览器");
-  const exit = accountPage.getByRole("combobox", { name: "新账号出口" });
-  const submit = accountPage.getByRole("button", { name: "创建并打开浏览器" });
-  const closed = await submit.boundingBox();
-  await exit.focus();
-  await exit.press("Enter");
-  await page.getByRole("option", { name: "测试节点" }).waitFor();
-  assert.deepEqual(await submit.boundingBox(), closed);
-  await exit.press("Escape");
-  assert.equal(await exit.getAttribute("aria-expanded"), "false");
-  assert.equal(await exit.evaluate(element => element === document.activeElement), true);
-  await exit.press("Enter");
-  await exit.press("ArrowDown");
-  await exit.press("Enter");
-  await exit.click();
-  assert.equal(await page.getByRole("option", { name: "测试节点" }).getAttribute("aria-selected"), "true");
-  await exit.press("Escape");
-  assert.deepEqual(await submit.boundingBox(), closed);
+  assert.equal(await accountPage.getByRole("combobox", { name: "新账号出口" }).count(), 0);
   if (process.env.CAGE_TEST_CAPTURE) await accountPage.screenshot({ path: process.env.CAGE_TEST_CAPTURE });
   assert.deepEqual(actions, []);
   await accountPage.getByRole("button", { name: "创建并打开浏览器" }).click();
@@ -136,6 +120,7 @@ try {
   await trigger(first).press("Enter");
   await menu.waitFor();
   await menu.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  assert.equal(await menu.getByRole("menuitem", { name: "查询出口 IP" }).count(), 0);
   const navBox = await navigation.locator(".browser-nav").boundingBox();
   const bounds = await menu.boundingBox();
   assert(Math.abs(navBox.x - bounds.x) < 1 && Math.abs(navBox.width - bounds.width) < 1);
@@ -163,7 +148,6 @@ try {
   await choose("退出分屏", "#02 个人浏览器");
   await otherPane.waitFor({ state: "hidden" });
   await checkBrowserArea(pane);
-  await choose("查询出口 IP");
   await choose("打开 claude.ai");
   await choose("授权 Code");
   await checkBrowserArea(pane);
@@ -210,7 +194,7 @@ try {
   await choose("返回 Code 授权页");
   await choose("取消授权");
   await accountPage.getByRole("button", { name: "添加账号", exact: true }).waitFor();
-  assert.deepEqual(actions, ["browser", "browser-ip", "browser-claude", "code-login", "browser-resume"]);
+  assert.deepEqual(actions, ["browser", "browser-claude", "code-login", "browser-resume"]);
   await row.click();
   await checkBrowserArea(pane);
   await navigation.getByRole("button", { name: "Claude 账号管理", exact: true }).click();

@@ -99,13 +99,6 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 	if a.Source != "" {
 		open["account"] = a.ID
 	}
-	if a.ProxyNodeID != "" {
-		if err := s.ensureAccountNetwork(ctx, a.ID, a.ProxyNodeID); err != nil {
-			requestError(w, err)
-			return
-		}
-		open["route"] = a.ID
-	}
 	payload, _ := json.Marshal(open)
 	data, err := s.guestAPI(ctx, token, "POST", "/login-open", payload)
 	if terminal.loginGuestID == "" {

@@ -3703,7 +3703,7 @@
   "删除会关闭此实例并清除 Desktop 资料。账号浏览器的登录和网站数据会保留。": "Cette instance sera fermée et ses données Desktop effacées. Les connexions et les données des sites du navigateur du compte seront conservées.",
   "关闭前请先保存该账号浏览器和 Desktop 中的工作。": "Enregistrez votre travail dans le navigateur du compte et dans Desktop avant de les fermer.",
   "账号出口不可用，请检查节点或确认切换出口。": "La sortie du compte est indisponible. Vérifiez le nœud ou confirmez le changement de sortie.",
-  "账号浏览器未能打开，请检查 Firefox 和账号出口。": "Impossible d’ouvrir le navigateur du compte. Vérifiez Firefox et la sortie du compte.",
+  "账号浏览器未能打开，请检查 Firefox 和环境网络。": "Impossible d’ouvrir le navigateur du compte. Vérifiez Firefox et le réseau de l’environnement.",
   "账号浏览器未能打开页面，请确认配置已打开。": "Le navigateur du compte n’a pas pu ouvrir la page. Vérifiez que le profil est ouvert.",
   "请先关闭账号浏览器和 Desktop。": "Fermez d’abord le navigateur du compte et Desktop.",
   "登录身份与账号浏览器不匹配，请使用对应账号重新授权。": "L’identité de connexion ne correspond pas au profil du navigateur. Autorisez de nouveau avec le compte correspondant.",

@@ -895,11 +895,11 @@ function App() {
     return accountDesktops.act(entry, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
-  const authorizeAccount = async (id, proxyNode, browserProfile = false) => {
+  const authorizeAccount = async (id, browserProfile = false) => {
     browserDismissed.current = false;
     const result = await api("/terminals", {
       kind: "claude-login", background_login: true,
-      ...(id ? { claude_account_id: id } : { login_proxy_node: proxyNode || "" }),
+      ...(id && { claude_account_id: id }),
     });
     terminalListRevision.current++;
     accountLogin.current = result.id;
@@ -2333,7 +2333,7 @@ function App() {
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
-            browserActions={{ proxySources: proxy?.sources || [], loginWindows, enrollmentID, enrollmentAccountID,
+            browserActions={{ loginWindows, enrollmentID, enrollmentAccountID,
               authorizeAccount, cancelAccountLogin,
               onCreate: () => { setCreatingBrowser(true); setManagementPage("claude-accounts"); },
               onRename: claudeProfiles.hideNames ? undefined : item => setRename({
@@ -2436,7 +2436,7 @@ function App() {
                   }}
                   onConfirm={confirm} onInstall={async () => {
                     await action("/tailscale/install", {});
-                  }} /> : <ClaudeAccountsPanel proxySources={proxy?.sources || []} accountBrowsers={status.account_desktops_supported} desktopNetwork={status.account_networks_supported ?? status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+                  }} /> : <ClaudeAccountsPanel accountBrowsers={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   returnToLogin={enrollmentWindow && (() => accountDesktops.act(enrollmentWindow, "focus"))}
                   creatingBrowser={creatingBrowser} setCreatingBrowser={setCreatingBrowser}
