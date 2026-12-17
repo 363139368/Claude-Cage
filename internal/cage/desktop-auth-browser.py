@@ -284,7 +284,7 @@ def serve_account_browser(browser_only):
         elif not address and browser_only:
             return
         child = subprocess.Popen(
-            [browser, *flags, "--new-tab" if children else "--new-window", address or "about:blank"], env=env,
+            [browser, *flags, "--new-tab" if children else "--new-window", address or "about:newtab"], env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         # Firefox normally forwards a new tab to its profile's existing
