@@ -35,8 +35,7 @@ import claudeLogo from "./claude-logo.svg";
 import { dropAfter, isClientProjectPath, moveItem, orderedProjects as sortProjects, projectAppearance, projectName } from "./workspace-state.mjs";
 import { ProjectAppearanceDialog, ProjectIcon } from "./project-appearance";
 import { WorkspaceTabs } from "./workspace-tabs";
-import { SESSION_PREVIEW_LIMIT, endedTerminalTargets, previewSessionRows, projectSessionRows, runningTerminalTargets, sessionKey, terminalCounts, unassignedTerminalTabs } from "./session-order.mjs";
-import "./terminal-overview.css";
+import { SESSION_PREVIEW_LIMIT, endedTerminalTargets, previewSessionRows, projectSessionRows, runningTerminalTargets, sessionKey, unassignedTerminalTabs } from "./session-order.mjs";
 import { AccountMenu } from "./account";
 import { useSSHNavigation } from "./remote-hosts";
 import { useTranslation } from "./interface-language.mjs";
@@ -148,6 +147,30 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
     </div>,
     document.body,
   );
+}
+
+function TerminalActions({ busy, onClear, onStop }) {
+  const tr = useTranslation();
+  const [menu, setMenu] = useState(null);
+  const label = tr("{0} 的操作", tr("终端"));
+  return <>
+    <button type="button" className="icon-button terminal-actions-trigger"
+      aria-label={label} title={label} aria-haspopup="menu" aria-expanded={Boolean(menu)}
+      aria-controls={menu ? "terminal-actions" : undefined} disabled={busy}
+      onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>
+      <MoreHorizontal size={15} />
+    </button>
+    {menu && <SidebarActionMenu id="terminal-actions" menu={menu} label={label} onClose={() => setMenu(null)}>
+      {onClear && <button type="button" role="menuitem" disabled={busy}
+        onClick={() => { menu.anchor.focus(); onClear(); }}>
+        <Trash2 size={15} />{tr("清除已结束的终端")}
+      </button>}
+      {onStop && <button type="button" role="menuitem" className="menu-item-danger" disabled={busy}
+        onClick={() => onStop(menu.anchor)}>
+        <Power size={15} />{tr("停止全部运行中的终端")}
+      </button>}
+    </SidebarActionMenu>}
+  </>;
 }
 
 function ProjectActionMenu({
@@ -439,9 +462,8 @@ export function WorkspaceSidebar({
   const healthy = ready && network.healthy;
   // Terminals whose project was removed still count toward the host limit and must stay closable.
   const otherTerminals = projectSessionRows(unassignedTerminalTabs(tabs, projects, projectGroups), [], saved, undefined, sessionBaseline.current);
-  const terminalSummary = terminalCounts(tabs);
-  const dismissableTerminals = endedTerminalTargets(tabs).length;
-  const stoppableTerminals = runningTerminalTargets(tabs).length;
+  const clearEnded = endedTerminalTargets(tabs).length > 0 && onDismissEndedTerminals;
+  const stopAll = runningTerminalTargets(tabs).length > 1 && onStopRunningTerminals;
   const mainSidebar = (
     <aside className="workspace-sidebar" aria-label={tr("项目与终端")} inert={plugins?.open}>
       <div className="sidebar-top">
@@ -541,6 +563,7 @@ export function WorkspaceSidebar({
         <div className="sidebar-section-heading">
           <span>{tr("项目")}</span>
           <span className="sidebar-section-actions">
+            {(clearEnded || stopAll) && <TerminalActions busy={busy} onClear={clearEnded} onStop={stopAll} />}
             {onProjectRefresh && (
               <button
                 className="icon-button"
@@ -563,29 +586,6 @@ export function WorkspaceSidebar({
             </button>
           </span>
         </div>
-        {terminalSummary.running + terminalSummary.ended > 0 && (
-          <div className="terminal-overview">
-            <p role="status">
-              {tr("运行中 {0} · Claude {1} · 本机控制 {2} · 已结束 {3}", terminalSummary.running,
-                terminalSummary.claude, terminalSummary.hostControlled, terminalSummary.ended)}
-            </p>
-            <div className="terminal-overview-actions">
-              {onDismissEndedTerminals && (
-                <button type="button" disabled={busy || !dismissableTerminals} onClick={() => onDismissEndedTerminals()}>
-                  {tr("清除已结束的终端")}
-                </button>
-              )}
-              {onStopRunningTerminals && (
-                <button type="button" disabled={busy || !stoppableTerminals}
-                  aria-label={tr("停止全部运行中的终端")}
-                  onClick={(event) => onStopRunningTerminals(event.currentTarget)}>
-                  <Power size={13} aria-hidden="true" />
-                  {tr("停止全部终端")}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
         {sessionError && (
           <div className="sidebar-session-error">
             <div role="alert">
