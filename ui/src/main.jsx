@@ -60,7 +60,7 @@ import { TERMINAL_LIMIT, endedTerminalTargets, liveTerminalCount, runningTermina
 import { InitializationGate } from "./initialization";
 import { EnvironmentStorage } from "./environment-storage";
 import { ProjectRecovery } from "./project-recovery";
-import { DesktopPanes, useAccountDesktops } from "./account-desktops";
+import { DesktopPanes, browserDisplayKey, useAccountDesktops, usePreviousBrowser } from "./account-desktops";
 import {
   CLAUDE_DESKTOP_UPDATE_CONFIRM,
   activeDesktopPaneID,
@@ -371,7 +371,7 @@ function App() {
         if (!cancelled) setBrowser(previous => ({ ...previous, split: result.split }));
       } catch {
         if (!cancelled) {
-          setToast("Firefox · " + tr("无法打开浏览器"));
+          setToast("Firefox · " + tr("并排打开") + " · " + tr("操作失败"));
           setLayout(previous => ({ active: previous.active }));
         }
       }
@@ -890,7 +890,8 @@ function App() {
     const entry = profile.account_id ? profile : profile.browser_profile
       ? { ...profile, id: profile.browser_instance_id || profile.desktop_instance_id, account_id: profile.id }
       : await api("/claude-account-browsers", { account_id: profile.id });
-    return accountDesktops.act(entry, "browser");
+    const existing = accountDesktops.catalog?.instances?.find(item => item.id === entry.id);
+    return existing ? accountDesktops.selectBrowser(existing) : accountDesktops.act(entry, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
   const authorizeAccount = async (id, proxyNode, browserProfile = false) => {
@@ -1887,11 +1888,6 @@ function App() {
     tab.claude_account_id || tab.terminalKind === "claude-login" ? { ...tab,
       claudeLabel: terminalAccountName(tab), claudeAccountNumber: claudeNumbers.get(tab.claude_account_id) } : tab);
   const browserTabs = displayTabs.filter((tab) => tab.kind !== "terminal");
-  // Keep the ordinary browser view mounted across short terminal/settings
-  // visits. Never retain private/login displays or an unhealthy environment.
-  const retainBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.routeScoped)
-    && running && status.ready && !connectionError && !storageRecovery && !status.environment_update_required && !managementPage && !desktopOpen && !showHome;
-
   const switchTabs =
     terminal && !showHome
       ? displayTabs.filter(
@@ -2058,6 +2054,19 @@ function App() {
   const loginWindows = (accountDesktops.catalog?.instances || []).filter(entry =>
     entry.running && entry.browser_profile && (loginBrowsers.includes(entry.id) ||
       (enrollmentID && entry.account_id === enrollmentAccountID)));
+  const canRetain = running && status.ready && windowVisible && !connectionError && !storageRecovery
+    && !status.environment_update_required && !managementPage && !showHome;
+  const ordinaryBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.routeScoped);
+  const single = accountDesktops.panes.length === 1 && accountDesktops.panes[0];
+  const reusable = item => item?.running && item.browser_profile && item.browser_only && item.generation
+    && !loginWindows.some(login => login.id === item.id);
+  const displayKey = desktopOpen
+    ? reusable(single) && browserDisplayKey(single)
+    : browserVisible && ordinaryBrowser && "web";
+  const previous = usePreviousBrowser(canRetain && !settingsOpen && displayKey);
+  const retainedBrowser = previous && accountDesktops.catalog?.instances?.find(item =>
+    reusable(item) && browserDisplayKey(item) === previous && (desktopOpen ? item.id !== single.id : item.id === single.id));
+  const retainBrowser = canRetain && ordinaryBrowser && (!desktopOpen || previous === "web");
   const enrollmentWindow = loginWindows.find(entry => entry.account_id === enrollmentAccountID);
   const browserHeader = tab => <BrowserHeader vault={passwordVault} onManageVault={() => openSettings("vault")} tab={tab} tabs={paneTabs(tab)} metadata={metadata}
     loginReturn={<LoginReturn key={tab.id + ":" + tab.document} tab={tab} windows={loginWindows}
@@ -2435,7 +2444,9 @@ function App() {
                 ? { left: tr("向左拆分"), right: tr("向右拆分"), top: tr("向上拆分"), bottom: tr("向下拆分") }[dropTarget.side]
                 : dropTarget.side === "left" ? tr("放到左侧") : tr("放到右侧")}
             </div>}
-            {!storageRecovery && desktopOpen && <DesktopPanes
+            {!storageRecovery && (desktopOpen || retainedBrowser) && <DesktopPanes
+              retainedBrowser={retainedBrowser}
+              background={!desktopOpen}
               ref={accountDesktopControl}
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
@@ -2447,11 +2458,11 @@ function App() {
               loginBrowsers={loginBrowsers}
               cancelLogin={cancelAccountLogin}
               ready={Boolean(status.ready)}
-              visible={!settingsOpen && !managementPage}
+              visible={desktopOpen && !settingsOpen && !managementPage}
               windowVisible={windowVisible}
               keyboard={status.keyboard}
               systemClipboard={browser.capabilities?.systemClipboard !== false}
-              uploads={desktopFiles.uploads}
+              uploads={desktopOpen ? desktopFiles.uploads : []}
               status={status}
               onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }}
               onStatus={notify}

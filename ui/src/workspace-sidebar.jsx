@@ -419,7 +419,7 @@ export function WorkspaceSidebar({
             const selected = desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only);
             return <div key={item.id} className={"account-desktop-row" + (selected ? " active" : "")}>
               <button className="sidebar-link" title={name} disabled={!ready || busy || !!accountDesktops.pending}
-                onClick={() => accountDesktops.act(item, "browser")}>
+                onClick={() => accountDesktops.selectBrowser(item)}>
                 <Flame size={16} className="firefox-mark" /><span className="account-desktop-label">{name}</span>
                 {item.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
               </button>

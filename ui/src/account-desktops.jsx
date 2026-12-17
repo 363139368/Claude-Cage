@@ -173,6 +173,16 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   }, [expanded, visible, preload, revision, refresh]);
   const focus = id => requestAnimationFrame(() =>
     document.getElementById("desktop-pane-" + id)?.querySelector("canvas")?.focus());
+  function selectBrowser(account) {
+    if (!account.running || !account.browser_only) return act(account, "browser");
+    if (lock.current) return;
+    // The guest already has a standalone browser window. Only move the
+    // workbench viewport; explicit open/URL actions still go through the job.
+    setPanes([originalDesktop(account)]);
+    onShow();
+    focus(account.id);
+    return true;
+  }
   async function act(account, action, beside = false, create = false, anchor = null) {
     if (lock.current) return;
     lock.current = true;
@@ -226,6 +236,13 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         }
         if (job.error || job.canceled) throw new Error(translate(job.error || "操作已取消"));
       }
+      // A cold start assigns a new generation. Mount only that display,
+      // otherwise the catalog refresh immediately tears down its first stream.
+      const coldBrowser = action === "browser" && !account.running;
+      if (coldBrowser) {
+        const next = await refresh();
+        account = next?.instances?.find(item => item.id === account.id) || account;
+      }
       if (action !== "stop") {
         setPanes(showAccount);
         onShow();
@@ -234,7 +251,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         setPanes((old) => removeDesktopPane(old, account.id));
         if (closingOnly) onHide();
       }
-      await refresh();
+      if (!coldBrowser) await refresh();
       if (action !== "stop") focus(account.id);
       return true;
     } catch (e) {
@@ -321,6 +338,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     catalog: visibleCatalog,
     panes: visiblePanes,
     pending,
+    selectBrowser,
     act,
     rename,
     restoreDefault,
@@ -647,6 +665,7 @@ export function DesktopPane({
   closeLabel = "关闭实例",
   ready = true,
   visible,
+  background = false,
   windowVisible = true,
   focused,
   onFocus,
@@ -680,6 +699,7 @@ export function DesktopPane({
   const [message, setMessage] = useState("");
   const [sizeError, setSizeError] = useState(false);
   const [connected, setConnected] = useState(false);
+  const streamWanted = screenVisible || (background && connected);
   const [attempt, retry] = useState(0);
   const failures = useRef(0);
   const sizingRef = useRef(null);
@@ -702,8 +722,9 @@ export function DesktopPane({
     (collapsed ? restoreButton : collapseButton).current?.focus();
   }, [collapsed]);
   useEffect(() => {
-    if (!focused) input.current?.deactivate();
-  }, [focused]);
+    if (!focused || !screenVisible) input.current?.deactivate();
+    if (rfb.current) rfb.current.viewOnly = !screenVisible;
+  }, [focused, screenVisible]);
   useEffect(() => {
     if (focused && screenVisible && connected) {
       const timer = setTimeout(() => {
@@ -733,15 +754,16 @@ export function DesktopPane({
     clipboardRef.current?.setVisible(clipboardState.pollingVisible);
   }, [clipboardState.pollingVisible]);
   useEffect(() => {
+    if (background) return;
     onControl(account.id, {
       focus: () => rfb.current?.focus(),
       edit: (action) => (input.current?.focused() ? input.current.edit(action) : false),
       pasteText: (text) => Boolean(input.current?.paste(text)),
     });
     return () => onControl(account.id, null);
-  }, [account.id, onControl]);
+  }, [account.id, onControl, background]);
   useEffect(() => {
-    if (!screenVisible) return;
+    if (!streamWanted) { setConnected(false); return; }
     const container = box.current;
     if (!container) return;
     let live = true,
@@ -916,10 +938,11 @@ export function DesktopPane({
       clearHandshake?.();
       client?.disconnect();
     };
-  }, [account.id, account.generation, screenVisible, attempt, instancePath, claudeDesktop]);
+  }, [account.id, account.generation, streamWanted, attempt, instancePath, claudeDesktop]);
   return (
     <section
       className={`account-desktop-pane ${collapsed ? "desktop-toolbar-collapsed" : ""}`.trim()}
+      hidden={background}
       id={"desktop-pane-" + account.id}
       aria-label={title(account)}
       data-focused={focused}
@@ -994,6 +1017,21 @@ export function DesktopPane({
   );
 }
 
+export const browserDisplayKey = browser => browser.id + ":" + browser.generation;
+
+// Keep just the last display during a quick round trip. The caller resolves
+// the key against the live catalog so stopped/replaced sessions cannot return.
+export function usePreviousBrowser(key) {
+  const [recent, setRecent] = useState([]);
+  useEffect(() => {
+    if (!key) { setRecent([]); return; }
+    setRecent(old => [key, ...old.slice(0, 1)]);
+    const timer = setTimeout(() => setRecent([key]), 5000);
+    return () => clearTimeout(timer);
+  }, [key]);
+  return key && recent.find(item => item !== key);
+}
+
 export const DesktopPanes = forwardRef(function DesktopPanes(
   {
     model,
@@ -1013,6 +1051,8 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
     enrollmentID,
     enrollmentAccountID,
     loginBrowsers,
+    retainedBrowser,
+    background = false,
     cancelLogin,
     renderDefault,
     defaultControl,
@@ -1035,6 +1075,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   }, []);
   const defaultEntry = model.catalog?.instances?.find((item) => item.id === "default") || { id: "default", label: tr("默认 Desktop") };
   const panes = model.panes.length ? model.panes : [defaultEntry];
+  const displays = retainedBrowser && !background ? [...panes, retainedBrowser] : panes;
   const hasDefaultPane = panes.some((pane) => pane.id === "default");
   const showDefaultHeader = panes.length > 1;
   const defaultCollapsed = showDefaultHeader && defaultToolbarCollapsed;
@@ -1071,7 +1112,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   const paneUploads = uploads.filter((item) => item.desktop && paneIDs.has(item.desktop));
   const directoryRequest = paneUploads.find((item) => item.directory && item.id !== closedChooser);
   return (
-    <div className="account-desktop-shell">
+    <div className="account-desktop-shell" hidden={background}>
       {desktopUpdating && !hasDefaultPane && (
         <div className="desktop-progress" role="status">
           <RefreshCw size={16} className="spin" />
@@ -1110,7 +1151,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
             }}
           />
         )}
-        {panes.map((a) => {
+        {displays.map((a) => {
           if (a.id === "default") {
             return (
               <section
@@ -1171,8 +1212,10 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
           const enrolling = enrollmentID && enrollmentAccountID === a.account_id;
           const authorizing = enrolling || loginBrowsers.includes(a.id);
           const cancelEnrollment = () => cancelLogin().catch(error => onStatus(error.message));
+          const hidden = background || a === retainedBrowser;
           return <DesktopPane
-            key={a.id}
+            key={a.browser_only ? browserDisplayKey(a) : a.id}
+            background={hidden}
             account={a}
             heading={a.browser_profile && <span className="account-browser-heading">
               <DesktopAccountLabel account={a} />
@@ -1196,9 +1239,9 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
             toolbarCollapsible={a.number > 0}
             claudeDesktop={!a.browser_only}
             ready={ready && !(desktopUpdating && !a.browser_only)}
-            visible={visible}
+            visible={visible && !hidden}
             windowVisible={windowVisible}
-            focused={activePaneID === a.id}
+            focused={!hidden && activePaneID === a.id}
             onFocus={() => setFocusedID(a.id)}
             keyboard={keyboard}
             systemClipboard={systemClipboard}

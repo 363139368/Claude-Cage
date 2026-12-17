@@ -107,7 +107,7 @@ try {
   await pane.getByRole("button", { name: "取消授权" }).waitFor();
   state.terminals.push({ id: "parallel", kind: "claude-login", background_login: true,
     claude_account_id: second.account_id, browser_instance_id: second.id });
-  const openMail = page.getByRole("button", { name: "打开浏览器", exact: true });
+  const openMail = page.getByRole("button", { name: /^打开浏览器/ });
   await openMail.click();
   const back = page.getByRole("button", { name: "返回登录窗口" });
   await back.click({ timeout: 5000 });

@@ -130,6 +130,7 @@
 /* #1484: .desktop-screen is a block box, so flex:1 has no effect and the running plugin pane collapsed to 0 height. */
 .desktop-screen > .account-desktop-panes {position:absolute;inset:0;}
 .account-desktop-pane {display:flex;flex:1;flex-direction:column;min-width:0;position:relative;}
+.account-desktop-shell[hidden],.account-desktop-pane[hidden] {display:none;}
 .account-desktop-pane + .account-desktop-pane {border-inline-start:1px solid var(--line);}
 .account-desktop-pane > header {align-items:center;justify-content:space-between;gap:10px;padding:6px 12px;border-bottom:1px solid var(--line);}
 .split-default-pane > .claude-desktop-view {flex:1;min-height:0;height:auto;}
