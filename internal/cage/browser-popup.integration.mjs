@@ -34,6 +34,12 @@ async function inner() {
       return;
     }
     response.setHeader("Content-Type", "text/html");
+    if (url.pathname === "/viewport") {
+      response.end(`<!doctype html><script>
+        document.title = JSON.stringify({ phase: location.search.slice(1), display: screen.height, content: innerHeight });
+      </script>`);
+      return;
+    }
     const id = url.pathname.split("/").at(-1);
     const script = url.pathname.startsWith("/opener/")
       ? `window.open('/popup/${id}', '', 'popup,width=500,height=400');`
@@ -50,7 +56,13 @@ async function inner() {
   // this disposable profile. The production preferences remain unchanged.
   const profile = "/home/cage-browser/.mozilla/firefox/default";
   await mkdir(profile, { recursive: true });
-  await writeFile(profile + "/prefs.js", 'user_pref("dom.disable_open_during_load", false);\n', { flag: "wx" });
+  // Keep the native bars expanded even in fullscreen so auto-hide cannot
+  // mask a missing workbench stylesheet (as when hovering at the top edge).
+  await writeFile(profile + "/prefs.js", [
+    'user_pref("dom.disable_open_during_load", false);',
+    'user_pref("browser.fullscreen.autohide", false);',
+    "",
+  ].join("\n"), { flag: "wx" });
   const agent = spawn(process.execPath, [new URL("./browser-agent.mjs", import.meta.url).pathname], { stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   for (const stream of [agent.stdout, agent.stderr]) stream.on("data", chunk => { log = (log + chunk).slice(-12000); });
@@ -70,6 +82,21 @@ async function inner() {
     const info = await call("info");
     assert.match(info.product, /^Firefox\//);
     console.log(`Linux actual browser-agent: ${info.product}; Node ${process.version}; ${os.release()}`);
+    async function checkViewport(phase) {
+      const url = origin + "/viewport?" + phase;
+      await call("navigate", { id: first, url });
+      const { display, content } = await until(async () => {
+        const current = await state();
+        const tab = current.tabs.find(t => t.id === first);
+        if (current.active !== first || tab?.url !== url || !tab.title.startsWith("{")) return false;
+        const measurement = JSON.parse(tab.title);
+        return measurement.phase === phase && measurement;
+      });
+      assert.ok(display > 0);
+      assert.equal(content, display, phase + ": Firefox toolbars must not occupy space below the workbench toolbar");
+      console.log(`PASS Firefox ${phase}: page fills all ${display} pixels of the guest display`);
+    }
+    await checkViewport("startup");
     for (const mode of ["opener", "missing", "background"]) {
       const opener = await call("new", { url: origin + "/page/" + mode });
       const unrelated = await call("new", { url: origin + "/unrelated/" + mode });
@@ -92,6 +119,8 @@ async function inner() {
       assert.equal(after.active, mode === "opener" ? opener.id : mode === "missing" ? first : unrelated.id);
       console.log(`PASS Linux ${mode}: real window.open/window.close, controller active target verified`);
     }
+    await call("activate", { id: first });
+    await checkViewport("reactivated");
   } catch (error) {
     console.error(log);
     throw error;
@@ -107,7 +136,7 @@ async function inner() {
   }
 }
 
-test("Linux Firefox controller handles real popup closure and both fallbacks", {
+test("Linux Firefox keeps a single toolbar and restores the right tab after popups", {
   skip: process.env.CAGE_POPUP_FIXTURE !== "1", timeout: 120000,
 }, async () => {
   assert.equal(process.platform, "linux");
