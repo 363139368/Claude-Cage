@@ -122,6 +122,9 @@
 .account-desktop-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .terminal-row-actions {visibility:visible;pointer-events:auto;opacity:1;transform:translateY(-50%);}
 .account-desktop-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .account-desktop-status {opacity:0;pointer-events:none;}
 .account-desktop-row .terminal-row-actions > button.desktop-delete-action:is(:hover, :focus-visible) {color:var(--danger);}
+@media (hover: none) {
+  .account-desktop-row .browser-row-actions {visibility:visible;opacity:1;pointer-events:auto;transform:translateY(-50%);}
+}
 .account-desktop-status {margin-inline-start:auto;flex:none;color:var(--muted);font-size:.7rem;}
 .account-desktop-nav .sidebar-link > svg,.account-desktop-title > svg,.account-desktop-pane > header > button {flex:none;}
 .account-desktop-label {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
@@ -157,8 +160,3 @@
 .desktop-create-actions {display:flex;gap:6px;align-items:stretch;}
 .desktop-create-actions > button {min-height:32px;padding:6px 10px;font-size:.85rem;}
 .desktop-create-actions > .primary {flex:1;}
-
-.account-desktop-pane > .account-browser-header {flex-wrap:wrap;gap:6px 10px;}
-.account-browser-heading {display:grid;gap:3px;min-width:0;}
-.account-browser-heading small {color:var(--muted);font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.account-browser-actions {display:flex;flex-wrap:wrap;gap:4px;margin-inline-start:auto;}

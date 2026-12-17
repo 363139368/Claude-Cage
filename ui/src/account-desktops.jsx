@@ -15,7 +15,6 @@ import {
   X,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
-import { LoginReturn } from "./login-return";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
@@ -640,7 +639,6 @@ export function DesktopPane({
   claudeDesktop = false,
   path: instancePath = entry(account.id),
   heading,
-  headerActions,
   showHeader = true,
   toolbarCollapsible = false,
   inputLabel = "Claude Desktop 输入",
@@ -927,11 +925,10 @@ export function DesktopPane({
       onFocusCapture={onFocus}
     >
       {showHeader && !collapsed && (
-        <header className={[headerActions && "account-browser-header", canCollapse && "desktop-toolbar-collapsible"].filter(Boolean).join(" ") || undefined}>
+        <header className={canCollapse ? "desktop-toolbar-collapsible" : undefined}>
           <strong className="account-desktop-title" title={title(account)}>
             {heading ?? <DesktopAccountLabel account={account} />}
           </strong>
-          {headerActions}
           {onExitSplit && (
             <DesktopRowAction
               label={tr("退出分屏")}
@@ -1008,12 +1005,6 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
     onStatus,
     onFallback,
     onDetails,
-    proxySources = [],
-    authorizeAccount,
-    enrollmentID,
-    enrollmentAccountID,
-    loginBrowsers,
-    cancelLogin,
     renderDefault,
     defaultControl,
     onActivePane,
@@ -1164,35 +1155,10 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               </section>
             );
           }
-          const node = a.proxy_node_id && proxySources.flatMap(source => source.nodes).find(item => item.id === a.proxy_node_id);
-          const route = a.proxy_node_id ? node?.name || tr("已绑定节点不可用") : tr("跟随环境出口");
-          const blocked = Boolean(a.proxy_node_id && (!node || node.blocked_reason || node.relay_required));
-          const run = Boolean(model.pending) || !ready || desktopUpdating;
-          const enrolling = enrollmentID && enrollmentAccountID === a.account_id;
-          const authorizing = enrolling || loginBrowsers.includes(a.id);
-          const cancelEnrollment = () => cancelLogin().catch(error => onStatus(error.message));
           return <DesktopPane
             key={a.id}
             account={a}
-            heading={a.browser_profile && <span className="account-browser-heading">
-              <DesktopAccountLabel account={a} />
-              <small title={route}>{tr("账号出口")} · {route}{node?.blocked_reason || node?.relay_required ? " · " + tr("已绑定节点不可用") : ""}</small>
-            </span> || undefined}
-            headerActions={a.browser_profile && <span className="account-browser-actions">
-              <button disabled={run} onClick={() => model.act(a, "browser")}
-                title={tr("打开账号浏览器")}>{tr("浏览器")}</button>
-              <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
-                title="IP.SB">{tr("查询出口 IP")}</button>
-              <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>
-              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID) || authorizing}
-                onClick={() => authorizeAccount(a.account_id, undefined, true).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
-              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID) || authorizing}
-                onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
-              {authorizing && <LoginReturn onCancelLogin={enrolling && !run ? cancelEnrollment : undefined} />}
-              {authorizing && <button disabled={run || blocked}
-                onClick={() => model.act(a, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
-              {enrolling && <button disabled={run} onClick={cancelEnrollment}>{tr("取消授权")}</button>}
-            </span> || undefined}
+            showHeader={!a.browser_profile}
             toolbarCollapsible={a.number > 0}
             claudeDesktop={!a.browser_only}
             ready={ready && !(desktopUpdating && !a.browser_only)}

@@ -2322,6 +2322,8 @@ function App() {
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
+            browserActions={{ proxySources: proxy?.sources || [], loginWindows, enrollmentID, enrollmentAccountID,
+              authorizeAccount, cancelAccountLogin }}
             onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
             onClaudeDesktop={async () => {
               const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
@@ -2439,12 +2441,6 @@ function App() {
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
               model={accountDesktops}
-              proxySources={proxy?.sources || []}
-              authorizeAccount={authorizeAccount}
-              enrollmentID={enrollmentID}
-              enrollmentAccountID={enrollmentAccountID}
-              loginBrowsers={loginBrowsers}
-              cancelLogin={cancelAccountLogin}
               ready={Boolean(status.ready)}
               visible={!settingsOpen && !managementPage}
               windowVisible={windowVisible}
