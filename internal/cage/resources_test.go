@@ -63,7 +63,7 @@ func TestResourceFailuresKeepDiagnosticCausePrivate(t *testing.T) {
 	t.Cleanup(func() { diagnostics.SetDefault(previous) })
 	dir := t.TempDir()
 	var attempts int
-	stop := StartResourceManager(context.Background(), dir, 4<<30, 2, func(context.Context, string) ([]byte, error) {
+	stop := StartResourceManager(context.Background(), dir, "qemu", 4<<30, 2, func(context.Context, string) ([]byte, error) {
 		attempts++
 		if attempts <= 2 {
 			return nil, errors.New("resource probe execution failed: exit status 255; stderr=getsockname failed: Not a socket; token=private-probe-token")
@@ -89,6 +89,29 @@ func TestResourceFailuresKeepDiagnosticCausePrivate(t *testing.T) {
 	status, err := ReadResourceStatus(dir)
 	if err != nil || !strings.Contains(status.Error, "自动回收内存已暂停") || strings.Contains(status.Error, "Not a socket") || strings.Contains(status.Error, "private-probe-token") {
 		t.Fatalf("technical detail escaped to resource status: %+v %v", status, err)
+	}
+}
+
+func TestMemoryPolicyAfterColdBuildUnderSustainedHostPressure(t *testing.T) {
+	// #1727: after building cmd/go, a 1 GiB balloon increased the Apple
+	// Silicon VZ service's footprint by 617 MiB even after deflation.
+	const maximum = 6 << 30
+	s := ResourceSample{Total: 6070524 << 10, Available: 5762428 << 10}
+	for _, tc := range []struct {
+		driver, arch string
+		want         uint64
+	}{
+		{"vz", "arm64", maximum},
+		{"vz", "amd64", 5 << 30},
+		{"qemu", "arm64", 5 << 30},
+		{"qemu", "amd64", 5 << 30},
+	} {
+		p := newMemoryPolicy(maximum, tc.driver, tc.arch)
+		now := time.Now()
+		p.target = p.next(now, s, true)
+		if got := p.next(now.Add(hostPressureReclaimDelay), s, true); got != tc.want {
+			t.Errorf("%s/%s: target %d, want %d", tc.driver, tc.arch, got, tc.want)
+		}
 	}
 }
 
@@ -175,7 +198,7 @@ func TestResourcesRejectIncompleteOrImpossibleObservation(t *testing.T) {
 func TestResourceManagerCancellationAndFreshness(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	stop := StartResourceManager(ctx, t.TempDir(), 4<<30, 2, func(context.Context, string) ([]byte, error) {
+	stop := StartResourceManager(ctx, t.TempDir(), "qemu", 4<<30, 2, func(context.Context, string) ([]byte, error) {
 		t.Error("read after cancellation")
 		return nil, fmt.Errorf("unused")
 	}, func(context.Context, uint64) error { t.Error("change after cancellation"); return nil })

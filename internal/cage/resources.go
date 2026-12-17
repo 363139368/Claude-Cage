@@ -234,8 +234,18 @@ const (
 // The requested target is not a measurement of the guest or host's resident RAM.
 type memoryPolicy struct {
 	maximum, target   uint64
+	observeOnly       bool
 	hostPressureSince time.Time
 	hostCalmSince     time.Time
+}
+
+func newMemoryPolicy(maximum uint64, vmType, hostArch string) memoryPolicy {
+	// On Apple Silicon, inflating the VZ balloon can grow the host footprint
+	// while taking memory away from the guest (#1727). Keep probing both.
+	return memoryPolicy{
+		maximum: maximum, target: maximum,
+		observeOnly: vmType == "vz" && hostArch == "arm64",
+	}
 }
 
 func (p *memoryPolicy) resetTimers() {
@@ -258,6 +268,9 @@ func (s ResourceSample) memoryBudget(maximum uint64) uint64 {
 }
 
 func (p *memoryPolicy) next(now time.Time, s ResourceSample, hostPressure bool) uint64 {
+	if p.observeOnly {
+		return p.maximum
+	}
 	const mib = uint64(1 << 20)
 	desired := s.memoryBudget(p.maximum)
 	pressure := s.memoryPressure()
@@ -301,12 +314,12 @@ func (p *memoryPolicy) next(now time.Time, s ResourceSample, hostPressure bool) 
 
 // StartResourceManager belongs to the VM hostagent, so closing a window cannot
 // strand a small balloon target. stop joins the loop before the driver stops.
-func StartResourceManager(parent context.Context, dir string, maximum uint64, cpus int, read func(context.Context, string) ([]byte, error), set func(context.Context, uint64) error) func() {
+func StartResourceManager(parent context.Context, dir, vmType string, maximum uint64, cpus int, read func(context.Context, string) ([]byte, error), set func(context.Context, uint64) error) func() {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		p := memoryPolicy{maximum: maximum, target: maximum}
+		p := newMemoryPolicy(maximum, vmType, runtime.GOARCH)
 		status := ResourceStatus{Version: 1, PID: os.Getpid(), Maximum: maximum, Target: maximum, CPUs: cpus}
 		if configPath := os.Getenv(ConfigEnv); runtime.GOOS == "windows" && configPath != "" {
 			allocation, err := LoadResourceAllocation(configPath)
@@ -359,7 +372,11 @@ func StartResourceManager(parent context.Context, dir string, maximum uint64, cp
 				if cause == "" {
 					cause = "环境未能返回完整有效的内存与 CPU 数据"
 				}
-				status.Error = "读取资源用量失败：" + cause + "。自动回收内存已暂停；若持续出现，请在设置中导出诊断包。"
+				status.Error = "读取资源用量失败：" + cause + "。"
+				if !p.observeOnly {
+					status.Error += "自动回收内存已暂停。"
+				}
+				status.Error += "若持续出现，请在设置中导出诊断包。"
 				detail = fmt.Sprintf("%s: %v", status.Error, err)
 				// A stalled guest may itself be out of memory. Restore its budget
 				// without relying on a command that needs guest RAM to execute.
