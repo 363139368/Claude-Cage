@@ -28,6 +28,8 @@ const { page, browser, errors, state } = await createWorkbench({
 try {
   page.setDefaultTimeout(6000);
   const nav = page.getByRole("navigation", { name: "主导航" });
+  const general = nav.getByRole("button", { name: /^打开浏览器/ });
+  assert.equal((await general.innerText()).trim(), "浏览器");
   await nav.getByRole("button", { name: "账号浏览器", exact: true }).click();
   async function select(i) {
     const pane = page.locator("#desktop-pane-" + instances[i].id);
@@ -63,7 +65,6 @@ try {
   await page.waitForFunction(() => document.activeElement.closest(".account-desktop-pane[data-focused=true] .account-desktop-screen") !== null);
   await page.locator("#desktop-pane-" + instances[1].id + " canvas").waitFor({ state: "detached", timeout: 9000 });
   assert.ok(await original.isVisible());
-  const general = nav.getByRole("button", { name: /^打开浏览器/ });
   await general.click();
   const web = page.locator(".remote-canvas canvas");
   await web.waitFor();

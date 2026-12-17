@@ -442,11 +442,11 @@ export function WorkspaceSidebar({
             className="sidebar-link"
             onClick={onBrowser}
             disabled={!ready || busy}
-            aria-label={tr("打开浏览器") + " · Firefox"}
+            aria-label={tr("打开浏览器")}
             title={tr("打开浏览器")}
           >
             <Flame size={17} className="firefox-mark" />
-            Firefox
+            {tr("浏览器")}
           </button>
           {browsers.length > 0 && <button className="icon-button" aria-expanded={browsersOpen}
             aria-label={tr("账号浏览器")} title={tr("账号浏览器")}
