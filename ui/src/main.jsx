@@ -371,9 +371,7 @@ function App() {
         if (!cancelled) setBrowser(previous => ({ ...previous, split: result.split }));
       } catch {
         if (!cancelled) {
-          setToast(tabs.some(tab => [leftId, rightId].includes(tab.id) && tab.incognito)
-            ? "无痕标签可与终端分屏；两个网页分屏目前仅支持普通标签。"
-            : "无法调整浏览器分屏。请确认环境组件已更新，两个网页属于同一浏览器配置，且客机 Chromium 为 155 或更高版本。");
+          setToast("Firefox · " + tr("无法打开浏览器"));
           setLayout(previous => ({ active: previous.active }));
         }
       }
@@ -592,6 +590,11 @@ function App() {
     ? { mode: "unknown", label: "外网状态待确认" }
     : networkState(status);
   const networkWait = exitStatusLabel(status);
+  const startupHome = browser.tabs?.find(tab => tab.startupHome && tab.id === browser.active)?.id;
+  useEffect(() => {
+    if (network.mode === "open" && startupHome)
+      api("/browser/reload", { id: startupHome, mode: "startup" }).catch(error => setToast(error.message));
+  }, [network.mode, startupHome]);
   const runtimeLabel = tr(connectionError
     ? "连接中断"
     : busy
@@ -699,6 +702,7 @@ function App() {
     const box = workspaceBox.current?.getBoundingClientRect();
     const dragged = tabs.find(tab => tab.id === id);
     if (!box || !dragged || busy || !running || desktopOpen || tabs.length < 2 ||
+        (dragged.kind !== "terminal" && current?.kind !== "terminal" && !document.elementFromPoint(x, y)?.closest("[data-terminal-pane]")) ||
         dragged.kind === "browser-settings" || current?.kind === "browser-settings" ||
         x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
 
@@ -838,7 +842,6 @@ function App() {
       id: result.id, kind: "web", login: true, incognito: Boolean(result.incognito), title: "账号授权",
     });
   };
-  const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
   const openBrowser = () => {
     const tab =
       tabs.find(
@@ -1693,7 +1696,6 @@ function App() {
       }
       let handle;
       if (intent.type === "new-page") handle = newPage;
-      else if (intent.type === "new-incognito") handle = () => openBrowserPage(undefined, true);
       else if (intent.type === "add-favorite") handle = () => document.dispatchEvent(new Event("cage-add-favorite"));
       else if (intent.type === "show-history") handle = () => document.dispatchEvent(new Event("cage-show-history"));
       else if (intent.type === "new-terminal") handle = newTerminalHere;
@@ -2069,7 +2071,6 @@ function App() {
     forward={tab.kind !== "browser-settings" && (browser.split?.history?.[tab.id]?.forward ?? (tab.id === browser.active && browser.forward))}
     action={action} onSelect={select} onClose={closeTab} onRename={renameTab} onPin={pinTab} onReorder={reorder}
     onNew={newPage} onNavigate={address => navigate(tab.id, address)} onOpen={openBrowserPage}
-    onNewPrivate={() => openBrowserPage(undefined, true)} onNewRegular={() => openBrowserPage(undefined, false)}
     onSettings={openBrowserSettings}
     onReload={() => tab.kind === "browser-settings" ? setBrowserSettingsRevision(value => value + 1) : action("/browser/reload", { id: tab.id })}
     onCloseBrowser={!dualBrowser || tab.id === rightId ? closeBrowser : undefined}
@@ -2496,7 +2497,7 @@ function App() {
                         onLayoutChange={value => persist("cage-browser-tab-layout", value, setBrowserTabLayout)}
                         onSectionChange={openBrowserSettings}
                         onSaved={next => setSettings(previous => ({ ...previous, ...next }))}
-                        onInternal={openInternalPage} onOpenPage={openSettingsPageResult} onConfirm={confirm} />}
+                        onInternal={openInternalPage} />}
                       {status.ready && <RemoteView ref={remote} retainWhileHidden={retainBrowser} visible={Boolean(liveBrowserVisible && !settingsOpen && liveBrowser?.kind !== "browser-settings")}
                         copyScope={webPanes.map(tab => `${tab.id}:${tab.document || ""}`).join("|")}
                         focused={dualBrowser || liveBrowser?.id === active} keyboard={status.keyboard}

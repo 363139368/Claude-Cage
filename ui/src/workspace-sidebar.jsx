@@ -12,7 +12,7 @@ import {
   CircleAlert,
   FileCode2,
   Folder,
-  Globe2,
+  Flame,
   Monitor,
   MoreHorizontal,
   Network,
@@ -392,11 +392,11 @@ export function WorkspaceSidebar({
             className="sidebar-link"
             onClick={onBrowser}
             disabled={!ready || busy}
-            aria-label={tr("打开浏览器")}
+            aria-label={tr("打开浏览器") + " · Firefox"}
             title={tr("打开浏览器")}
           >
-            <Globe2 size={17} />
-            {tr("浏览器")}
+            <Flame size={17} className="firefox-mark" />
+            Firefox
           </button>
           {browsers.length > 0 && <button className="icon-button" aria-expanded={browsersOpen}
             aria-label={tr("账号浏览器")} title={tr("账号浏览器")}
@@ -420,7 +420,7 @@ export function WorkspaceSidebar({
             return <div key={item.id} className={"account-desktop-row" + (selected ? " active" : "")}>
               <button className="sidebar-link" title={name} disabled={!ready || busy || !!accountDesktops.pending}
                 onClick={() => accountDesktops.act(item, "browser")}>
-                <Globe2 size={16} /><span className="account-desktop-label">{name}</span>
+                <Flame size={16} className="firefox-mark" /><span className="account-desktop-label">{name}</span>
                 {item.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
               </button>
               {item.browser_only && item.running && <div className="terminal-row-actions">
@@ -436,7 +436,7 @@ export function WorkspaceSidebar({
           <DesktopList
             model={accountDesktops}
             disabled={!running || busy}
-            selected={desktopOpen}
+            selected={desktopOpen && (!accountDesktops.panes.length || accountDesktops.panes.some(p => !p.browser_only))}
             defaultRunning={defaultDesktopRunning}
             onDefault={onClaudeDesktop}
             onDefaultStop={onDefaultDesktopStop}

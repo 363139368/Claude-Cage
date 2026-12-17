@@ -1180,7 +1180,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
             </span> || undefined}
             headerActions={a.browser_profile && <span className="account-browser-actions">
               <button disabled={run} onClick={() => model.act(a, "browser")}
-                title={tr("打开账号浏览器")}>{tr("浏览器")}</button>
+                title={tr("打开账号浏览器")}>Firefox</button>
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
                 title="IP.SB">{tr("查询出口 IP")}</button>
               <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>

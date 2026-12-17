@@ -80,7 +80,7 @@ if [[ $scope == delete ]]; then
   if [[ -d $base ]]; then
     exec 9>&-
     if [[ $profile == persistent ]]; then
-      # Chromium and its keyring in home/ still belong to the account.
+      # Firefox and its keyring in home/ still belong to the account.
       rm -rf -- "$base/data" "$base/home/.config/Claude" "$base/home/.cache/Claude" "$base/home/.local/share/Claude"
     else
       chmod -R u+rwX -- "$base" 2>/dev/null || :
@@ -110,7 +110,7 @@ if systemctl is-active --quiet "$unit.service"; then
   fi
   if [[ $action != start || ! -f "$runtime/browser-only" ]]; then exit 0; fi
   # Switch from the standalone browser to Desktop. Both use the existing
-  # Chromium directory and the same network scope.
+  # Firefox directory and the same network scope.
   sudo systemctl stop "$unit.service"
 fi
 sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
@@ -143,7 +143,7 @@ cat >"$program" <<'SESSION'
 set -euo pipefail
 umask 077
 # Only desktop_follow may signal readiness. Otherwise the session bus can
-# report a ready unit before Chromium accepts the first login request.
+# report a ready unit before Firefox accepts the first login request.
 if [[ $1 != --session ]]; then
   ready_socket=$NOTIFY_SOCKET
   unset NOTIFY_SOCKET
@@ -364,7 +364,7 @@ if [[ $profile == persistent ]]; then
   /usr/bin/python3 -I /usr/local/lib/desktop-auth-browser.py --serve "$action" &
   browser_pid=$!
   if [[ $action == start ]]; then
-    # Keep this display and its session bus alive until Chromium has flushed
+    # Keep this display and its session bus alive until Firefox has flushed
     # the profile, including when the user closes Desktop's own window.
     finish_browser() {
       kill -TERM "$browser_pid" 2>/dev/null || :

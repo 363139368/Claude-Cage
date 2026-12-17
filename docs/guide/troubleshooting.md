@@ -37,7 +37,7 @@ keywords: 错误 失败 白屏 断网 137 OOM 代理 账号 配对 SSH 损坏 �
 | `Guest DNS could not resolve` | 检查节点及 DNS 配置，应用后重试。 |
 | NodeSource / APT 失败 | 提示会列出失败的 APT 命令、涉及的软件包和已脱敏的错误输出末尾；域名解析失败先查 DNS，连接超时先查代理，找不到软件包说明软件源不可用。没有可识别原因时，保留这些信息并导出诊断包。 |
 | APT 重复 `Tried to start delayed item` | 更新到包含 APT 修正的构建，旧版依赖管理器升级失败时先修复网络，不能继续依赖安装。 |
-| 更新环境组件时报 `chromium-l10n` 依赖冲突 | 检查操作详情中的 Chromium 版本和 Debian 安全仓库索引。若索引为空，使用包含索引修复的构建重试“更新环境组件”，让 APT 重新下载索引并安装兼容的语言包。 |
+| Firefox 无法启动 | 保存工作，在“设置 → 环境与恢复”更新环境组件。若安装失败，检查操作详情中的 Firefox ESR 下载结果和 Debian 软件源状态。 |
 
 安装和启动不要求启用主机 Git 裸仓库保护。已有 Git 设置不会随更新自动撤销；调整方法见[主机 Git 设置与裸仓库](https://github.com/Lee-xeo/Claude-Cage/blob/main/docs/troubleshooting.md#主机-git-设置与裸仓库)。
 

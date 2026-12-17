@@ -21,7 +21,7 @@ if [ "${1:-}" = --stdin ]; then set -- "$(cat)"; fi
 
 # sudo records its arguments in the system journal. Send the URL on stdin.
 browser_request() {
-  # Chromium already runs as cage-browser, whose sudo rules intentionally do
+  # Firefox already runs as cage-browser, whose sudo rules intentionally do
   # not allow running arbitrary commands (even as itself).
   if [ "$(id -un)" = cage-browser ]; then
     /usr/bin/node "$@"

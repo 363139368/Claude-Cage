@@ -345,8 +345,8 @@ func TestLinuxAccountDesktopDeleteScript(t *testing.T) {
 			t.Fatalf("delete %s failed: %v\n%s", id, err, out)
 		}
 	}
-	// A browser bound to this display owns its Chromium profile and keyring.
-	for _, rel := range []string{"home/.config/chromium/Default", "home/.local/share/keyrings"} {
+	// A browser bound to this display owns its Firefox and legacy profiles and keyring.
+	for _, rel := range []string{"home/.mozilla/firefox/default", "home/.config/chromium/Default", "home/.local/share/keyrings"} {
 		if err := os.MkdirAll(filepath.Join(targetDir, rel), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -362,7 +362,7 @@ func TestLinuxAccountDesktopDeleteScript(t *testing.T) {
 	if _, err := os.Stat(readonlyFile); !os.IsNotExist(err) {
 		t.Fatal("Desktop application data survived deletion")
 	}
-	for _, rel := range []string{"home/.config/chromium/Default", "home/.local/share/keyrings"} {
+	for _, rel := range []string{"home/.mozilla/firefox/default", "home/.config/chromium/Default", "home/.local/share/keyrings"} {
 		if data, err := os.ReadFile(filepath.Join(targetDir, rel, "saved")); err != nil || string(data) != "fixture" {
 			t.Fatal("browser data lost", rel, err)
 		}
