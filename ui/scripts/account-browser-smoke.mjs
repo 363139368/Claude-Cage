@@ -110,6 +110,50 @@ try {
   await checkBrowserArea(pane);
   const dropdown = navigation.getByRole("button", { name: "账号浏览器", exact: true });
   assert.equal(await dropdown.getAttribute("aria-expanded"), "true");
+  const desktopToggle = navigation.getByRole("button", { name: "Claude Desktop", exact: true });
+  const addDesktop = navigation.getByRole("button", { name: "新建 Desktop", exact: true });
+  const addBrowser = navigation.getByRole("button", { name: "新建浏览器", exact: true });
+  const centerX = async locator => {
+    const box = await locator.boundingBox();
+    return box.x + box.width / 2;
+  };
+  async function verifyHeaders() {
+    const arrow = await centerX(dropdown.locator("svg").last());
+    assert.equal(await centerX(desktopToggle.locator("svg").last()), arrow, "both arrows share the trailing column");
+    assert.equal(await centerX(addBrowser), await centerX(addDesktop), "both plus buttons share one column");
+    assert(arrow > await centerX(addBrowser) + 20);
+  }
+  await verifyHeaders();
+  await dropdown.press("Enter");
+  await desktopToggle.click();
+  await verifyHeaders();
+  if (process.env.SIDEBAR_CAPTURE) {
+    await page.mouse.move(400, 100);
+    await navigation.screenshot({ animations: "disabled", path: process.env.SIDEBAR_CAPTURE });
+  }
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, width: 710 });
+  await verifyHeaders();
+  assert(await desktopToggle.locator("span").evaluate(label => label.scrollWidth <= label.clientWidth),
+    "the Desktop title fits at the narrow sidebar breakpoint");
+  await page.setViewportSize(viewport);
+  await desktopToggle.press("Enter");
+  await verifyHeaders();
+  await addDesktop.press("Enter");
+  const owner = page.getByRole("combobox", { name: "Desktop 所属账号" });
+  await owner.waitFor();
+  const submit = page.getByRole("button", { name: "创建并打开 Desktop", exact: true });
+  const before = await submit.boundingBox();
+  await owner.press("Enter");
+  await page.getByRole("option", { name: "在此实例中登录" }).waitFor();
+  assert.deepEqual(await submit.boundingBox(), before);
+  await owner.press("Escape");
+  assert(await owner.evaluate(button => document.activeElement === button));
+  await owner.press("Escape");
+  await owner.waitFor({ state: "hidden" });
+  assert(await addDesktop.evaluate(button => document.activeElement === button));
+  if (await desktopToggle.getAttribute("aria-expanded") === "true") await desktopToggle.press("Enter");
+  await dropdown.press("Enter");
   const first = "#01 研发浏览器";
   const trigger = name => navigation.getByRole("button", { name: name + " 的操作", exact: true });
   const menu = page.getByRole("menu", { name: first + " 的操作" });

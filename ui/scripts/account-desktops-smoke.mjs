@@ -93,7 +93,7 @@ try {
   await page.reload();
   const desktopToggle = page.getByRole("button", { name: "Claude Desktop", exact: true });
   await desktopToggle.waitFor();
-  await page.locator('.account-desktop-nav > button.sidebar-link[aria-expanded="false"]').waitFor();
+  await page.locator('.account-desktop-nav .sidebar-link[aria-expanded="false"]').waitFor();
   await desktopToggle.click();
 
   // Default desktop supports rename and delete when multiple instances exist.

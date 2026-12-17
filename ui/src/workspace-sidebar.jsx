@@ -1,14 +1,12 @@
 import { desktopTitle } from "./account-desktop-state.mjs";
 import { networkLabel } from "./safety-state.mjs";
-import { DesktopList } from "./account-desktops";
+import { DesktopList, InstanceGroupHeader } from "./account-desktops";
 import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
 import { shortcut } from "./platform.mjs";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  ChevronDown,
-  ChevronRight,
   CircleAlert,
   FileCode2,
   Folder,
@@ -468,14 +466,11 @@ export function WorkspaceSidebar({
         <div className="account-desktop-nav browser-nav">
           {!browsers.length ? <BrowserRow name={tr("浏览器")} selected={browserSelected} disabled={blockedBrowser}
             actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb}>{addBrowser}</BrowserRow> : <>
-            <div className={"account-desktop-row" + (!browsersOpen && (browserSelected || desktopOpen && accountDesktops.panes.some(p => p.browser_only)) ? " active" : "")}>
-              <button className="sidebar-link" aria-expanded={browsersOpen} aria-label={tr("账号浏览器")}
-                onClick={() => setBrowsersOpen(open => !open)}>
-                <Globe2 size={17} />{tr("浏览器")}
-                {browsersOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </button>
+            <InstanceGroupHeader icon={Globe2} label={tr("浏览器")} accessibleLabel={tr("账号浏览器")}
+              expanded={browsersOpen} active={!browsersOpen && (browserSelected || desktopOpen && accountDesktops.panes.some(p => p.browser_only))}
+              onToggle={() => setBrowsersOpen(open => !open)}>
               {addBrowser}
-            </div>
+            </InstanceGroupHeader>
             {browsersOpen && <div className="account-desktop-list">
               <BrowserRow name={tr("默认")} selected={browserSelected} disabled={blockedBrowser}
                 actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} />

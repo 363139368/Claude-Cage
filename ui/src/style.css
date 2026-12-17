@@ -1870,21 +1870,25 @@ svg {
   border-radius: 999px;
   background: var(--accent);
 }
-.browser-nav .account-desktop-row > .icon-button {
+.account-desktop-nav :is(.account-desktop-row, .instance-actions) > .icon-button {
   flex: none;
   width: 26px;
   height: 26px;
   margin-inline-end: 4px;
   color: var(--muted);
 }
-.browser-nav .account-desktop-row > .icon-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+.account-desktop-nav :is(.account-desktop-row, .instance-actions) > .icon-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
   color: var(--strong);
   background: var(--hover);
 }
-.browser-nav .account-desktop-row > .sidebar-link[aria-expanded] > svg:last-child {
+.instance-actions { display: flex; }
+.instance-group-header:has(> .icon-button) > .sidebar-link > .instance-group-label {
+  padding-inline-end: 19px;
+}
+.instance-group-header > .sidebar-link > svg:last-child {
   margin-inline-start: auto;
 }
-.browser-nav .account-desktop-row > .sidebar-link[aria-expanded] + .icon-button {
+.instance-group-header > .sidebar-link + .icon-button {
   position: absolute;
   inset-inline-end: 27px;
 }
