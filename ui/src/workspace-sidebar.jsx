@@ -1,6 +1,5 @@
 import { desktopTitle } from "./account-desktop-state.mjs";
 import { networkLabel } from "./safety-state.mjs";
-import { LoginReturnDialog } from "./login-return";
 import { DesktopList } from "./account-desktops";
 import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
@@ -13,7 +12,9 @@ import {
   CircleAlert,
   FileCode2,
   Folder,
-  Flame,
+  Globe2,
+  ExternalLink,
+  SquareArrowOutUpRight,
   Monitor,
   MoreHorizontal,
   Network,
@@ -33,7 +34,6 @@ import {
   UsersRound,
 } from "lucide-react";
 import logo from "./logo.png";
-import claudeLogo from "./claude-logo.svg";
 import { dropAfter, isClientProjectPath, moveItem, orderedProjects as sortProjects, projectAppearance, projectName } from "./workspace-state.mjs";
 import { ProjectAppearanceDialog, ProjectIcon } from "./project-appearance";
 import { WorkspaceTabs } from "./workspace-tabs";
@@ -60,6 +60,13 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
       closeRef.current();
       return;
     }
+    const bounds = menu.bounds?.getBoundingClientRect();
+    if (bounds) {
+      element.style.width = Math.min(bounds.width, window.innerWidth - 16) + "px";
+      element.style.minWidth = "0";
+      const row = anchor.closest(".account-desktop-row").getBoundingClientRect();
+      element.style.maxHeight = Math.max(row.top - 12, window.innerHeight - row.bottom - 12) + "px";
+    }
     const rect = element.getBoundingClientRect();
     const width = rect.width || 184;
     const height = rect.height || 210;
@@ -70,8 +77,8 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
       left = clamp(menu.point.x, 8, window.innerWidth - width - 8);
       top = clamp(menu.point.y, 8, window.innerHeight - height - 8);
     } else {
-      const box = anchor.getBoundingClientRect();
-      left = clamp(box.right - width, 8, window.innerWidth - width - 8);
+      const box = (bounds ? anchor.closest(".account-desktop-row") : anchor).getBoundingClientRect();
+      left = clamp(bounds ? bounds.left : box.right - width, 8, window.innerWidth - width - 8);
       top = box.bottom + 4 + height <= window.innerHeight - 8
         ? box.bottom + 4
         : Math.max(8, box.top - height - 4);
@@ -225,47 +232,68 @@ function ProjectActionMenu({
   );
 }
 
-function AccountBrowserActions({ item, model, busy, onStatus, actions }) {
+function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, children }) {
   const tr = useTranslation();
   const [menu, setMenu] = useState(null);
-  const [help, setHelp] = useState(null);
-  const { proxySources, loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin } = actions;
-  const label = tr("{0} 的操作", desktopTitle(item));
-  const id = "browser-actions-" + item.id;
-  const enrolling = Boolean(enrollmentID && enrollmentAccountID === item.account_id);
-  const authorizing = loginWindows.some(entry => entry.id === item.id);
-  const node = item.proxy_node_id && proxySources.flatMap(source => source.nodes).find(n => n.id === item.proxy_node_id);
-  const blocked = item.proxy_node_id && (!node || node.blocked_reason || node.relay_required);
-  const cancel = () => cancelAccountLogin().catch(error => onStatus(error.message));
-  useEffect(() => { if (!authorizing) setHelp(null); }, [authorizing]);
-  return <>
-    <button className="icon-button" aria-label={label} title={label} aria-haspopup="menu"
-      aria-expanded={Boolean(menu || help)} aria-controls={menu ? id : undefined}
-      onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>
-      <MoreHorizontal size={14} />
+  const { proxySources, loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin, onRename } = actions;
+  const label = tr("{0} 的操作", name);
+  const id = "browser-actions-" + (item?.id || "default");
+  const enrolling = Boolean(item && enrollmentID && enrollmentAccountID === item.account_id);
+  const authorizing = item && loginWindows.some(entry => entry.id === item.id);
+  const node = item?.proxy_node_id && proxySources.flatMap(source => source.nodes).find(n => n.id === item.proxy_node_id);
+  const blocked = item?.proxy_node_id && (!node || node.blocked_reason || node.relay_required);
+  const openMenu = anchor => setMenu({ anchor, bounds: anchor.closest(".account-desktop-nav") });
+  const main = !item && children;
+  return <div className={"account-desktop-row browser-instance-row" + (selected ? " active" : "")}
+    onContextMenu={event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); }}>
+    <button className="sidebar-link" title={name} aria-label={item ? name : tr("打开浏览器")}
+      aria-current={selected ? "page" : undefined} disabled={disabled}
+      onClick={onOpen}
+      onKeyDown={event => {
+        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+          event.preventDefault();
+          openMenu(event.currentTarget);
+        }
+      }}>
+      <Globe2 size={main ? 17 : 16} /><span className="account-desktop-label">{name}</span>
+      {item?.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
     </button>
+    <button className="icon-button" aria-label={label} title={label} aria-haspopup="menu"
+      aria-expanded={Boolean(menu)} aria-controls={menu ? id : undefined}
+      onClick={event => menu ? setMenu(null) : openMenu(event.currentTarget)}>
+      <MoreHorizontal size={15} />
+    </button>
+    {children}
     {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
-      <button role="menuitem" disabled={busy || blocked} onClick={() => model.act(item, "browser-ip")}>
-        {tr("查询出口 IP")}
+      <button role="menuitem" disabled={disabled || blocked}
+        onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
+        <ExternalLink size={15} />{tr("打开 claude.ai")}
       </button>
-      <button role="menuitem" disabled={busy || blocked} onClick={() => model.act(item, "browser-claude")}>claude.ai</button>
-      {!item.account_bound && !authorizing && <button role="menuitem" disabled={busy || blocked || Boolean(enrollmentID)}
-        onClick={() => authorizeAccount(item.account_id, undefined, true).catch(error => onStatus(error.message))}>
-        {tr("授权 Code")}
-      </button>}
-      {item.browser_only && !authorizing && <button role="menuitem" disabled={busy || blocked || Boolean(enrollmentID)}
-        onClick={() => model.act(item, "start")}>{tr("打开 Desktop")}</button>}
-      {authorizing && <button role="menuitem" aria-haspopup="dialog"
-        onClick={() => setHelp(menu.anchor)}>{tr("邮箱验证")}</button>}
-      {authorizing && <button role="menuitem" disabled={busy || blocked}
-        onClick={() => model.act(item, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
-      {enrolling && <button role="menuitem" disabled={busy} onClick={cancel}>{tr("取消授权")}</button>}
-      {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
-        <button role="menuitem" disabled={busy} onClick={() => model.hidePane(item.id)}>{tr("退出分屏")}</button>}
+      {item && <>
+        <button role="menuitem" disabled={disabled || blocked} onClick={() => model.act(item, "browser-ip")}>
+          <Network size={15} />{tr("查询出口 IP")}
+        </button>
+        {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || blocked || Boolean(enrollmentID)}
+          onClick={() => authorizeAccount(item.account_id, undefined, true).catch(error => onStatus(error.message))}>
+          <SquareTerminal size={15} />{tr("授权 Code")}
+        </button>}
+        {authorizing && <button role="menuitem" disabled={disabled || blocked}
+          onClick={() => model.act(item, "browser-resume")}><SquareArrowOutUpRight size={15} />{tr("返回 Code 授权页")}</button>}
+        {enrolling && <button role="menuitem" disabled={disabled}
+          onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}
+        {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
+          <button role="menuitem" disabled={disabled} onClick={() => model.hidePane(item.id)}><Monitor size={15} />{tr("退出分屏")}</button>}
+        <div className="menu-separator" role="separator" />
+        {onRename && <button role="menuitem" disabled={disabled} onClick={() => onRename(item)}>
+          <Pencil size={15} />{tr("重命名")}
+        </button>}
+        {item.browser_only && item.running && <button role="menuitem" disabled={disabled || authorizing || enrolling}
+          onClick={() => model.act(item, "stop", false, false, menu.anchor)}><Power size={15} />{tr("关闭实例")}</button>}
+        <button role="menuitem" className="menu-item-danger" disabled={disabled || authorizing || enrolling}
+          onClick={() => model.remove(item, menu.anchor, true)}><Trash2 size={15} />{tr("删除实例")}</button>
+      </>}
     </SidebarActionMenu>}
-    {help && authorizing && <LoginReturnDialog anchor={help} close={() => setHelp(null)}
-      onCancelLogin={enrolling && !busy ? cancel : undefined} />}
-  </>;
+  </div>;
 }
 
 export function WorkspaceSidebar({
@@ -343,6 +371,11 @@ export function WorkspaceSidebar({
   const [collapsed, setCollapsed] = useState({});
   const [browsersOpen, setBrowsersOpen] = useState(false);
   const browsers = accountDesktops?.catalog?.instances?.filter(item => item.browser_profile) || [];
+  const browserSelected = !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal");
+  const blockedBrowser = !ready || busy || Boolean(accountDesktops?.pending);
+  const addBrowser = accountDesktops && <button className="icon-button" title={tr("新建浏览器")} aria-label={tr("新建浏览器")}
+    disabled={blockedBrowser || Boolean(browserActions.enrollmentID)}
+    onClick={() => { setBrowsersOpen(true); browserActions.onCreate(); }}><Plus size={15} /></button>;
   const [allSessionsShown, setAllSessionsShown] = useState({});
   const [projectMenu, setProjectMenu] = useState(null);
   const [appearanceFor, setAppearanceFor] = useState("");
@@ -437,53 +470,28 @@ export function WorkspaceSidebar({
       </div>
       <nav className="sidebar-navigation" aria-label={tr("主导航")}>
         {ssh && <button className="sidebar-link ssh-navigation" onClick={ssh.open} aria-label={tr("SSH 主机")}><Server size={17} />SSH</button>}
-        <div className={`sidebar-browser-row ${!desktopOpen && !home && tabs.some((tab) => tab.id === active && tab.kind !== "terminal") ? "selected" : ""}`}>
-          <button
-            className="sidebar-link"
-            onClick={onBrowser}
-            disabled={!ready || busy}
-            aria-label={tr("打开浏览器")}
-            title={tr("打开浏览器")}
-          >
-            <Flame size={17} className="firefox-mark" />
-            {tr("浏览器")}
-          </button>
-          {browsers.length > 0 && <button className="icon-button" aria-expanded={browsersOpen}
-            aria-label={tr("账号浏览器")} title={tr("账号浏览器")}
-            onClick={() => setBrowsersOpen(value => !value)}>
-            {browsersOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-          </button>}
-          <button
-            className="icon-button sidebar-claude-shortcut"
-            onClick={onClaudeWeb}
-            disabled={!ready || busy}
-            aria-label="claude.ai"
-            title={tr("打开 claude.ai")}
-          >
-            <img src={claudeLogo} width="18" height="18" alt="" />
-          </button>
-        </div>
-        {browsersOpen && browsers.length > 0 && <div className="account-desktop-list">
-          {browsers.map(item => {
-            const name = desktopTitle(item);
-            const selected = desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only);
-            return <div key={item.id} className={"account-desktop-row" + (selected ? " active" : "")}>
-              <button className="sidebar-link" title={name} disabled={!ready || busy || !!accountDesktops.pending}
-                onClick={() => accountDesktops.selectBrowser(item)}>
-                <Flame size={16} className="firefox-mark" /><span className="account-desktop-label">{name}</span>
-                {item.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
+        <div className="account-desktop-nav browser-nav">
+          {!browsers.length ? <BrowserRow name={tr("浏览器")} selected={browserSelected} disabled={blockedBrowser}
+            actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb}>{addBrowser}</BrowserRow> : <>
+            <div className={"account-desktop-row" + (!browsersOpen && (browserSelected || desktopOpen && accountDesktops.panes.some(p => p.browser_only)) ? " active" : "")}>
+              <button className="sidebar-link" aria-expanded={browsersOpen} aria-label={tr("账号浏览器")}
+                onClick={() => setBrowsersOpen(open => !open)}>
+                <Globe2 size={17} />{tr("浏览器")}
+                {browsersOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               </button>
-              {item.running && <div className="terminal-row-actions browser-row-actions">
-                <AccountBrowserActions item={item} model={accountDesktops} actions={browserActions}
-                  busy={busy || !ready || Boolean(accountDesktops.pending)} onStatus={onAccountStatus} />
-                {item.browser_only && <button className="icon-button" aria-label={tr("关闭 {0}", name)} title={tr("关闭 {0}", name)}
-                  disabled={busy || !!accountDesktops.pending} onClick={event => accountDesktops.act(item, "stop", false, false, event.currentTarget)}>
-                  <Power size={14} />
-                </button>}
-              </div>}
-            </div>;
-          })}
-        </div>}
+              {addBrowser}
+            </div>
+            {browsersOpen && <div className="account-desktop-list">
+              <BrowserRow name={tr("默认")} selected={browserSelected} disabled={blockedBrowser}
+                actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} />
+              {browsers.map(item => <BrowserRow key={item.id} item={item}
+                name={desktopTitle(item.masked ? item : { ...item, label: item.browser_label || item.label })}
+                selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only)}
+                disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
+                onOpen={() => accountDesktops.selectBrowser(item)} onStatus={onAccountStatus} />)}
+            </div>}
+          </>}
+        </div>
         {accountDesktops ? (
           <DesktopList
             model={accountDesktops}

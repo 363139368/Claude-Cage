@@ -69,7 +69,7 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	if a.ID != "" && !a.BrowserProfile && s.accountDesktopsSupported() {
+	if a.ID != "" && !a.hasBrowser() && s.accountDesktopsSupported() {
 		a, err = s.prepareAccountBrowser(a.ID, a.guestID())
 		if err != nil {
 			requestError(w, err)

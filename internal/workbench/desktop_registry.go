@@ -131,8 +131,19 @@ func (list *claudeAccountList) displayOwner(id string) *claudeAccount {
 func (list *claudeAccountList) desktopEntry(id string) desktopEntry {
 	var entry desktopEntry
 	if a := list.displayOwner(id); a != nil {
-		entry = desktopEntry{ID: id, AccountID: a.ID, Number: a.Number, Label: a.Label, Dedicated: a.DesktopDedicatedNetwork || a.ProxyNodeID != "",
-			BrowserProfile: a.BrowserProfile && id != "default", BrowserStandalone: a.BrowserInstanceID == id && a.DesktopInstanceID != id, AccountBound: a.Email != "", ProxyNodeID: a.ProxyNodeID}
+		entry = desktopEntry{
+			ID: id, AccountID: a.ID, Number: a.Number, Label: a.Label,
+			Dedicated:         a.DesktopDedicatedNetwork || a.ProxyNodeID != "",
+			BrowserProfile:    a.hasBrowser() && a.BrowserInstanceID == id,
+			BrowserStandalone: a.BrowserInstanceID == id && a.DesktopInstanceID != id,
+			AccountBound:      a.Email != "", ProxyNodeID: a.ProxyNodeID,
+		}
+		if entry.BrowserProfile {
+			entry.BrowserLabel = a.BrowserLabel
+			if entry.BrowserLabel == "" {
+				entry.BrowserLabel = a.Label
+			}
+		}
 	} else {
 		label := "待登录 Desktop"
 		if id == "default" {
@@ -187,6 +198,7 @@ func (list *claudeAccountList) deleteDesktop(id string) bool {
 		owner.DesktopInstanceID = ""
 		owner.DesktopStatus = ""
 		if owner.BrowserProfile {
+			owner.DesktopRemoved = true
 			owner.BrowserInstanceID = id
 		}
 	}
@@ -221,6 +233,7 @@ func (list *claudeAccountList) createDesktop(account string) (desktopEntry, erro
 			id = randomToken()[:24]
 		}
 		a.DesktopInstanceID = id
+		a.DesktopRemoved = false
 	}
 	return list.desktopEntry(a.DesktopInstanceID), nil
 }
@@ -319,7 +332,8 @@ func (s *Server) updateAccountDesktopMetadata(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var input struct {
-		Label *string `json:"label"`
+		Label   *string `json:"label"`
+		Browser bool    `json:"browser"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -345,7 +359,23 @@ func (s *Server) updateAccountDesktopMetadata(w http.ResponseWriter, r *http.Req
 		requestError(w, err)
 		return
 	}
-	entry, err := list.renameDesktop(id, *input.Label)
+	var entry desktopEntry
+	if input.Browser {
+		owner := list.displayOwner(id)
+		if owner == nil || owner.BrowserInstanceID != id || owner.BrowserRemoved {
+			http.NotFound(w, r)
+			return
+		}
+		label := strings.TrimSpace(*input.Label)
+		if !validClaudeLabel(label) {
+			http.Error(w, "请填写账号浏览器名称，最多 64 个字符，不能含控制字符", http.StatusBadRequest)
+			return
+		}
+		owner.BrowserLabel = label
+		entry = list.desktopEntry(id)
+	} else {
+		entry, err = list.renameDesktop(id, *input.Label)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		http.NotFound(w, r)
 		return
@@ -433,14 +463,23 @@ func (s *Server) deleteAccountDesktop(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, map[string]bool{"ok": true})
 }
 
-// Directory presence identifies a previously created Desktop. Unused account
-// records alone do not create instances during upgrade.
+// Older named account browsers already have a reserved display and Code
+// directory. Only link their Desktop registration, never move profile data.
+// For accounts without a browser, require an existing Desktop directory.
 func (list *claudeAccountList) migrateDesktopInstances(observed map[string]desktopObservation) bool {
 	changed := false
 	for i := range list.Accounts {
 		a := &list.Accounts[i]
+		if a.DesktopInstanceID != "" || a.DesktopRemoved {
+			continue
+		}
+		if len(list.Accounts) >= 2 && a.hasBrowser() && (a.Email != "" || a.Label != pendingBrowserLabel) {
+			a.DesktopInstanceID = a.BrowserInstanceID
+			changed = true
+			continue
+		}
 		_, exists := observed[a.ID]
-		if exists && a.DesktopInstanceID == "" && list.displayOwner(a.ID) == nil && a.ID != list.PendingDesktop && list.DesktopRedirects[a.ID] == "" {
+		if exists && !a.BrowserProfile && list.displayOwner(a.ID) == nil && a.ID != list.PendingDesktop && list.DesktopRedirects[a.ID] == "" {
 			a.DesktopInstanceID = a.ID
 			changed = true
 		}
@@ -695,7 +734,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 	for _, a := range list.Accounts {
 		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Dedicated: a.DesktopDedicatedNetwork || a.ProxyNodeID != "", Running: observed[a.DesktopInstanceID].Running}
 		accounts = append(accounts, e)
-		if a.BrowserProfile && a.BrowserInstanceID != a.DesktopInstanceID {
+		if a.hasBrowser() && a.BrowserInstanceID != a.DesktopInstanceID {
 			add(a.BrowserInstanceID)
 		}
 		if a.DesktopInstanceID != "" && a.DesktopInstanceID != "default" {

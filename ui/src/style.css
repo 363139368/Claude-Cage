@@ -1852,18 +1852,15 @@ svg {
 .sidebar-link:hover:not(:disabled) > svg {
   color: var(--strong);
 }
-.sidebar-link.selected,
-.sidebar-browser-row.selected {
+.sidebar-link.selected {
   background: var(--selected);
   color: var(--strong);
   font-weight: 560;
 }
-.sidebar-link.selected > svg,
-.sidebar-browser-row.selected > .sidebar-link > svg {
+.sidebar-link.selected > svg {
   color: var(--strong);
 }
-.sidebar-link.selected::before,
-.sidebar-browser-row.selected::before {
+.sidebar-link.selected::before {
   content: "";
   position: absolute;
   inset-inline-start: 2px;
@@ -1873,30 +1870,25 @@ svg {
   border-radius: 999px;
   background: var(--accent);
 }
-.sidebar-browser-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  border-radius: 8px;
-  transition: background-color var(--duration-fast) var(--ease-out);
+.browser-nav .account-desktop-row > .icon-button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-inline-end: 4px;
+  color: var(--muted);
 }
-.sidebar-browser-row:hover {
+.browser-nav .account-desktop-row > .icon-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--strong);
   background: var(--hover);
 }
-.sidebar-browser-row.selected:hover {
-  background: var(--selected);
+.browser-nav .account-desktop-row > .sidebar-link[aria-expanded] > svg:last-child {
+  margin-inline-start: auto;
 }
-.sidebar-browser-row > .sidebar-link {
-  flex: 1;
-  min-width: 0;
-  width: auto;
+.browser-nav .account-desktop-row > .sidebar-link[aria-expanded] + .icon-button {
+  position: absolute;
+  inset-inline-end: 27px;
 }
-.sidebar-browser-row > .sidebar-link:hover:not(:disabled) {
-  background: transparent;
-}
-.sidebar-claude-shortcut {
-  margin-right: 4px;
-}
+.browser-nav .browser-instance-row .account-desktop-status { opacity: 1; }
 .sidebar-link kbd,
 .shortcut-hint {
   margin-left: auto;

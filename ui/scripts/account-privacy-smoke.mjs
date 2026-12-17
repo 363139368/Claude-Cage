@@ -88,8 +88,7 @@ try {
   await showAccounts.click();
   // A second window can turn privacy on while a browser label is being edited.
   await panel.getByRole("button", { name: "添加账号", exact: true }).click();
-  await panel.getByRole("button", { name: "先在浏览器核验出口", exact: true }).click();
-  const browserName = panel.getByRole("textbox", { name: "账号浏览器名称" });
+  const browserName = panel.getByRole("textbox", { name: "账号名称", exact: true });
   const createBrowser = panel.getByRole("button", { name: "创建并打开浏览器" });
   await browserName.fill(draft);
   await setHiddenElsewhere(true);
@@ -141,7 +140,7 @@ try {
   await renameDialog.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "#02 Claude 账号 · 未启动", exact: true }).waitFor();
   assert.deepEqual(await rowLabels.allTextContents(), ["默认 Desktop", "#01 Claude 账号", "#02 Claude 账号"]);
-  const desktopNav = page.locator(".account-desktop-nav");
+  const desktopNav = page.locator(".account-desktop-nav:not(.browser-nav)");
   assertHidden(await desktopNav.innerHTML(), ["Private desk one", "private-two@example.invalid"], "Desktop list");
   assert.equal(await desktopNav.getByRole("button", { name: "重命名", exact: true }).count(), 0);
   await setHiddenElsewhere(false);
@@ -165,8 +164,8 @@ try {
   const browsers = page.getByRole("button", { name: "账号浏览器", exact: true });
   await browsers.click();
   await page.getByRole("button", { name: "#03 Private browser", exact: true }).hover();
-  await page.getByRole("button", { name: "关闭 #03 Private browser" }).hover();
-  await page.getByRole("tooltip", { name: "关闭 #03 Private browser" }).waitFor();
+  await page.getByRole("button", { name: "#03 Private browser 的操作" }).hover();
+  await page.getByRole("tooltip", { name: "#03 Private browser 的操作" }).waitFor();
   await setHiddenElsewhere(true);
   await page.getByRole("button", { name: "#03 Claude 账号", exact: true }).waitFor();
   assertHidden(await page.locator("body").innerHTML(), ["Private browser"], "browser sidebar and close hint");

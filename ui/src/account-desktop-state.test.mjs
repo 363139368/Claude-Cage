@@ -11,6 +11,7 @@ import {
   desktopClipboardState,
   desktopMergeNoticeTarget,
   desktopTitle,
+  desktopInstances,
   desktopToolbarStorageKey,
   fallbackDesktopInstance,
   flatDesktopTooltip,
@@ -395,4 +396,12 @@ test("Code authorization returns only after account confirmation or terminal rep
   assert.equal(loginDestination(terminal, [{ ...session, background_login: false, login_pending: true }], view), null);
   assert.equal(loginDestination(terminal, [{ id: "login", kind: "claude" }], view), "terminal:login");
   assert.equal(loginDestination(terminal, [], view), "");
+});
+
+test("an account browser alone does not mark its reserved Desktop as running", () => {
+  const browser = { id: "one", browser_profile: true, browser_only: true, running: true };
+  const desktop = { id: "two", browser_profile: true, running: true };
+  const items = desktopInstances({ instances: [browser, desktop] });
+  assert.deepEqual(items.map(item => [item.id, item.running]), [["one", false], ["two", true]]);
+  assert.equal(browser.running, true);
 });

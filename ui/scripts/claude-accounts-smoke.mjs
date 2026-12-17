@@ -362,6 +362,7 @@ try {
   await openAccounts();
   assert.equal(await page.getByRole("textbox", { name: "账号名称" }).count(), 0);
   await page.getByRole("button", { name: "添加账号", exact: true }).click();
+  if (state.status.account_desktops_supported) await page.getByRole("button", { name: "直接授权" }).click();
   await page.getByRole("button", {name: "开始授权"}).click();
   await page.getByText("正在等待 Claude 授权…").waitFor();
   assert.equal(await page.getByRole("tab", {name:/新账号登录/}).count(), 0);

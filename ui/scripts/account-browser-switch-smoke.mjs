@@ -29,8 +29,9 @@ try {
   page.setDefaultTimeout(6000);
   const nav = page.getByRole("navigation", { name: "主导航" });
   const general = nav.getByRole("button", { name: /^打开浏览器/ });
-  assert.equal((await general.innerText()).trim(), "浏览器");
-  await nav.getByRole("button", { name: "账号浏览器", exact: true }).click();
+  const header = nav.getByRole("button", { name: "账号浏览器", exact: true });
+  assert.equal((await header.innerText()).trim(), "浏览器");
+  await header.click();
   async function select(i) {
     const pane = page.locator("#desktop-pane-" + instances[i].id);
     await nav.getByRole("button", { name: "#0" + (i + 1) + " " + instances[i].label, exact: true }).click();

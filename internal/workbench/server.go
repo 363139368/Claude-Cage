@@ -315,6 +315,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/claude-accounts", s.listClaudeAccounts)
 	mux.HandleFunc("POST /api/claude-accounts", s.mutateClaudeAccounts)
 	mux.HandleFunc("POST /api/claude-account-browsers", s.newAccountBrowser)
+	mux.HandleFunc("DELETE /api/claude-account-browsers/{id}", s.removeAccountBrowser)
 	mux.HandleFunc("GET /api/token-usage", s.usage().get)
 	mux.HandleFunc("POST /api/token-usage", s.usage().mutate)
 	mux.HandleFunc("GET /api/vault", s.vaultList)

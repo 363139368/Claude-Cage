@@ -34,7 +34,9 @@ export function hasDefaultDesktop(catalog) {
 }
 
 export function desktopInstances(catalog) {
-  return (catalog?.instances ?? catalog?.accounts ?? []).filter(item => !item.browser_standalone);
+  return (catalog?.instances ?? catalog?.accounts ?? [])
+    .filter(item => !item.browser_standalone)
+    .map(item => item.browser_only ? { ...item, running: false } : item);
 }
 
 export function visibleDesktopCount(catalog) {

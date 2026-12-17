@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Globe2, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
+import { Check, Globe2, Monitor, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
 import { Modal, TerminalView } from "./views";
 import { api } from "./api";
 import { InlineSelect } from "./inline-select";
@@ -312,7 +312,7 @@ function AccountNameForm({ profile, busy, perform, change }) {
   </form>;
 }
 
-function ProfileCard({ proxySources, accountBrowsers, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm, redact }) {
+function ProfileCard({ proxySources, accountBrowsers, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, openAccountDesktop, onConfirm, redact }) {
   const tr = useTranslation();
   const [renaming, setRenaming] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -483,6 +483,10 @@ function ProfileCard({ proxySources, accountBrowsers, desktopNetwork, profile, i
         onClick={() => perform(() => openAccountBrowser(profile))}>
         <Globe2 size={14} />{tr("打开账号浏览器")}
       </button>}
+      {accountBrowsers && <button className="quiet-button" disabled={busy || !!environment}
+        onClick={() => perform(() => openAccountDesktop(profile))}>
+        <Monitor size={14} />{tr("打开 Desktop")}
+      </button>}
       {fromTerminal ? <span className="claude-profile-source">{tr("普通终端账号")}</span> :
         <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(() => login(profile.id))}>
           <TerminalSquare size={14} />{profile.status === "ready" ? tr("重新授权 Code") : tr("授权 Code")}</button>}
@@ -509,7 +513,7 @@ function ProfileCard({ proxySources, accountBrowsers, desktopNetwork, profile, i
   </article>;
 }
 
-export function ClaudeAccountsPanel({ proxySources, accountBrowsers, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, proxySources, accountBrowsers, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, openAccountDesktop, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
@@ -519,6 +523,14 @@ export function ClaudeAccountsPanel({ proxySources, accountBrowsers, desktopNetw
   const [node, setNode] = useState("");
   const [browserFirst, setBrowserFirst] = useState(false);
   const [browserLabel, setBrowserLabel] = useState("");
+  useEffect(() => {
+    if (!creatingBrowser) return;
+    setAdding(true);
+    setBrowserFirst(true);
+    setBrowserLabel("");
+    setNode("");
+    setCreatingBrowser(false);
+  }, [creatingBrowser, setCreatingBrowser]);
   const browserNameHidden = browserFirst && store.hideNames;
   const nodeAvailable = !node || proxySources.some(source => source.nodes.some(n => n.id === node && !n.blocked_reason && !n.relay_required));
   const [requestingUsage, setRequestingUsage] = useState(false);
@@ -673,7 +685,7 @@ export function ClaudeAccountsPanel({ proxySources, accountBrowsers, desktopNetw
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>
         <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
-          aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>
+          aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(Boolean(accountBrowsers && !store.hideNames)); setBrowserLabel(""); setNode(""); }}><Plus size={15} />{tr("添加账号")}</button>
       </div>
     </div>
     {schedulingOpen && (
@@ -712,7 +724,7 @@ export function ClaudeAccountsPanel({ proxySources, accountBrowsers, desktopNetw
         }
       });
     }}>
-      {browserFirst && <label>{tr("账号浏览器名称")}
+      {browserFirst && <label>{tr("账号名称")}
         {browserNameHidden
           ? <span>{tr("隐藏 Claude 账号名和邮箱")}</span>
           : <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />}
@@ -755,7 +767,7 @@ export function ClaudeAccountsPanel({ proxySources, accountBrowsers, desktopNetw
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
         {accounts?.map((profile, index) => <ProfileCard proxySources={proxySources} accountBrowsers={accountBrowsers} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
-          busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} onConfirm={onConfirm} redact={redact}
+          busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} openAccountDesktop={openAccountDesktop} onConfirm={onConfirm} redact={redact}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>
     </div>

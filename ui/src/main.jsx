@@ -149,6 +149,7 @@ function App() {
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
   const claudeProfiles = useClaudeAccounts();
+  const [creatingBrowser, setCreatingBrowser] = useState(false);
   const [managementPage, setManagementPage] = useState("");
   const [pluginPage, setPluginPage] = useState(null);
   const [pluginSidebar, setPluginSidebar] = useState(false);
@@ -887,11 +888,11 @@ function App() {
     if (entry) await accountDesktops.act(entry, "focus");
   };
   const openAccountBrowser = async (profile) => {
-    const entry = profile.account_id ? profile : profile.browser_profile
-      ? { ...profile, id: profile.browser_instance_id || profile.desktop_instance_id, account_id: profile.id }
-      : await api("/claude-account-browsers", { account_id: profile.id });
-    const existing = accountDesktops.catalog?.instances?.find(item => item.id === entry.id);
-    return existing ? accountDesktops.selectBrowser(existing) : accountDesktops.act(entry, "browser");
+    const existing = accountDesktops.catalog?.instances?.find(item =>
+      item.browser_profile && item.account_id === (profile.account_id || profile.id));
+    if (existing) return accountDesktops.selectBrowser(existing);
+    const entry = profile.account_id ? profile : await api("/claude-account-browsers", { account_id: profile.id });
+    return accountDesktops.act(entry, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
   const authorizeAccount = async (id, proxyNode, browserProfile = false) => {
@@ -2333,7 +2334,11 @@ function App() {
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
             browserActions={{ proxySources: proxy?.sources || [], loginWindows, enrollmentID, enrollmentAccountID,
-              authorizeAccount, cancelAccountLogin }}
+              authorizeAccount, cancelAccountLogin,
+              onCreate: () => { setCreatingBrowser(true); setManagementPage("claude-accounts"); },
+              onRename: claudeProfiles.hideNames ? undefined : item => setRename({
+                id: item.id, title: item.browser_label || item.label, desktop: true, browser: true,
+              }) }}
             onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
             onClaudeDesktop={async () => {
               const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
@@ -2434,6 +2439,8 @@ function App() {
                   }} /> : <ClaudeAccountsPanel proxySources={proxy?.sources || []} accountBrowsers={status.account_desktops_supported} desktopNetwork={status.account_networks_supported ?? status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   returnToLogin={enrollmentWindow && (() => accountDesktops.act(enrollmentWindow, "focus"))}
+                  creatingBrowser={creatingBrowser} setCreatingBrowser={setCreatingBrowser}
+                  openAccountDesktop={profile => accountDesktops.act({ id: profile.id }, "start", false, true)}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
                   onLoginTab={showLoginTab} onStatus={notify} terminalVisible={windowVisible && !settingsOpen} />}
               </div>
@@ -2900,7 +2907,7 @@ function App() {
       )}
       {renameAfterPrivacyChange(rename, claudeProfiles.hideNames) && (
         <Modal
-          title={rename.project ? tr("重命名项目") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
+          title={rename.project ? tr("重命名项目") : rename.browser ? tr("重命名") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
           onClose={rename.saving ? undefined : () => setRename(null)}
           footer={
             <>
@@ -2942,7 +2949,7 @@ function App() {
               if (rename.desktop) {
                 setRename((current) => current && { ...current, saving: true });
                 try {
-                  await accountDesktops.rename({ id: rename.id }, rename.title.trim());
+                  await accountDesktops.rename({ id: rename.id }, rename.title.trim(), rename.browser);
                   setRename(null);
                 } catch (error) {
                   setRename((current) => current && { ...current, saving: false });
@@ -2975,13 +2982,13 @@ function App() {
               setRename(null);
             }}
           >
-            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : rename.desktop ? tr("Desktop 名称") : tr("标签名称")}</label>
+            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : rename.browser ? tr("账号浏览器名称") : rename.desktop ? tr("Desktop 名称") : tr("标签名称")}</label>
             <input
               id="tab-title"
               // Modal focuses this first field after recording the trigger
               // (pencil, menu item or F2 row) so closing can restore focus.
               disabled={rename.saving}
-              maxLength={100}
+              maxLength={rename.browser ? 64 : 100}
               value={rename.title}
               onChange={(event) =>
                 setRename({ ...rename, title: event.target.value, error: "" })

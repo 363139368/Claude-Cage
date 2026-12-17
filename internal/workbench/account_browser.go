@@ -14,7 +14,7 @@ const (
 	pendingBrowserLabel      = "待登录账号"
 	accountBrowserOpener     = "/usr/local/lib/desktop-auth-browser.py"
 	accountBrowserIPPage     = "https://api.ip.sb/ip"
-	accountBrowserClaudePage = "https://claude.ai/login"
+	accountBrowserClaudePage = "https://claude.ai/"
 )
 
 var errAccountBrowserIdentity = errors.New("登录身份与账号浏览器不匹配，请使用对应账号重新授权。")
@@ -77,6 +77,7 @@ func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, lab
 		return "", errors.New("请使用独立账号和账号出口创建浏览器")
 	}
 	if a.BrowserProfile {
+		a.BrowserRemoved = false
 		return a.BrowserInstanceID, nil
 	}
 	if s.claudeLoginActive(a.ID) {
@@ -91,6 +92,13 @@ func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, lab
 	}
 	a.BrowserProfile = true
 	a.BrowserInstanceID = id
+	// A direct terminal login gets a browser first. Reserve Desktop once
+	// the CLI confirms the identity, so abandoned links don't add Desktops.
+	if label != "" || a.Email != "" {
+		if _, err := list.createDesktop(a.ID); err != nil {
+			return "", err
+		}
+	}
 	return id, nil
 }
 
@@ -118,7 +126,7 @@ func (s *Server) prepareAccountBrowser(id, guest string) (claudeAccount, error) 
 		list.Accounts = append(list.Accounts, *a)
 		a = &list.Accounts[len(list.Accounts)-1]
 	}
-	if a.BrowserProfile {
+	if a.hasBrowser() {
 		return *a, nil
 	}
 	if _, err = s.configureAccountBrowser(&list, a.ID, "", ""); err != nil {
@@ -148,7 +156,7 @@ func (s *Server) checkAccountBrowserNode(parent context.Context, node string) er
 // Start the registered profile and send the address under the same operation
 // lock used to change its route or delete it.
 func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, address string) error {
-	if !a.BrowserProfile {
+	if !a.hasBrowser() {
 		return errors.New("此账号没有独立浏览器配置")
 	}
 	if err := s.changeAccountDesktop(ctx, a.BrowserInstanceID, a, "browser"); err != nil {
@@ -172,4 +180,73 @@ func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, add
 		return errors.New("账号浏览器未能打开页面，请确认配置已打开。")
 	}
 	return nil
+}
+
+// Unregister only the browser. Its reserved profile must never be handed to
+// another account, even after the user removes the corresponding Desktop.
+func (s *Server) removeAccountBrowser(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !validClaudeID(id) || !s.accountDesktopsSupported() {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.op.TryLock() {
+		http.Error(w, "另一个操作仍在进行，请稍候", http.StatusConflict)
+		return
+	}
+	defer s.op.Unlock()
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	list, err := s.loadClaudeAccounts()
+	m.mu.Unlock()
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	a := list.displayOwner(id)
+	if a == nil || a.BrowserInstanceID != id || a.BrowserRemoved {
+		http.NotFound(w, r)
+		return
+	}
+	if s.claudeLoginActive(a.ID) {
+		http.Error(w, "请先关闭账号浏览器和 Desktop。", http.StatusConflict)
+		return
+	}
+	if s.vmRunning() {
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		observed, err := s.inspectDesktops(ctx)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		if state := observed[id]; state.Running {
+			if !state.BrowserOnly {
+				http.Error(w, "请先关闭账号浏览器和 Desktop。", http.StatusConflict)
+				return
+			}
+			if err := s.changeAccountDesktop(ctx, id, *a, "stop"); err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err = s.loadClaudeAccounts()
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	owner := list.displayOwner(id)
+	if owner == nil || owner.ID != a.ID || owner.BrowserInstanceID != id || s.claudeLoginActive(owner.ID) {
+		http.Error(w, "账号记录已变化，请重新选择账号", http.StatusConflict)
+		return
+	}
+	owner.BrowserRemoved = true
+	if err := s.saveClaudeAccounts(list); err != nil {
+		requestError(w, err)
+		return
+	}
+	jsonReply(w, map[string]bool{"ok": true})
 }

@@ -25,7 +25,10 @@ var errClaudeNeedsLogin = errors.New("所选 Claude 账号需要重新登录")
 // fields enter this registry; the official CLI owns authentication in the VM.
 type claudeAccount struct {
 	BrowserInstanceID       string       `json:"browser_instance_id,omitempty"`
+	BrowserRemoved          bool         `json:"browser_removed,omitempty"`
+	BrowserLabel            string       `json:"browser_label,omitempty"`
 	BrowserProfile          bool         `json:"browser_profile,omitempty"`
+	DesktopRemoved          bool         `json:"desktop_removed,omitempty"`
 	DesktopInstanceID       string       `json:"desktop_instance_id,omitempty"`
 	DesktopStatus           string       `json:"desktop_status,omitempty"`
 	CodeUnlinked            bool         `json:"code_unlinked,omitempty"`
@@ -196,7 +199,11 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 		if a.BrowserProfile && a.BrowserInstanceID == "" {
 			a.BrowserInstanceID = a.DesktopInstanceID
 		}
-		if a.BrowserProfile != (a.BrowserInstanceID != "") || a.BrowserProfile && (!validClaudeID(a.BrowserInstanceID) || a.DesktopDedicatedNetwork || validClaudeID(a.DesktopInstanceID) && a.DesktopInstanceID != a.BrowserInstanceID) {
+		if a.BrowserRemoved && !a.BrowserProfile ||
+			a.BrowserLabel != "" && !validClaudeLabel(a.BrowserLabel) ||
+			a.BrowserProfile != (a.BrowserInstanceID != "") ||
+			a.BrowserProfile && (!validClaudeID(a.BrowserInstanceID) || a.DesktopDedicatedNetwork ||
+				validClaudeID(a.DesktopInstanceID) && a.DesktopInstanceID != a.BrowserInstanceID) {
 			return list, errors.New("账号浏览器配置无效，请从备份恢复")
 		}
 		// Older quota probes could mark a Desktop-only identity as changed.
@@ -262,6 +269,12 @@ func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
 	}
 	s.desktopCatalogRevision.Add(1)
 	return nil
+}
+
+// A removed browser keeps its profile reserved for this owner, but it is
+// not an available instance until explicitly opened or authorized again.
+func (a claudeAccount) hasBrowser() bool {
+	return a.BrowserProfile && !a.BrowserRemoved
 }
 
 func (a claudeAccount) browserDraft() bool {
@@ -383,6 +396,11 @@ func (list claudeAccountList) observe(id string, observed claudeGuestSnapshot, n
 	}
 	if a.browserDraft() && a.Label == pendingBrowserLabel {
 		a.Label = email
+		if !a.DesktopRemoved && a.hasBrowser() && a.DesktopInstanceID == "" {
+			if _, err := list.createDesktop(a.ID); err != nil {
+				return err
+			}
+		}
 	}
 	a.Status, a.Email, a.Organization, a.Plan = "ready", email, organization, observed.Plan
 	a.mergeQuota(observed.Quota, now)

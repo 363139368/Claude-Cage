@@ -237,7 +237,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       }
       // A cold start assigns a new generation. Mount only that display,
       // otherwise the catalog refresh immediately tears down its first stream.
-      const coldBrowser = action === "browser" && !account.running;
+      const coldBrowser = action.startsWith("browser") && !account.running;
       if (coldBrowser) {
         const next = await refresh();
         account = next?.instances?.find(item => item.id === account.id) || account;
@@ -260,8 +260,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       setPending("");
     }
   }
-  async function rename(account, label) {
-    const updated = await api(entry(account.id) + "/metadata", { label });
+  async function rename(account, label, browser = false) {
+    const updated = await api(entry(account.id) + "/metadata", { label, ...(browser && { browser }) });
     setPanes((old) => old.map((pane) => pane.id === account.id ? { ...pane, label: updated.label } : pane));
     await refresh();
     return updated;
@@ -286,12 +286,15 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       },
     });
   }
-  async function remove(account, anchor = null) {
+  async function remove(account, anchor = null, browser = false) {
     if (lock.current) return false;
+    if (browser && !account.masked) account = { ...account, label: account.browser_label || account.label };
     const confirmed = await confirm({
       title: translate("删除 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
       privateTitle: translate("删除 {0}？", title(anonymousDesktop(account, translate))),
-      body: account.browser_profile
+      body: browser
+        ? translate("将关闭并移除这个浏览器。账号、登录数据、Desktop 和 Code 配置都会保留，可在账号管理中重新打开。")
+        : account.browser_profile
         ? translate("删除会关闭此实例并清除 Desktop 资料。账号浏览器的登录和网站数据会保留。")
         : account.running
         ? translate("删除会先关闭此 Desktop 实例，并清除该实例在环境内的本地应用数据与登录状态。不会删除 Claude 账号或 Claude Code 会话历史。")
@@ -305,8 +308,9 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         lock.current = true;
         setPending(account.id);
         try {
-          await api(entry(account.id), undefined, "DELETE");
-          saveDesktopToolbarCollapsed(toolbarKey(account.id), false);
+          const path = browser ? "/claude-account-browsers/" + encodeURIComponent(account.id) : entry(account.id);
+          await api(path, undefined, "DELETE");
+          if (!browser) saveDesktopToolbarCollapsed(toolbarKey(account.id), false);
           if (account.id === "default") {
             const hasOtherPanes = panesRef.current.some((pane) => pane.id !== "default");
             setPanes((old) => removeDesktopPane(old, "default"));

@@ -29,6 +29,7 @@ type desktopEntry struct {
 	Label             string `json:"label"`
 	Running           bool   `json:"running"`
 	Dedicated         bool   `json:"dedicated"`
+	BrowserLabel      string `json:"browser_label,omitempty"`
 	BrowserProfile    bool   `json:"browser_profile,omitempty"`
 	AccountBound      bool   `json:"account_bound,omitempty"`
 	ProxyNodeID       string `json:"proxy_node_id,omitempty"`
@@ -150,6 +151,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			}
 			if selected.DesktopInstanceID == "" || !selected.BrowserProfile && !selected.DesktopDedicatedNetwork {
 				selected.DesktopInstanceID = id
+				selected.DesktopRemoved = false
 				if !selected.DesktopDedicatedNetwork {
 					selected.BrowserInstanceID, selected.BrowserProfile = id, true
 				}
@@ -179,6 +181,9 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 		if browser {
+			if owner.BrowserRemoved || owner.BrowserInstanceID != id {
+				return errors.New("此账号没有独立浏览器配置")
+			}
 			page := ""
 			if action == "browser-ip" {
 				page = accountBrowserIPPage
