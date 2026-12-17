@@ -88,9 +88,8 @@ try {
   await showAccounts.click();
   // A second window can turn privacy on while a browser label is being edited.
   await panel.getByRole("button", { name: "添加账号", exact: true }).click();
-  await panel.getByRole("button", { name: "先在浏览器核验出口", exact: true }).click();
-  const browserName = panel.getByRole("textbox", { name: "账号浏览器名称" });
-  const createBrowser = panel.getByRole("button", { name: "创建并打开浏览器" });
+  const browserName = panel.getByRole("textbox", { name: "账号名称", exact: true });
+  const createBrowser = panel.getByRole("button", { name: "登录 Claude" });
   await browserName.fill(draft);
   await setHiddenElsewhere(true);
   await page.getByRole("article", { name: "#12", exact: true }).waitFor();
@@ -140,13 +139,13 @@ try {
   await setHiddenElsewhere(true);
   await renameDialog.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "#02 Claude 账号 · 未启动", exact: true }).waitFor();
-  assert.deepEqual(await rowLabels.allTextContents(), ["默认 Desktop", "#01 Claude 账号", "#02 Claude 账号"]);
-  const desktopNav = page.locator(".account-desktop-nav");
+  assert.deepEqual(await rowLabels.allTextContents(), ["#01 Claude 账号", "#02 Claude 账号"]);
+  const desktopNav = page.locator(".account-desktop-nav:not(.browser-nav)");
   assertHidden(await desktopNav.innerHTML(), ["Private desk one", "private-two@example.invalid"], "Desktop list");
   assert.equal(await desktopNav.getByRole("button", { name: "重命名", exact: true }).count(), 0);
   await setHiddenElsewhere(false);
   await page.getByRole("button", { name: "#01 Private desk one · 未启动", exact: true }).waitFor();
-  assert.deepEqual(await rowLabels.allTextContents(), ["默认 Desktop", "Private desk one", "private-two@example.invalid"]);
+  assert.deepEqual(await rowLabels.allTextContents(), ["Private desk one", "private-two@example.invalid"]);
   assert.equal(await renameDialog.count(), 0);
 
   // A confirmation opened while names are shown switches its title when they
@@ -162,17 +161,15 @@ try {
   await setHiddenElsewhere(false);
 
   // A second window can enable masking while the close hint is still visible.
-  const browsers = page.getByRole("button", { name: "账号浏览器", exact: true });
-  await browsers.click();
-  await page.getByRole("button", { name: "#03 Private browser", exact: true }).hover();
-  await page.getByRole("button", { name: "关闭 #03 Private browser" }).hover();
-  await page.getByRole("tooltip", { name: "关闭 #03 Private browser" }).waitFor();
+  const browsers = page.getByRole("button", { name: "打开浏览器", exact: true });
+  await browsers.hover();
+  await page.getByRole("button", { name: "#03 Private browser 的操作" }).hover();
+  await page.getByRole("tooltip", { name: "#03 Private browser 的操作" }).waitFor();
   await setHiddenElsewhere(true);
-  await page.getByRole("button", { name: "#03 Claude 账号", exact: true }).waitFor();
+  await page.getByRole("button", { name: "#03 Claude 账号 的操作", exact: true }).waitFor();
   assertHidden(await page.locator("body").innerHTML(), ["Private browser"], "browser sidebar and close hint");
   await setHiddenElsewhere(false);
-  await page.getByRole("button", { name: "#03 Private browser", exact: true }).waitFor();
-  await browsers.click();
+  await page.getByRole("button", { name: "#03 Private browser 的操作", exact: true }).waitFor();
 
   // The panel was opened twice, once before and once after the reload.
   assert.equal(panelReads.length, 2, "each panel opening reads the registry once");
