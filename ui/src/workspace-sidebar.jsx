@@ -13,7 +13,6 @@ import {
   FileCode2,
   Folder,
   Globe2,
-  ExternalLink,
   SquareArrowOutUpRight,
   Monitor,
   MoreHorizontal,
@@ -34,6 +33,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import logo from "./logo.png";
+import claudeLogo from "./claude-logo.svg";
 import { dropAfter, isClientProjectPath, moveItem, orderedProjects as sortProjects, projectAppearance, projectName } from "./workspace-state.mjs";
 import { ProjectAppearanceDialog, ProjectIcon } from "./project-appearance";
 import { WorkspaceTabs } from "./workspace-tabs";
@@ -267,7 +267,7 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
     {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
       <button role="menuitem" disabled={disabled || blocked}
         onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
-        <ExternalLink size={15} />{tr("打开 claude.ai")}
+        <img src={claudeLogo} width="16" height="16" alt="" />{tr("打开 claude.ai")}
       </button>
       {item && <>
         <button role="menuitem" disabled={disabled || blocked} onClick={() => model.act(item, "browser-ip")}>
