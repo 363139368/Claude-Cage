@@ -13,7 +13,7 @@ export function accountCaption(profile, hidden, tr) {
 // from the masked list never writes the placeholder name into pane state.
 export function anonymousDesktop(account, tr) {
   const original = originalDesktop(account);
-  return { ...original, original, masked: true, label: original.id === "default" ? tr("默认 Desktop") : tr("Claude 账号") };
+  return { ...original, original, masked: true, browser_label: undefined, label: original.id === "default" ? tr("默认 Desktop") : tr("Claude 账号") };
 }
 
 export const originalDesktop = (account) => account?.original || account;

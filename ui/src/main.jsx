@@ -60,7 +60,7 @@ import { TERMINAL_LIMIT, endedTerminalTargets, liveTerminalCount, runningTermina
 import { InitializationGate } from "./initialization";
 import { EnvironmentStorage } from "./environment-storage";
 import { ProjectRecovery } from "./project-recovery";
-import { DesktopPanes, useAccountDesktops } from "./account-desktops";
+import { DesktopPanes, browserDisplayKey, useAccountDesktops, usePreviousBrowser } from "./account-desktops";
 import {
   CLAUDE_DESKTOP_UPDATE_CONFIRM,
   activeDesktopPaneID,
@@ -68,6 +68,8 @@ import {
   claudeDesktopUpdateEventAction,
   desktopTitle,
   fallbackDesktopInstance,
+  hasDefaultDesktop,
+  showDefaultDesktop,
   workbenchAudioEnabled,
   workbenchYieldsClipboard,
 } from "./account-desktop-state.mjs";
@@ -101,7 +103,7 @@ import {
 } from "./workspace-state.mjs";
 import { SafetyPanel, interruptionReason } from "./safety";
 import { SafetyChecklistContext, SafetyMessage } from "./safety-message";
-import { networkState, isGuestLocalURL, exitStatusLabel } from "./safety-state.mjs";
+import { networkLabel, networkState, isGuestLocalURL, exitStatusLabel } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { NetworkSpeed } from "./network-speed";
@@ -371,9 +373,7 @@ function App() {
         if (!cancelled) setBrowser(previous => ({ ...previous, split: result.split }));
       } catch {
         if (!cancelled) {
-          setToast(tabs.some(tab => [leftId, rightId].includes(tab.id) && tab.incognito)
-            ? "无痕标签可与终端分屏；两个网页分屏目前仅支持普通标签。"
-            : "无法调整浏览器分屏。请确认环境组件已更新，两个网页属于同一浏览器配置，且客机 Chromium 为 155 或更高版本。");
+          setToast("Firefox · " + tr("并排打开") + " · " + tr("操作失败"));
           setLayout(previous => ({ active: previous.active }));
         }
       }
@@ -592,6 +592,11 @@ function App() {
     ? { mode: "unknown", label: "外网状态待确认" }
     : networkState(status);
   const networkWait = exitStatusLabel(status);
+  const startupHome = browser.tabs?.find(tab => tab.startupHome && tab.id === browser.active)?.id;
+  useEffect(() => {
+    if (network.mode === "open" && startupHome)
+      api("/browser/reload", { id: startupHome, mode: "startup" }).catch(error => setToast(error.message));
+  }, [network.mode, startupHome]);
   const runtimeLabel = tr(connectionError
     ? "连接中断"
     : busy
@@ -699,6 +704,7 @@ function App() {
     const box = workspaceBox.current?.getBoundingClientRect();
     const dragged = tabs.find(tab => tab.id === id);
     if (!box || !dragged || busy || !running || desktopOpen || tabs.length < 2 ||
+        (dragged.kind !== "terminal" && current?.kind !== "terminal" && !document.elementFromPoint(x, y)?.closest("[data-terminal-pane]")) ||
         dragged.kind === "browser-settings" || current?.kind === "browser-settings" ||
         x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
 
@@ -838,7 +844,6 @@ function App() {
       id: result.id, kind: "web", login: true, incognito: Boolean(result.incognito), title: "账号授权",
     });
   };
-  const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
   const openBrowser = () => {
     const tab =
       tabs.find(
@@ -883,18 +888,32 @@ function App() {
     const entry = catalog?.instances?.find(item => item.id === id);
     if (entry) await accountDesktops.act(entry, "focus");
   };
+  const openDefaultDesktop = async () => {
+    const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
+    const target = fallbackDesktopInstance(catalog);
+    if (target) {
+      void accountDesktops.act(target, "start");
+      return;
+    }
+    if (catalog?.default_removed) return;
+    accountDesktops.clear();
+    setManagementPage("");
+    setHome(false);
+    setDesktopOpen(true);
+  };
   const openAccountBrowser = async (profile) => {
-    const entry = profile.account_id ? profile : profile.browser_profile
-      ? { ...profile, id: profile.browser_instance_id || profile.desktop_instance_id, account_id: profile.id }
-      : await api("/claude-account-browsers", { account_id: profile.id });
+    const existing = accountDesktops.catalog?.instances?.find(item =>
+      item.browser_profile && item.account_id === (profile.account_id || profile.id));
+    if (existing) return accountDesktops.selectBrowser(existing);
+    const entry = await api("/claude-account-browsers", { account_id: profile.id });
     return accountDesktops.act(entry, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
-  const authorizeAccount = async (id, proxyNode, browserProfile = false) => {
+  const authorizeAccount = async (id, browserProfile = false) => {
     browserDismissed.current = false;
     const result = await api("/terminals", {
       kind: "claude-login", background_login: true,
-      ...(id ? { claude_account_id: id } : { login_proxy_node: proxyNode || "" }),
+      ...(id && { claude_account_id: id }),
     });
     terminalListRevision.current++;
     accountLogin.current = result.id;
@@ -1693,7 +1712,6 @@ function App() {
       }
       let handle;
       if (intent.type === "new-page") handle = newPage;
-      else if (intent.type === "new-incognito") handle = () => openBrowserPage(undefined, true);
       else if (intent.type === "add-favorite") handle = () => document.dispatchEvent(new Event("cage-add-favorite"));
       else if (intent.type === "show-history") handle = () => document.dispatchEvent(new Event("cage-show-history"));
       else if (intent.type === "new-terminal") handle = newTerminalHere;
@@ -1885,11 +1903,6 @@ function App() {
     tab.claude_account_id || tab.terminalKind === "claude-login" ? { ...tab,
       claudeLabel: terminalAccountName(tab), claudeAccountNumber: claudeNumbers.get(tab.claude_account_id) } : tab);
   const browserTabs = displayTabs.filter((tab) => tab.kind !== "terminal");
-  // Keep the ordinary browser view mounted across short terminal/settings
-  // visits. Never retain private/login displays or an unhealthy environment.
-  const retainBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.routeScoped)
-    && running && status.ready && !connectionError && !storageRecovery && !status.environment_update_required && !managementPage && !desktopOpen && !showHome;
-
   const switchTabs =
     terminal && !showHome
       ? displayTabs.filter(
@@ -2056,6 +2069,19 @@ function App() {
   const loginWindows = (accountDesktops.catalog?.instances || []).filter(entry =>
     entry.running && entry.browser_profile && (loginBrowsers.includes(entry.id) ||
       (enrollmentID && entry.account_id === enrollmentAccountID)));
+  const canRetain = running && status.ready && windowVisible && !connectionError && !storageRecovery
+    && !status.environment_update_required && !managementPage && !showHome;
+  const ordinaryBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.routeScoped);
+  const single = accountDesktops.panes.length === 1 && accountDesktops.panes[0];
+  const reusable = item => item?.running && item.browser_profile && item.browser_only && item.generation
+    && !loginWindows.some(login => login.id === item.id);
+  const displayKey = desktopOpen
+    ? reusable(single) && browserDisplayKey(single)
+    : browserVisible && ordinaryBrowser && "web";
+  const previous = usePreviousBrowser(canRetain && !settingsOpen && displayKey);
+  const retainedBrowser = previous && accountDesktops.catalog?.instances?.find(item =>
+    reusable(item) && browserDisplayKey(item) === previous && (desktopOpen ? item.id !== single.id : item.id === single.id));
+  const retainBrowser = canRetain && ordinaryBrowser && (!desktopOpen || previous === "web");
   const enrollmentWindow = loginWindows.find(entry => entry.account_id === enrollmentAccountID);
   const browserHeader = tab => <BrowserHeader vault={passwordVault} onManageVault={() => openSettings("vault")} tab={tab} tabs={paneTabs(tab)} metadata={metadata}
     loginReturn={<LoginReturn key={tab.id + ":" + tab.document} tab={tab} windows={loginWindows}
@@ -2069,7 +2095,6 @@ function App() {
     forward={tab.kind !== "browser-settings" && (browser.split?.history?.[tab.id]?.forward ?? (tab.id === browser.active && browser.forward))}
     action={action} onSelect={select} onClose={closeTab} onRename={renameTab} onPin={pinTab} onReorder={reorder}
     onNew={newPage} onNavigate={address => navigate(tab.id, address)} onOpen={openBrowserPage}
-    onNewPrivate={() => openBrowserPage(undefined, true)} onNewRegular={() => openBrowserPage(undefined, false)}
     onSettings={openBrowserSettings}
     onReload={() => tab.kind === "browser-settings" ? setBrowserSettingsRevision(value => value + 1) : action("/browser/reload", { id: tab.id })}
     onCloseBrowser={!dualBrowser || tab.id === rightId ? closeBrowser : undefined}
@@ -2322,20 +2347,13 @@ function App() {
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
+            browserActions={{ loginWindows, enrollmentID, enrollmentAccountID,
+              authorizeAccount, cancelAccountLogin,
+              onRename: claudeProfiles.hideNames ? undefined : item => setRename({
+                id: item.id, title: item.browser_label || item.label, desktop: true, browser: true,
+              }) }}
             onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
-            onClaudeDesktop={async () => {
-              const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
-              const target = fallbackDesktopInstance(catalog);
-              if (target) {
-                void accountDesktops.act(target, "start");
-                return;
-              }
-              if (catalog?.default_removed) return;
-              accountDesktops.clear();
-              setManagementPage("");
-              setHome(false);
-              setDesktopOpen(true);
-            }}
+            onClaudeDesktop={openDefaultDesktop}
             onEditor={openEditor}
             onSettings={openSettings}
             onAccountConfirm={confirm}
@@ -2419,9 +2437,13 @@ function App() {
                   }}
                   onConfirm={confirm} onInstall={async () => {
                     await action("/tailscale/install", {});
-                  }} /> : <ClaudeAccountsPanel proxySources={proxy?.sources || []} accountBrowsers={status.account_desktops_supported} desktopNetwork={status.account_networks_supported ?? status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+                  }} /> : <ClaudeAccountsPanel accountBrowsers={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   returnToLogin={enrollmentWindow && (() => accountDesktops.act(enrollmentWindow, "focus"))}
+                  loginInBrowser={entry => accountDesktops.act(entry, "browser-claude")}
+                  openDefaultDesktop={hasDefaultDesktop(accountDesktops.catalog) && !showDefaultDesktop(accountDesktops.catalog) && openDefaultDesktop}
+                  restoreDefaultDesktop={!isRemoteClient() && !hasDefaultDesktop(accountDesktops.catalog) && accountDesktops.restoreDefault}
+                  openAccountDesktop={profile => accountDesktops.act({ id: profile.id }, "start", false, true)}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
                   onLoginTab={showLoginTab} onStatus={notify} terminalVisible={windowVisible && !settingsOpen} />}
               </div>
@@ -2434,23 +2456,19 @@ function App() {
                 ? { left: tr("向左拆分"), right: tr("向右拆分"), top: tr("向上拆分"), bottom: tr("向下拆分") }[dropTarget.side]
                 : dropTarget.side === "left" ? tr("放到左侧") : tr("放到右侧")}
             </div>}
-            {!storageRecovery && desktopOpen && <DesktopPanes
+            {!storageRecovery && (desktopOpen || retainedBrowser) && <DesktopPanes
+              retainedBrowser={retainedBrowser}
+              background={!desktopOpen}
               ref={accountDesktopControl}
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
               model={accountDesktops}
-              proxySources={proxy?.sources || []}
-              authorizeAccount={authorizeAccount}
-              enrollmentID={enrollmentID}
-              enrollmentAccountID={enrollmentAccountID}
-              loginBrowsers={loginBrowsers}
-              cancelLogin={cancelAccountLogin}
               ready={Boolean(status.ready)}
-              visible={!settingsOpen && !managementPage}
+              visible={desktopOpen && !settingsOpen && !managementPage}
               windowVisible={windowVisible}
               keyboard={status.keyboard}
               systemClipboard={browser.capabilities?.systemClipboard !== false}
-              uploads={desktopFiles.uploads}
+              uploads={desktopOpen ? desktopFiles.uploads : []}
               status={status}
               onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }}
               onStatus={notify}
@@ -2496,7 +2514,7 @@ function App() {
                         onLayoutChange={value => persist("cage-browser-tab-layout", value, setBrowserTabLayout)}
                         onSectionChange={openBrowserSettings}
                         onSaved={next => setSettings(previous => ({ ...previous, ...next }))}
-                        onInternal={openInternalPage} onOpenPage={openSettingsPageResult} onConfirm={confirm} />}
+                        onInternal={openInternalPage} />}
                       {status.ready && <RemoteView ref={remote} retainWhileHidden={retainBrowser} visible={Boolean(liveBrowserVisible && !settingsOpen && liveBrowser?.kind !== "browser-settings")}
                         copyScope={webPanes.map(tab => `${tab.id}:${tab.document || ""}`).join("|")}
                         focused={dualBrowser || liveBrowser?.id === active} keyboard={status.keyboard}
@@ -2592,7 +2610,7 @@ function App() {
                           ? status.environment_update_error || "浏览器连接尚未就绪，可以恢复连接或继续使用终端。"
                           : status.network_interruption && !status.network_paused
                             ? interruptionReason(status.network_interruption, tr)
-                            : tr("{0}。终端与本地文件仍可使用。", tr(network.label))} />
+                            : tr("{0}。终端与本地文件仍可使用。", networkLabel(network, tr))} />
                     </p>
                   ) : !running && (setupProxy || !projects.length) && (
                     <ol className="onboarding-steps" aria-label={tr("开始使用 Cage")}>
@@ -2619,18 +2637,18 @@ function App() {
                       <div className="environment-summary">
                         <span className="environment-shield-badge" aria-hidden="true">
                           <EnvironmentShield
-                            healthy={status.ready && network.mode === "open"}
+                            healthy={status.ready && network.healthy}
                             size={20}
                           />
                         </span>
                         <span className="environment-summary-copy">
                           <strong>{tr("Cage 隔离环境")}</strong>
                           <small className="environment-status-line">
-                            <i className={`status-dot ${network.mode}`} />
+                            <i className={`status-dot ${network.dnsUnavailable ? "warning" : network.mode}`} />
                             {busy
                               ? runtimeLabel
                               : running
-                                ? tr(network.label)
+                                ? networkLabel(network, tr)
                                 : setupProxy
                                   ? tr("等待配置代理")
                                   : tr("环境已停止")}
@@ -2759,9 +2777,9 @@ function App() {
             <button onClick={() => setSafetyOpen(true)} title={tr("网络与隔离检查")}>
               <EnvironmentShield
                 size={14}
-                healthy={status.ready && network.mode === "open"}
+                healthy={status.ready && network.healthy}
               />
-              <span>{running ? tr(network.label) : tr("网络检查")}</span>
+              <span>{running ? networkLabel(network, tr) : tr("网络检查")}</span>
             </button>
             <span className="status-divider" />
             <button onClick={() => openSettings("network")}>
@@ -2892,7 +2910,7 @@ function App() {
       )}
       {renameAfterPrivacyChange(rename, claudeProfiles.hideNames) && (
         <Modal
-          title={rename.project ? tr("重命名项目") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
+          title={rename.project ? tr("重命名项目") : rename.browser ? tr("重命名") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
           onClose={rename.saving ? undefined : () => setRename(null)}
           footer={
             <>
@@ -2934,7 +2952,7 @@ function App() {
               if (rename.desktop) {
                 setRename((current) => current && { ...current, saving: true });
                 try {
-                  await accountDesktops.rename({ id: rename.id }, rename.title.trim());
+                  await accountDesktops.rename({ id: rename.id }, rename.title.trim(), rename.browser);
                   setRename(null);
                 } catch (error) {
                   setRename((current) => current && { ...current, saving: false });
@@ -2967,13 +2985,13 @@ function App() {
               setRename(null);
             }}
           >
-            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : rename.desktop ? tr("Desktop 名称") : tr("标签名称")}</label>
+            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : rename.browser ? tr("账号浏览器名称") : rename.desktop ? tr("Desktop 名称") : tr("标签名称")}</label>
             <input
               id="tab-title"
               // Modal focuses this first field after recording the trigger
               // (pencil, menu item or F2 row) so closing can restore focus.
               disabled={rename.saving}
-              maxLength={100}
+              maxLength={rename.browser ? 64 : 100}
               value={rename.title}
               onChange={(event) =>
                 setRename({ ...rename, title: event.target.value, error: "" })

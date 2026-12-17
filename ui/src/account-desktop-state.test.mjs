@@ -11,6 +11,7 @@ import {
   desktopClipboardState,
   desktopMergeNoticeTarget,
   desktopTitle,
+  desktopInstances,
   desktopToolbarStorageKey,
   fallbackDesktopInstance,
   flatDesktopTooltip,
@@ -247,6 +248,21 @@ test("canDeleteDesktop allows deleting any instance including default only while
   assert.deepEqual(fallbackDesktopInstance(mergedSole), instanceA);
 });
 
+test("account navigation counts only assigned Desktops without losing the original desktop", () => {
+  const first = { ...instanceA, account_id: "first", browser_profile: true, browser_only: true };
+  const second = { ...instanceB, account_id: "second", browser_profile: true };
+  const original = { id: "default", label: "默认 Desktop" };
+  const catalog = { supported: true, instances: [original, first] };
+  assert.equal(hasDefaultDesktop(catalog), true);
+  assert.equal(visibleDesktopCount(catalog), 1);
+  assert.equal(soleDesktopInstance(catalog).id, first.id);
+  assert.equal(soleDesktopInstance(catalog).running, false);
+  assert.equal(visibleDesktopCount({ ...catalog, instances: [original, first, second] }), 2);
+  for (const extra of [{ account_id: "legacy" }, { label: "工作台" }, { running: true }]) {
+    assert.equal(visibleDesktopCount({ ...catalog, instances: [{ ...original, ...extra }, first] }), 2);
+  }
+});
+
 test("single desktop uses flat mode and switches to tree mode only with multiple instances", () => {
   const defaultEntry = { id: "default", number: 0, label: "默认 Desktop", running: false };
   const boundDefault = { id: "default", number: 2, label: "leexeo-max", running: true };
@@ -395,4 +411,12 @@ test("Code authorization returns only after account confirmation or terminal rep
   assert.equal(loginDestination(terminal, [{ ...session, background_login: false, login_pending: true }], view), null);
   assert.equal(loginDestination(terminal, [{ id: "login", kind: "claude" }], view), "terminal:login");
   assert.equal(loginDestination(terminal, [], view), "");
+});
+
+test("an account browser alone does not mark its reserved Desktop as running", () => {
+  const browser = { id: "one", browser_profile: true, browser_only: true, running: true };
+  const desktop = { id: "two", browser_profile: true, running: true };
+  const items = desktopInstances({ instances: [browser, desktop] });
+  assert.deepEqual(items.map(item => [item.id, item.running]), [["one", false], ["two", true]]);
+  assert.equal(browser.running, true);
 });

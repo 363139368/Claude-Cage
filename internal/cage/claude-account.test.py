@@ -906,7 +906,7 @@ printf '%s\\n' "$@"
             opener = path / "open.py"
             code = source.with_name("desktop-auth-browser.py").read_text()
             opener.write_text(code.replace('Path("/run", "desktop-"', 'Path(' + repr(tmp) + ', "desktop-"'))
-            fake = path / "chromium"
+            fake = path / "firefox-esr"
             fake.write_text('#!/bin/sh\nfor arg; do last=$arg; done\necho "$last" >> "$HOME/visited"\n')
             fake.chmod(0o700)
             runtime = path / ("desktop-" + FIRST)

@@ -112,6 +112,7 @@ export class PhoneHistoryStore {
     this.queues = new Map();
   }
   file(profile) {
+    if (profile === "default") return join(this.directory, "history.json");
     if (typeof profile !== "string" || !/^[a-f0-9]{64}$/.test(profile)) {
       throw new Error("手机浏览器资料无效");
     }
