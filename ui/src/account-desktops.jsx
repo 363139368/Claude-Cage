@@ -7,10 +7,8 @@ import {
   ChevronUp,
   Monitor,
   Columns2,
-  Pencil,
   Power,
   RefreshCw,
-  Trash2,
   X,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
@@ -31,7 +29,7 @@ import { localizeBackendMessage } from "./backend-message.mjs";
 import {
   activeDesktopPaneID,
   addDesktopBeside,
-  canDeleteDesktop,
+  accountInstance,
   desktopClipboardState,
   desktopInstances,
   desktopMergeNoticeTarget,
@@ -118,6 +116,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     const g = ++generation.current;
     try {
       const next = await api("/desktop-instances");
+      if (next.instances) next.instances = next.instances.map(item => accountInstance(item, next.accounts));
       // A newer request owns the rendered list, but the caller may still
       // need this response to focus a specific authorized instance.
       if (g !== generation.current) return next;
@@ -176,7 +175,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         return;
       setPending(account.id);
       if (create) {
-        account = await api("/desktop-instances", {account_id: account.id});
+        account = accountInstance(await api("/desktop-instances", {account_id: account.id}), catalogRef.current?.accounts);
         setPending(account.id);
       }
       if (action === "start" && account.id === "default") {
@@ -236,12 +235,6 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       setPending("");
     }
   }
-  async function rename(account, label, browser = false) {
-    const updated = await api(entry(account.id) + "/metadata", { label, ...(browser && { browser }) });
-    setPanes((old) => old.map((pane) => pane.id === account.id ? { ...pane, label: updated.label } : pane));
-    await refresh();
-    return updated;
-  }
   async function restoreDefault() {
     if (lock.current) return;
     await confirm({
@@ -262,50 +255,6 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       },
     });
   }
-  async function remove(account, anchor = null, browser = false) {
-    if (lock.current) return false;
-    if (browser && !account.masked) account = { ...account, label: account.browser_label || account.label };
-    const confirmed = await confirm({
-      title: translate("删除 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
-      privateTitle: translate("删除 {0}？", title(anonymousDesktop(account, translate))),
-      body: browser
-        ? translate("将关闭并移除这个浏览器。账号、登录数据、Desktop 和 Code 配置都会保留，可在账号管理中重新打开。")
-        : account.browser_profile
-        ? translate("删除会关闭此实例并清除 Desktop 资料。账号浏览器的登录和网站数据会保留。")
-        : account.running
-        ? translate("删除会先关闭此 Desktop 实例，并清除该实例在环境内的本地应用数据与登录状态。不会删除 Claude 账号或 Claude Code 会话历史。")
-        : translate("删除会移除此 Desktop 实例，并清除该实例在环境内的本地应用数据与登录状态。不会删除 Claude 账号或 Claude Code 会话历史。"),
-      confirm: translate("删除实例"),
-      pendingLabel: translate("正在删除…"),
-      danger: true,
-      anchor,
-      submit: async () => {
-        if (lock.current) throw new Error(translate("另一个操作仍在进行，请稍候"));
-        lock.current = true;
-        setPending(account.id);
-        try {
-          const path = browser ? "/claude-account-browsers/" + encodeURIComponent(account.id) : entry(account.id);
-          await api(path, undefined, "DELETE");
-          if (!browser) saveDesktopToolbarCollapsed(toolbarKey(account.id), false);
-          if (account.id === "default") {
-            const hasOtherPanes = panesRef.current.some((pane) => pane.id !== "default");
-            setPanes((old) => removeDesktopPane(old, "default"));
-            onDefaultRemovedRef.current?.();
-            if (Boolean(visibleRef.current) && !hasOtherPanes) onHideRef.current?.();
-          } else {
-            const closingOnly = panesRef.current.length === 1 && panesRef.current[0].id === account.id;
-            setPanes((old) => removeDesktopPane(old, account.id));
-            if (closingOnly) onHideRef.current?.();
-          }
-          await refresh();
-        } finally {
-          lock.current = false;
-          setPending("");
-        }
-      },
-    });
-    return Boolean(confirmed);
-  }
   // Project only the view. Account IDs and the controller's stored names are
   // used for actions and are never replaced by a placeholder in the registry.
   const visibleCatalog = useMemo(() => !hideNames || !catalog ? catalog : {
@@ -319,9 +268,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     pending,
     selectBrowser,
     act,
-    rename,
     restoreDefault,
-    remove,
     refresh,
     hidePane: (id) => setPanes((old) => removeDesktopPane(old, id)),
     clear: () => setPanes([]),
@@ -331,19 +278,18 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   };
 }
 
-export function DesktopList({ model, disabled, selected, defaultRunning = false, onDefault, onDefaultStop, onRename }) {
+export function DesktopList({ model, disabled, selected, defaultRunning = false, onDefault, onDefaultStop }) {
   const tr = useTranslation();
   const { catalog, expanded, panes, pending } = model;
   const instances = desktopInstances(catalog);
   const multiMode = isMultiDesktopMode(catalog);
   const showDefault = showDefaultDesktop(catalog);
-  const showDelete = canDeleteDesktop(catalog);
   const original = instances.find((a) => a.id === "default");
   const defaultEntry = original || { id: "default", label: tr("默认 Desktop") };
   const isDefaultRunning = Boolean(defaultEntry.running || defaultRunning);
   const defaultSelected = selected && (!panes.length || panes.some((p) => p.id === "default"));
   const showDefaultBeside = Boolean(catalog?.supported && panes.length > 0 && !panes.some((p) => p.id === "default"));
-  const hasDefaultActions = showDefaultBeside || (isDefaultRunning && Boolean(onDefaultStop)) || (Boolean(catalog?.supported) && (Boolean(onRename) || showDelete));
+  const hasDefaultActions = showDefaultBeside || (isDefaultRunning && Boolean(onDefaultStop));
   const otherInstances = catalog?.supported ? instances.filter((a) => a.id !== "default") : [];
   const focusRowActions = (event) => {
     event.preventDefault();
@@ -447,23 +393,6 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
                       onClick={(event) => onDefaultStop(defaultEntry, event.currentTarget)}
                     />
                   )}
-                  {catalog?.supported && onRename && (
-                    <DesktopRowAction
-                      label={tr("重命名")}
-                      icon={Pencil}
-                      disabled={Boolean(pending) || disabled}
-                      onClick={() => onRename(defaultEntry)}
-                    />
-                  )}
-                  {showDelete && (
-                    <DesktopRowAction
-                      label={tr("删除")}
-                      icon={Trash2}
-                      className="desktop-delete-action"
-                      disabled={Boolean(pending) || disabled}
-                      onClick={(event) => model.remove({ ...defaultEntry, running: isDefaultRunning }, event.currentTarget)}
-                    />
-                  )}
                 </div>
               )}
             </div>
@@ -471,7 +400,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
           {otherInstances.map((a) => {
               const active = selected && panes.some((p) => p.id === a.id);
               const showBeside = (panes.length > 0 || showDefault) && !panes.some((p) => p.id === a.id);
-              const hasRowActions = showBeside || a.running || Boolean(onRename) || showDelete;
+              const hasRowActions = showBeside || a.running;
               return (
                 <div className={`account-desktop-row ${active ? "active" : ""}`} key={a.id}>
                   <button
@@ -506,23 +435,6 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
                           icon={Power}
                           disabled={Boolean(pending) || disabled}
                           onClick={(event) => model.act(a, "stop", false, false, event.currentTarget)}
-                        />
-                      )}
-                      {onRename && (
-                        <DesktopRowAction
-                          label={tr("重命名")}
-                          icon={Pencil}
-                          disabled={Boolean(pending) || disabled}
-                          onClick={() => onRename(a)}
-                        />
-                      )}
-                      {showDelete && (
-                        <DesktopRowAction
-                          label={tr("删除")}
-                          icon={Trash2}
-                          className="desktop-delete-action"
-                          disabled={Boolean(pending) || disabled}
-                          onClick={(event) => model.remove(a, event.currentTarget)}
                         />
                       )}
                     </div>

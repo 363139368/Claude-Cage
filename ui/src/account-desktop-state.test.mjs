@@ -6,7 +6,7 @@ import {
   activeDesktopPaneID,
   loginDestination,
   addDesktopBeside,
-  canDeleteDesktop,
+  accountInstance,
   claudeDesktopUpdateEventAction,
   desktopClipboardState,
   desktopMergeNoticeTarget,
@@ -200,51 +200,51 @@ test("reconcileAccountDesktopPanes switches off retired default Desktop and emit
   assert.equal(desktopMergeNoticeTarget(instanceA.id, catalog), null);
 });
 
-test("canDeleteDesktop allows deleting any instance including default only while more than one remains", () => {
+test("bound browser and Desktop follow the owner name across legacy aliases and separate display IDs", () => {
+  const owner = { id: "owner", label: "个人" };
+  const item = { id: "display", account_id: owner.id, label: "旧桌面", browser_label: "旧浏览器", number: 2 };
+  assert.equal(desktopTitle(accountInstance(item, [owner])), "#02 个人");
+  assert.equal(desktopTitle(accountInstance(item, [{ ...owner, label: "工作" }])), "#02 工作");
+  assert.equal(accountInstance(item, []), item);
+});
+
+test("visible desktop count and fallback follow the original desktop and redirects", () => {
   const defaultEntry = { id: "default", number: 0, label: "默认 Desktop", running: false };
   const stoppedA = { ...instanceA, running: false };
 
-  // Unloaded or unsupported catalog cannot delete.
+  // Before the catalog loads, offer the original desktop.
   assert.equal(hasDefaultDesktop(null), true);
   assert.equal(visibleDesktopCount(null), 1);
-  assert.equal(canDeleteDesktop(null), false);
-  assert.equal(canDeleteDesktop({ supported: false, instances: [defaultEntry, instanceA] }), false);
 
-  // Sole remaining default desktop cannot be deleted.
+  // Only the original desktop remains.
   const onlyDefault = { supported: true, instances: [defaultEntry], redirects: {}, default_removed: false };
   assert.equal(visibleDesktopCount(onlyDefault), 1);
-  assert.equal(canDeleteDesktop(onlyDefault), false);
   assert.equal(fallbackDesktopInstance(onlyDefault), null);
 
-  // Default + another desktop: both can be deleted.
+  // The original desktop is still visible.
   const defaultAndOne = { supported: true, instances: [defaultEntry, instanceA], redirects: {}, default_removed: false };
   assert.equal(visibleDesktopCount(defaultAndOne), 2);
-  assert.equal(canDeleteDesktop(defaultAndOne), true);
 
   // Even before default was ever launched (omitted from instances), default + another = 2 visible.
   const implicitDefaultAndOne = { supported: true, instances: [instanceA], redirects: {} };
   assert.equal(hasDefaultDesktop(implicitDefaultAndOne), true);
   assert.equal(visibleDesktopCount(implicitDefaultAndOne), 2);
-  assert.equal(canDeleteDesktop(implicitDefaultAndOne), true);
 
   // Once default is removed and only one isolated desktop remains, it cannot be deleted.
   const onlyIsolated = { supported: true, instances: [stoppedA], redirects: {}, default_removed: true };
   assert.equal(hasDefaultDesktop(onlyIsolated), false);
   assert.equal(visibleDesktopCount(onlyIsolated), 1);
-  assert.equal(canDeleteDesktop(onlyIsolated), false);
   assert.deepEqual(fallbackDesktopInstance(onlyIsolated), stoppedA);
 
-  // With default removed and two isolated desktops, deletion is allowed and fallback prefers running.
+  // With default removed and two isolated desktops, fallback prefers running.
   const twoIsolated = { supported: true, instances: [stoppedA, instanceB], redirects: {}, default_removed: true };
   assert.equal(visibleDesktopCount(twoIsolated), 2);
-  assert.equal(canDeleteDesktop(twoIsolated), true);
   assert.deepEqual(fallbackDesktopInstance(twoIsolated), instanceB);
 
-  // When default was merged into the sole remaining desktop, deletion is blocked.
+  // When default was merged into the sole remaining desktop, count it once.
   const mergedSole = { supported: true, instances: [instanceA], redirects: { default: instanceA.id } };
   assert.equal(hasDefaultDesktop(mergedSole), false);
   assert.equal(visibleDesktopCount(mergedSole), 1);
-  assert.equal(canDeleteDesktop(mergedSole), false);
   assert.deepEqual(fallbackDesktopInstance(mergedSole), instanceA);
 });
 
