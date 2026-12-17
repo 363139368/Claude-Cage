@@ -50,8 +50,7 @@ try {
   state.status.vm_running = true;
   state.status.ready = true;
   await page.reload();
-  await page.getByRole("button", { name: "浏览器 的操作", exact: true }).click();
-  await page.getByRole("menuitem", { name: "打开 claude.ai", exact: true }).click();
+  await page.getByRole("button", { name: "打开 claude.ai", exact: true }).click();
   assert.equal(
     state.requests.find((x) => x.path === "/browser/new").body.url,
     "https://claude.ai/",

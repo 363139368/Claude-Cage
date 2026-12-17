@@ -256,7 +256,8 @@ function ProjectActionMenu({
 function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, onDefault, flat = false }) {
   const tr = useTranslation();
   const [menu, setMenu] = useState(null);
-  const { loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin, onRename } = actions;
+  const { loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin } = actions;
+  const shortcut = tr("打开 claude.ai") + (item ? " · " + name : "");
   const label = tr("{0} 的操作", name);
   const id = "browser-actions-" + (item?.id || "default");
   const enrolling = Boolean(item && enrollmentID && enrollmentAccountID === item.account_id);
@@ -264,12 +265,13 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
   const openMenu = anchor => setMenu({ anchor, bounds: anchor.closest(".account-desktop-nav") });
   const main = flat || !item;
   return <div className={"account-desktop-row browser-instance-row" + (selected ? " active" : "")}
-    onContextMenu={event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); }}>
+    onContextMenu={item ? event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); } : undefined}>
     <button className="sidebar-link" title={name} aria-label={main ? tr("打开浏览器") : name}
       aria-current={selected ? "page" : undefined} disabled={disabled}
-      onClick={onOpen}
+      onClick={() => { setMenu(null); onOpen(); }}
+      aria-keyshortcuts={item ? "Shift+F10" : undefined}
       onKeyDown={event => {
-        if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        if (item && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
           event.preventDefault();
           openMenu(event.currentTarget);
         }
@@ -277,39 +279,26 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
       <Globe2 size={main ? 17 : 16} /><span className={main ? "instance-group-label" : "account-desktop-label"}>{main ? tr("浏览器") : name}</span>
       {item?.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
     </button>
-    <button className="icon-button" aria-label={label} title={label} aria-haspopup="menu"
-      aria-expanded={Boolean(menu)} aria-controls={menu ? id : undefined}
-      onClick={event => menu ? setMenu(null) : openMenu(event.currentTarget)}>
-      <MoreHorizontal size={15} />
+    <button type="button" className="icon-button" aria-label={shortcut} title={shortcut} disabled={disabled}
+      onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
+      <img src={claudeLogo} width="17" height="17" alt="" />
     </button>
     {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
-      <button role="menuitem" disabled={disabled}
-        onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
-        <img src={claudeLogo} width="16" height="16" alt="" />{tr("打开 claude.ai")}
+      {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || Boolean(enrollmentID)}
+        onClick={() => authorizeAccount(item.account_id, true).catch(error => onStatus(error.message))}>
+        <SquareTerminal size={15} />{tr("授权 Code")}
+      </button>}
+      {authorizing && <button role="menuitem" disabled={disabled}
+        onClick={() => model.act(item, "browser-resume")}><SquareArrowOutUpRight size={15} />{tr("返回 Code 授权页")}</button>}
+      {enrolling && <button role="menuitem" disabled={disabled}
+        onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}
+      {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
+        <button role="menuitem" disabled={disabled} onClick={() => model.hidePane(item.id)}><Monitor size={15} />{tr("退出分屏")}</button>}
+      <button role="menuitem" disabled={disabled} onClick={onDefault}>
+        <Globe2 size={15} />{tr("默认浏览器")}
       </button>
-      {item && <>
-        {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || Boolean(enrollmentID)}
-          onClick={() => authorizeAccount(item.account_id, true).catch(error => onStatus(error.message))}>
-          <SquareTerminal size={15} />{tr("授权 Code")}
-        </button>}
-        {authorizing && <button role="menuitem" disabled={disabled}
-          onClick={() => model.act(item, "browser-resume")}><SquareArrowOutUpRight size={15} />{tr("返回 Code 授权页")}</button>}
-        {enrolling && <button role="menuitem" disabled={disabled}
-          onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}
-        {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
-          <button role="menuitem" disabled={disabled} onClick={() => model.hidePane(item.id)}><Monitor size={15} />{tr("退出分屏")}</button>}
-        <button role="menuitem" disabled={disabled} onClick={onDefault}>
-          <Globe2 size={15} />{tr("默认浏览器")}
-        </button>
-        <div className="menu-separator" role="separator" />
-        {onRename && <button role="menuitem" disabled={disabled} onClick={() => onRename(item)}>
-          <Pencil size={15} />{tr("重命名")}
-        </button>}
-        {item.browser_only && item.running && <button role="menuitem" disabled={disabled || authorizing || enrolling}
-          onClick={() => model.act(item, "stop", false, false, menu.anchor)}><Power size={15} />{tr("关闭实例")}</button>}
-        <button role="menuitem" className="menu-item-danger" disabled={disabled || authorizing || enrolling}
-          onClick={() => model.remove(item, menu.anchor, true)}><Trash2 size={15} />{tr("删除实例")}</button>
-      </>}
+      {item.browser_only && item.running && <button role="menuitem" disabled={disabled || authorizing || enrolling}
+        onClick={() => model.act(item, "stop", false, false, menu.anchor)}><Power size={15} />{tr("关闭实例")}</button>}
     </SidebarActionMenu>}
   </div>;
 }
@@ -374,7 +363,6 @@ export function WorkspaceSidebar({
   onDefaultDesktopStop,
   accountDesktops,
   browserActions,
-  onDesktopRename,
   desktopOpen,
   onEditor,
   onSettings,
@@ -392,7 +380,7 @@ export function WorkspaceSidebar({
   const browserSelected = !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal");
   const blockedBrowser = !ready || busy || Boolean(accountDesktops?.pending);
   const browserRow = item => <BrowserRow key={item.id} item={item} flat={browsers.length === 1}
-    name={desktopTitle(item.masked ? item : { ...item, label: item.browser_label || item.label })}
+    name={desktopTitle(item)}
     selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only)}
     disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
     onOpen={() => accountDesktops.selectBrowser(item)} onDefault={onBrowser} onStatus={onAccountStatus} />;
@@ -507,7 +495,6 @@ export function WorkspaceSidebar({
             defaultRunning={defaultDesktopRunning}
             onDefault={onClaudeDesktop}
             onDefaultStop={onDefaultDesktopStop}
-            onRename={onDesktopRename}
           />
         ) : (
           <div className={`account-desktop-row ${desktopOpen ? "active" : ""}`}>

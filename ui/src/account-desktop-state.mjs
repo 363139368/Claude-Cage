@@ -1,6 +1,13 @@
 export const desktopTitle = (a) =>
   a.number ? `#${String(a.number).padStart(2, "0")} ${a.label}` : a.label;
 
+// Older hosts can return separate browser and Desktop aliases. Both views
+// use the owning account's name, including when the display ID differs.
+export function accountInstance(item, accounts) {
+  const owner = item.account_id && accounts?.find(account => account.id === item.account_id);
+  return owner?.label ? { ...item, label: owner.label } : item;
+}
+
 export function addDesktopBeside(panes, account, defaultEntry) {
   const current = panes.length ? panes : defaultEntry ? [defaultEntry] : [];
   if (current.some((pane) => pane.id === account.id)) return current;
@@ -55,10 +62,6 @@ export function visibleDesktopCount(catalog) {
   const instances = desktopInstances(catalog);
   const others = instances.filter((item) => item.id !== "default");
   return (showDefaultDesktop(catalog) ? 1 : 0) + others.length;
-}
-
-export function canDeleteDesktop(catalog) {
-  return Boolean(catalog?.supported) && visibleDesktopCount(catalog) > 1;
 }
 
 export function isMultiDesktopMode(catalog) {

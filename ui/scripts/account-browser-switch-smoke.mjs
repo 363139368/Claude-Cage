@@ -29,7 +29,7 @@ try {
   page.setDefaultTimeout(6000);
   const nav = page.getByRole("navigation", { name: "主导航" });
   const general = async () => {
-    await nav.getByRole("button", { name: "#01 Firefox 1 的操作", exact: true }).click();
+    await nav.getByRole("button", { name: "#01 Firefox 1", exact: true }).press("Shift+F10");
     await page.getByRole("menuitem", { name: "默认浏览器", exact: true }).click();
   };
   const header = nav.getByRole("button", { name: "账号浏览器", exact: true });

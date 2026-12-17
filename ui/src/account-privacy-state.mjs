@@ -22,12 +22,6 @@ export const originalDesktop = (account) => account?.original || account;
 // the text, because the generic name alone does not tell instances apart.
 export const desktopRowLabel = (account) => account.masked ? desktopTitle(account) : account.label;
 
-// The Desktop rename dialog shows the stored name in its input, so it is not
-// rendered once names are hidden. Tab, session and project renames are not
-// affected. The caller also uses this while rendering, so the hiding render
-// never commits the dialog.
-export const renameAfterPrivacyChange = (rename, hidden) => hidden && rename?.desktop ? null : rename;
-
 // Confirmation dialogs that name an account carry a masked title as well. The
 // dialog picks one while rendering, so an open dialog follows the switch.
 export const dialogTitle = (dialog, hidden) => hidden && dialog?.privateTitle ? dialog.privateTitle : dialog?.title;
