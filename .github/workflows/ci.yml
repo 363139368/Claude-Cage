@@ -79,7 +79,8 @@ jobs:
           ENV HOME=/home/cage-browser CAGE_POPUP_FIXTURE=1 CAGE_TEST_FIREFOX=/usr/bin/firefox-esr
           USER node
           DOCKERFILE
-          docker run --rm --network none --shm-size=512m -v "$PWD/internal/cage:/project:ro" browser-fixture \
+          # xvfb-run must not be PID 1 or it waits indefinitely for Xvfb readiness.
+          docker run --rm --init --network none --shm-size=512m -v "$PWD/internal/cage:/project:ro" browser-fixture \
             xvfb-run -a node --test --test-concurrency=1 /project/browser-popup.integration.mjs /project/browser-phone.test.mjs
   linux-integration:
     needs: workflow-checks
