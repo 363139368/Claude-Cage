@@ -9,13 +9,11 @@ import {
   Columns2,
   Pencil,
   Power,
-  Plus,
   RefreshCw,
   Trash2,
   X,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
-import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
 import { BrowserUploads } from "./browser-uploads";
@@ -27,7 +25,7 @@ import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
 import { followDisplaySize, limitDisplayHandshake } from "./remote-display.mjs";
-import { clientStorageKey, isRemoteClient, runtimeSocketURL } from "./client-context.mjs";
+import { clientStorageKey, runtimeSocketURL } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import {
@@ -42,6 +40,7 @@ import {
   flatDesktopTooltip,
   hasDefaultDesktop,
   isMultiDesktopMode,
+  showDefaultDesktop,
   pasteActiveDesktopPane,
   readDesktopToolbarCollapsed,
   reconcileAccountDesktopPanes,
@@ -81,7 +80,7 @@ function DesktopRowAction({ label, icon: Icon, disabled, className = "", onClick
   );
 }
 
-export function InstanceGroupHeader({ icon: Icon, label, accessibleLabel, expanded, active, onToggle, children }) {
+export function InstanceGroupHeader({ icon: Icon, label, accessibleLabel, expanded, active, onToggle }) {
   return (
     <div className={"account-desktop-row instance-group-header" + (active ? " active" : "")}>
       <button type="button" className="sidebar-link" aria-label={accessibleLabel} aria-expanded={expanded} onClick={onToggle}>
@@ -89,40 +88,6 @@ export function InstanceGroupHeader({ icon: Icon, label, accessibleLabel, expand
         <span className="instance-group-label">{label}</span>
         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
-      {children}
-    </div>
-  );
-}
-
-function DesktopCreateForm({ catalog, accountID, onAccountChange, disabled, pending, onSubmit, onCancel }) {
-  const tr = useTranslation();
-  return (
-    <div
-      className="desktop-create-fields"
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && !event.defaultPrevented) {
-          event.preventDefault();
-          onCancel();
-        }
-      }}
-    >
-      <label>
-        {tr("所属账号")}
-        <InlineSelect aria-label={tr("Desktop 所属账号")} value={accountID} onValueChange={onAccountChange}>
-          <option value="">{tr("在此实例中登录")}</option>
-          {(catalog?.accounts || []).map((a) => (
-            <option key={a.id} value={a.id}>{title(a)}</option>
-          ))}
-        </InlineSelect>
-      </label>
-      <div className="desktop-create-actions">
-        <button type="button" className="primary" disabled={disabled || Boolean(pending)} onClick={onSubmit}>
-          {accountID ? tr("打开 Desktop") : tr("创建并打开 Desktop")}
-        </button>
-        <button type="button" className="quiet-button" disabled={Boolean(pending)} onClick={onCancel}>
-          {tr("取消")}
-        </button>
-      </div>
     </div>
   );
 }
@@ -209,7 +174,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         }))
       )
         return;
-      setPending(account.id || "create");
+      setPending(account.id);
       if (create) {
         account = await api("/desktop-instances", {account_id: account.id});
         setPending(account.id);
@@ -360,7 +325,6 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     refresh,
     hidePane: (id) => setPanes((old) => removeDesktopPane(old, id)),
     clear: () => setPanes([]),
-    expand: () => setExpanded(true),
     toggle: () => {
       setExpanded(!expanded);
     },
@@ -370,14 +334,10 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
 export function DesktopList({ model, disabled, selected, defaultRunning = false, onDefault, onDefaultStop, onRename }) {
   const tr = useTranslation();
   const { catalog, expanded, panes, pending } = model;
-  const createTrigger = useRef(null);
-  const [creating, setCreating] = useState(false);
-  const [accountID, setAccountID] = useState("");
   const instances = desktopInstances(catalog);
   const multiMode = isMultiDesktopMode(catalog);
-  const showDefault = hasDefaultDesktop(catalog);
+  const showDefault = showDefaultDesktop(catalog);
   const showDelete = canDeleteDesktop(catalog);
-  const canCreate = catalog ? Boolean(catalog.supported && Array.isArray(catalog.instances)) : true;
   const original = instances.find((a) => a.id === "default");
   const defaultEntry = original || { id: "default", label: tr("默认 Desktop") };
   const isDefaultRunning = Boolean(defaultEntry.running || defaultRunning);
@@ -385,60 +345,16 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
   const showDefaultBeside = Boolean(catalog?.supported && panes.length > 0 && !panes.some((p) => p.id === "default"));
   const hasDefaultActions = showDefaultBeside || (isDefaultRunning && Boolean(onDefaultStop)) || (Boolean(catalog?.supported) && (Boolean(onRename) || showDelete));
   const otherInstances = catalog?.supported ? instances.filter((a) => a.id !== "default") : [];
-  useEffect(() => {
-    setCreating(false);
-    setAccountID("");
-  }, [multiMode]);
   const focusRowActions = (event) => {
     event.preventDefault();
     event.currentTarget.focus();
     event.currentTarget.parentElement?.querySelector(":is(.terminal-row-actions, .instance-actions) button:not(:disabled)")?.focus();
   };
-  const toggleCreate = () => {
-    const next = !creating;
-    setCreating(next);
-    if (next) {
-      if (multiMode) model.expand();
-      void model.refresh(true);
-    }
-  };
-  const cancelCreate = () => {
-    setCreating(false);
-    setAccountID("");
-    createTrigger.current?.focus();
-  };
-  const restoreButton = !showDefault && !isRemoteClient() && (
-    <button type="button" className="quiet-button" disabled={disabled || Boolean(pending)}
-      onClick={() => model.restoreDefault()}>
-      {tr("恢复默认 Desktop")}
-    </button>
-  );
-  const choose = async () => {
-    if (await model.act({ id: accountID }, "start", false, true)) {
-      setCreating(false);
-      setAccountID("");
-      model.expand();
-    }
-  };
-  const addDesktop = canCreate && (
-    <button type="button" className="icon-button" ref={createTrigger}
-      title={tr("新建 Desktop")} aria-label={tr("新建 Desktop")} aria-expanded={creating}
-      disabled={Boolean(pending) || disabled} onClick={toggleCreate}>
-      <Plus size={15} />
-    </button>
-  );
-  const createForm = creating && canCreate && (
-    <>
-      {restoreButton}
-      <DesktopCreateForm catalog={catalog} accountID={accountID} onAccountChange={setAccountID}
-        disabled={disabled} pending={pending} onSubmit={choose} onCancel={cancelCreate} />
-    </>
-  );
   if (!multiMode) {
     const sole = soleDesktopInstance(catalog);
     const isDefaultSole = !sole || sole.id === "default";
     const isSoleRunning = isDefaultSole ? isDefaultRunning : Boolean(sole.running);
-    const isSolePending = Boolean(pending && (pending === (sole?.id || "default") || pending === "create"));
+    const isSolePending = pending === (sole?.id || "default");
     const flatSelected = Boolean(selected);
     const hasCustomDefault = Boolean(
       isDefaultSole &&
@@ -447,7 +363,6 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
     );
     const showStop = isSoleRunning && (isDefaultSole ? Boolean(onDefaultStop) : true);
     const openSole = () => {
-      setCreating(false);
       if (isDefaultSole) onDefault();
       else void model.act(sole, "start");
     };
@@ -478,21 +393,12 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
               </span>
             ) : null}
           </button>
-          {(showStop || canCreate) && (
+          {showStop && (
             <div className="instance-actions" role="group" aria-label={tr("{0} 的操作", "Claude Desktop")}>
-              {showStop && (
-                <DesktopRowAction
-                  label={tr("关闭应用")}
-                  icon={Power}
-                  disabled={Boolean(pending) || disabled}
-                  onClick={stopSole}
-                />
-              )}
-              {addDesktop}
+              <DesktopRowAction label={tr("关闭应用")} icon={Power} disabled={Boolean(pending) || disabled} onClick={stopSole} />
             </div>
           )}
         </div>
-        {createForm}
       </div>
     );
   }
@@ -503,10 +409,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
   return (
     <div className="account-desktop-nav">
       <InstanceGroupHeader icon={Monitor} label="Claude Desktop" expanded={expanded} active={headerSelected}
-        onToggle={() => { if (expanded) setCreating(false); model.toggle(); }}>
-        {addDesktop}
-      </InstanceGroupHeader>
-      {createForm}
+        onToggle={model.toggle} />
       {expanded && (
         <div className="account-desktop-list">
           {showDefault && (

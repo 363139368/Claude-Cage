@@ -248,6 +248,21 @@ test("canDeleteDesktop allows deleting any instance including default only while
   assert.deepEqual(fallbackDesktopInstance(mergedSole), instanceA);
 });
 
+test("account navigation counts only assigned Desktops without losing the original desktop", () => {
+  const first = { ...instanceA, account_id: "first", browser_profile: true, browser_only: true };
+  const second = { ...instanceB, account_id: "second", browser_profile: true };
+  const original = { id: "default", label: "默认 Desktop" };
+  const catalog = { supported: true, instances: [original, first] };
+  assert.equal(hasDefaultDesktop(catalog), true);
+  assert.equal(visibleDesktopCount(catalog), 1);
+  assert.equal(soleDesktopInstance(catalog).id, first.id);
+  assert.equal(soleDesktopInstance(catalog).running, false);
+  assert.equal(visibleDesktopCount({ ...catalog, instances: [original, first, second] }), 2);
+  for (const extra of [{ account_id: "legacy" }, { label: "工作台" }, { running: true }]) {
+    assert.equal(visibleDesktopCount({ ...catalog, instances: [{ ...original, ...extra }, first] }), 2);
+  }
+});
+
 test("single desktop uses flat mode and switches to tree mode only with multiple instances", () => {
   const defaultEntry = { id: "default", number: 0, label: "默认 Desktop", running: false };
   const boundDefault = { id: "default", number: 2, label: "leexeo-max", running: true };

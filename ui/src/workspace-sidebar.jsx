@@ -230,7 +230,7 @@ function ProjectActionMenu({
   );
 }
 
-function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, children }) {
+function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, onDefault, flat = false }) {
   const tr = useTranslation();
   const [menu, setMenu] = useState(null);
   const { loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin, onRename } = actions;
@@ -239,10 +239,10 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
   const enrolling = Boolean(item && enrollmentID && enrollmentAccountID === item.account_id);
   const authorizing = item && loginWindows.some(entry => entry.id === item.id);
   const openMenu = anchor => setMenu({ anchor, bounds: anchor.closest(".account-desktop-nav") });
-  const main = !item && children;
+  const main = flat || !item;
   return <div className={"account-desktop-row browser-instance-row" + (selected ? " active" : "")}
     onContextMenu={event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); }}>
-    <button className="sidebar-link" title={name} aria-label={item ? name : tr("打开浏览器")}
+    <button className="sidebar-link" title={name} aria-label={main ? tr("打开浏览器") : name}
       aria-current={selected ? "page" : undefined} disabled={disabled}
       onClick={onOpen}
       onKeyDown={event => {
@@ -251,7 +251,7 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
           openMenu(event.currentTarget);
         }
       }}>
-      <Globe2 size={main ? 17 : 16} /><span className="account-desktop-label">{name}</span>
+      <Globe2 size={main ? 17 : 16} /><span className={main ? "instance-group-label" : "account-desktop-label"}>{main ? tr("浏览器") : name}</span>
       {item?.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
     </button>
     <button className="icon-button" aria-label={label} title={label} aria-haspopup="menu"
@@ -259,7 +259,6 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
       onClick={event => menu ? setMenu(null) : openMenu(event.currentTarget)}>
       <MoreHorizontal size={15} />
     </button>
-    {children}
     {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
       <button role="menuitem" disabled={disabled}
         onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
@@ -276,6 +275,9 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
           onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}
         {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
           <button role="menuitem" disabled={disabled} onClick={() => model.hidePane(item.id)}><Monitor size={15} />{tr("退出分屏")}</button>}
+        <button role="menuitem" disabled={disabled} onClick={onDefault}>
+          <Globe2 size={15} />{tr("默认浏览器")}
+        </button>
         <div className="menu-separator" role="separator" />
         {onRename && <button role="menuitem" disabled={disabled} onClick={() => onRename(item)}>
           <Pencil size={15} />{tr("重命名")}
@@ -366,9 +368,11 @@ export function WorkspaceSidebar({
   const browsers = accountDesktops?.catalog?.instances?.filter(item => item.browser_profile) || [];
   const browserSelected = !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal");
   const blockedBrowser = !ready || busy || Boolean(accountDesktops?.pending);
-  const addBrowser = accountDesktops && <button className="icon-button" title={tr("新建浏览器")} aria-label={tr("新建浏览器")}
-    disabled={blockedBrowser || Boolean(browserActions.enrollmentID)}
-    onClick={() => { setBrowsersOpen(true); browserActions.onCreate(); }}><Plus size={15} /></button>;
+  const browserRow = item => <BrowserRow key={item.id} item={item} flat={browsers.length === 1}
+    name={desktopTitle(item.masked ? item : { ...item, label: item.browser_label || item.label })}
+    selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only)}
+    disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
+    onOpen={() => accountDesktops.selectBrowser(item)} onDefault={onBrowser} onStatus={onAccountStatus} />;
   const [allSessionsShown, setAllSessionsShown] = useState({});
   const [projectMenu, setProjectMenu] = useState(null);
   const [appearanceFor, setAppearanceFor] = useState("");
@@ -465,21 +469,12 @@ export function WorkspaceSidebar({
         {ssh && <button className="sidebar-link ssh-navigation" onClick={ssh.open} aria-label={tr("SSH 主机")}><Server size={17} />SSH</button>}
         <div className="account-desktop-nav browser-nav">
           {!browsers.length ? <BrowserRow name={tr("浏览器")} selected={browserSelected} disabled={blockedBrowser}
-            actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb}>{addBrowser}</BrowserRow> : <>
+            actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} /> :
+            browsers.length === 1 ? browserRow(browsers[0]) : <>
             <InstanceGroupHeader icon={Globe2} label={tr("浏览器")} accessibleLabel={tr("账号浏览器")}
-              expanded={browsersOpen} active={!browsersOpen && (browserSelected || desktopOpen && accountDesktops.panes.some(p => p.browser_only))}
-              onToggle={() => setBrowsersOpen(open => !open)}>
-              {addBrowser}
-            </InstanceGroupHeader>
-            {browsersOpen && <div className="account-desktop-list">
-              <BrowserRow name={tr("默认")} selected={browserSelected} disabled={blockedBrowser}
-                actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} />
-              {browsers.map(item => <BrowserRow key={item.id} item={item}
-                name={desktopTitle(item.masked ? item : { ...item, label: item.browser_label || item.label })}
-                selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && p.browser_only)}
-                disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
-                onOpen={() => accountDesktops.selectBrowser(item)} onStatus={onAccountStatus} />)}
-            </div>}
+              expanded={browsersOpen} active={!browsersOpen && desktopOpen && accountDesktops.panes.some(p => p.browser_only)}
+              onToggle={() => setBrowsersOpen(open => !open)} />
+            {browsersOpen && <div className="account-desktop-list">{browsers.map(browserRow)}</div>}
           </>}
         </div>
         {accountDesktops ? (

@@ -68,6 +68,8 @@ import {
   claudeDesktopUpdateEventAction,
   desktopTitle,
   fallbackDesktopInstance,
+  hasDefaultDesktop,
+  showDefaultDesktop,
   workbenchAudioEnabled,
   workbenchYieldsClipboard,
 } from "./account-desktop-state.mjs";
@@ -149,7 +151,6 @@ function App() {
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
   const claudeProfiles = useClaudeAccounts();
-  const [creatingBrowser, setCreatingBrowser] = useState(false);
   const [managementPage, setManagementPage] = useState("");
   const [pluginPage, setPluginPage] = useState(null);
   const [pluginSidebar, setPluginSidebar] = useState(false);
@@ -887,11 +888,24 @@ function App() {
     const entry = catalog?.instances?.find(item => item.id === id);
     if (entry) await accountDesktops.act(entry, "focus");
   };
+  const openDefaultDesktop = async () => {
+    const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
+    const target = fallbackDesktopInstance(catalog);
+    if (target) {
+      void accountDesktops.act(target, "start");
+      return;
+    }
+    if (catalog?.default_removed) return;
+    accountDesktops.clear();
+    setManagementPage("");
+    setHome(false);
+    setDesktopOpen(true);
+  };
   const openAccountBrowser = async (profile) => {
     const existing = accountDesktops.catalog?.instances?.find(item =>
       item.browser_profile && item.account_id === (profile.account_id || profile.id));
     if (existing) return accountDesktops.selectBrowser(existing);
-    const entry = profile.account_id ? profile : await api("/claude-account-browsers", { account_id: profile.id });
+    const entry = await api("/claude-account-browsers", { account_id: profile.id });
     return accountDesktops.act(entry, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
@@ -2335,24 +2349,11 @@ function App() {
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
             browserActions={{ loginWindows, enrollmentID, enrollmentAccountID,
               authorizeAccount, cancelAccountLogin,
-              onCreate: () => { setCreatingBrowser(true); setManagementPage("claude-accounts"); },
               onRename: claudeProfiles.hideNames ? undefined : item => setRename({
                 id: item.id, title: item.browser_label || item.label, desktop: true, browser: true,
               }) }}
             onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
-            onClaudeDesktop={async () => {
-              const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
-              const target = fallbackDesktopInstance(catalog);
-              if (target) {
-                void accountDesktops.act(target, "start");
-                return;
-              }
-              if (catalog?.default_removed) return;
-              accountDesktops.clear();
-              setManagementPage("");
-              setHome(false);
-              setDesktopOpen(true);
-            }}
+            onClaudeDesktop={openDefaultDesktop}
             onEditor={openEditor}
             onSettings={openSettings}
             onAccountConfirm={confirm}
@@ -2439,7 +2440,9 @@ function App() {
                   }} /> : <ClaudeAccountsPanel accountBrowsers={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   returnToLogin={enrollmentWindow && (() => accountDesktops.act(enrollmentWindow, "focus"))}
-                  creatingBrowser={creatingBrowser} setCreatingBrowser={setCreatingBrowser}
+                  loginInBrowser={entry => accountDesktops.act(entry, "browser-claude")}
+                  openDefaultDesktop={hasDefaultDesktop(accountDesktops.catalog) && !showDefaultDesktop(accountDesktops.catalog) && openDefaultDesktop}
+                  restoreDefaultDesktop={!isRemoteClient() && !hasDefaultDesktop(accountDesktops.catalog) && accountDesktops.restoreDefault}
                   openAccountDesktop={profile => accountDesktops.act({ id: profile.id }, "start", false, true)}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
                   onLoginTab={showLoginTab} onStatus={notify} terminalVisible={windowVisible && !settingsOpen} />}

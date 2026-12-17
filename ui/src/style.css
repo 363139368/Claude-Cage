@@ -1882,15 +1882,8 @@ svg {
   background: var(--hover);
 }
 .instance-actions { display: flex; }
-.instance-group-header:has(> .icon-button) > .sidebar-link > .instance-group-label {
-  padding-inline-end: 19px;
-}
 .instance-group-header > .sidebar-link > svg:last-child {
   margin-inline-start: auto;
-}
-.instance-group-header > .sidebar-link + .icon-button {
-  position: absolute;
-  inset-inline-end: 27px;
 }
 .browser-nav .browser-instance-row .account-desktop-status { opacity: 1; }
 .sidebar-link kbd,

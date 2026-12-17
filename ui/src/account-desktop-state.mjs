@@ -39,10 +39,22 @@ export function desktopInstances(catalog) {
     .map(item => item.browser_only ? { ...item, running: false } : item);
 }
 
+// Keep the unassigned desktop available for existing data and mobile clients.
+// It isn't an extra account in the sidebar. A running or named desktop stays reachable.
+export function showDefaultDesktop(catalog) {
+  if (!hasDefaultDesktop(catalog)) return false;
+  const instances = catalog?.instances;
+  if (!catalog?.supported || !instances?.some(item => item.id !== "default" && item.account_id && !item.browser_standalone)) return true;
+  const entry = instances.find(item => item.id === "default");
+  const original = entry?.original || entry;
+  return Boolean(original?.account_id || original?.number || original?.running ||
+    (original?.label && original.label !== "默认 Desktop"));
+}
+
 export function visibleDesktopCount(catalog) {
   const instances = desktopInstances(catalog);
   const others = instances.filter((item) => item.id !== "default");
-  return (hasDefaultDesktop(catalog) ? 1 : 0) + others.length;
+  return (showDefaultDesktop(catalog) ? 1 : 0) + others.length;
 }
 
 export function canDeleteDesktop(catalog) {
@@ -56,7 +68,7 @@ export function isMultiDesktopMode(catalog) {
 export function soleDesktopInstance(catalog) {
   if (isMultiDesktopMode(catalog)) return null;
   const instances = desktopInstances(catalog);
-  if (hasDefaultDesktop(catalog)) {
+  if (showDefaultDesktop(catalog)) {
     return instances.find((item) => item.id === "default") || { id: "default", number: 0, label: "" };
   }
   return instances.find((item) => item.id !== "default") || null;

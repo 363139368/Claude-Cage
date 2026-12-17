@@ -476,29 +476,22 @@ function ProfileCard({ accountBrowsers, profile, index, total, reorderable, drag
   </article>;
 }
 
-export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, accountBrowsers, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, openAccountDesktop, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restoreDefaultDesktop, accountBrowsers, store, running, environmentBusy, tabs, login, enrollmentID, returnToLogin, cancelLogin, openAccountBrowser, openAccountDesktop, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openLoginTerminal, setOpenLoginTerminal] = useState("");
   const [schedulingOpen, setSchedulingOpen] = useState(false);
-  const [browserFirst, setBrowserFirst] = useState(false);
-  const [browserLabel, setBrowserLabel] = useState("");
-  useEffect(() => {
-    if (!creatingBrowser) return;
-    setAdding(true);
-    setBrowserFirst(true);
-    setBrowserLabel("");
-    setCreatingBrowser(false);
-  }, [creatingBrowser, setCreatingBrowser]);
-  const browserNameHidden = browserFirst && store.hideNames;
+  const [accountLabel, setAccountLabel] = useState("");
+  const namedLogin = accountBrowsers && (!store.hideNames || !!accountLabel);
+  const nameHidden = namedLogin && store.hideNames;
   const [requestingUsage, setRequestingUsage] = useState(false);
   const manualUsageOnly = Boolean(store.scheduling.manual_usage_only);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
   const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected,
-    values: [[browserLabel, tr("Claude 账号")]] }, tr) : showText, [store.hideNames, accounts, detected, browserLabel, tr]);
+    values: [[accountLabel, tr("Claude 账号")]] }, tr) : showText, [store.hideNames, accounts, detected, accountLabel, tr]);
   const reorderable = store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
   const changeScheduling = (scheduling) => perform(() => load({ action: "scheduling", scheduling }));
   const applyOrder = (order) => {
@@ -589,6 +582,25 @@ export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, accou
     catch (e) { setActionError(e.message); }
     finally { setBusy(false); }
   };
+  const addDisabled = busy || !!environment || environmentBusy || !!enrollmentID || nameHidden;
+  const addAccount = (authorizeCode) => perform(async () => {
+    if (addDisabled) return;
+    const label = accountLabel.trim();
+    if (!namedLogin || !label) {
+      if (authorizeCode) {
+        await login();
+        setAdding(false);
+      }
+      return;
+    }
+    const entry = await api("/claude-account-browsers", { label });
+    // Registration is durable even if opening the window fails. Retry from the same card.
+    setAccountLabel("");
+    setAdding(false);
+    await load();
+    if (authorizeCode) await login(entry.account_id, true);
+    else await loginInBrowser(entry);
+  });
   const cancelDraft = async (profile) => {
     const last = accounts.length === 1;
     const privateTitle = translate("撤销添加「{0}」？", accountCaption(profile, true, tr));
@@ -645,7 +657,7 @@ export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, accou
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>
         <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
-          aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(Boolean(accountBrowsers && !store.hideNames)); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>
+          aria-expanded={adding} onClick={() => { setAdding(!adding); setAccountLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>
       </div>
     </div>
     {schedulingOpen && (
@@ -669,32 +681,23 @@ export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, accou
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}
-    {adding && <form className="claude-add-form" onSubmit={e=>{
-      e.preventDefault();
-      if (browserNameHidden) return;
-      perform(async () => {
-        if (browserFirst) {
-          const entry = await api("/claude-account-browsers", { label: browserLabel });
-          await load();
-          setAdding(false);
-          await openAccountBrowser(entry);
-        } else {
-          await login();
-          setAdding(false);
-        }
-      });
+    {adding && <form className="claude-add-form" onSubmit={event => {
+      event.preventDefault();
+      addAccount(!namedLogin);
     }}>
-      {browserFirst && <label>{tr("账号名称")}
-        {browserNameHidden
+      {namedLogin && <label>{tr("账号名称")}
+        {nameHidden
           ? <span>{tr("隐藏 Claude 账号名和邮箱")}</span>
-          : <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />}
+          : <input value={accountLabel} maxLength={64} required onChange={event => setAccountLabel(event.target.value)} />}
       </label>}
-      <div><button className="primary" disabled={busy || !!environment || browserNameHidden || browserFirst && !browserLabel.trim()}>
-        {tr(browserFirst ? "创建并打开浏览器" : "开始授权")}</button>
-        {accountBrowsers && (browserFirst || !store.hideNames) && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
-          {tr(browserFirst ? "直接授权" : "新建浏览器")}
-        </button>}
-        <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>
+      <div>
+        <button className="primary" disabled={addDisabled || namedLogin && !accountLabel.trim()}>
+          {tr(namedLogin ? "登录 Claude" : "开始授权")}
+        </button>
+        {namedLogin && <button type="button" disabled={addDisabled}
+          onClick={() => addAccount(true)}>{tr("授权 Code")}</button>}
+        <button type="button" disabled={busy} onClick={() => setAdding(false)}>{tr("取消")}</button>
+      </div>
     </form>}
     {enrollmentID && <div className="claude-add-profile"><span role="status">{tr("正在等待 Claude 授权…")}</span>
       {returnToLogin && <button type="button" onClick={returnToLogin}>{tr("返回登录窗口")}</button>}
@@ -726,6 +729,15 @@ export function ClaudeAccountsPanel({ creatingBrowser, setCreatingBrowser, accou
           busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} openAccountDesktop={openAccountDesktop} redact={redact}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>
+      {accountBrowsers && (openDefaultDesktop || restoreDefaultDesktop) &&
+        <div className="claude-profile-actions">
+          {openDefaultDesktop && <button className="quiet-button" disabled={busy || environmentBusy || !!environment} onClick={openDefaultDesktop}>
+            <Monitor size={14} />{tr("默认 Desktop")}
+          </button>}
+          {restoreDefaultDesktop && <button className="quiet-button" disabled={busy || environmentBusy || !!environment} onClick={restoreDefaultDesktop}>
+            {tr("恢复默认 Desktop")}
+          </button>}
+        </div>}
     </div>
   </section>;
 }

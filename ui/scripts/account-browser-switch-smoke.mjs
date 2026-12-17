@@ -28,7 +28,10 @@ const { page, browser, errors, state } = await createWorkbench({
 try {
   page.setDefaultTimeout(6000);
   const nav = page.getByRole("navigation", { name: "主导航" });
-  const general = nav.getByRole("button", { name: /^打开浏览器/ });
+  const general = async () => {
+    await nav.getByRole("button", { name: "#01 Firefox 1 的操作", exact: true }).click();
+    await page.getByRole("menuitem", { name: "默认浏览器", exact: true }).click();
+  };
   const header = nav.getByRole("button", { name: "账号浏览器", exact: true });
   assert.equal((await header.innerText()).trim(), "浏览器");
   await header.click();
@@ -66,14 +69,14 @@ try {
   await page.waitForFunction(() => document.activeElement.closest(".account-desktop-pane[data-focused=true] .account-desktop-screen") !== null);
   await page.locator("#desktop-pane-" + instances[1].id + " canvas").waitFor({ state: "detached", timeout: 9000 });
   assert.ok(await original.isVisible());
-  await general.click();
+  await general();
   const web = page.locator(".remote-canvas canvas");
   await web.waitFor();
   await page.getByText("正在连接画面", { exact: true }).waitFor({ state: "hidden" });
   const webCanvas = await web.elementHandle();
   await select(0);
   assert.ok(await original.isVisible(), "return from general Firefox lost account display");
-  await general.click();
+  await general();
   assert.ok(await webCanvas.isVisible(), "return from account lost general Firefox display");
   assert.equal(display.stats.connections, 3);
   // A guest lifecycle event invalidates the hidden display. Selecting a

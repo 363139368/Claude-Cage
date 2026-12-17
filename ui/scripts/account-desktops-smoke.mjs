@@ -13,7 +13,7 @@ const accounts = [
   { id: accountA, account_id: accountA, number: 1, label: "工作账号", running: false, dedicated: false },
 ];
 let instances = [
-  { id: "default", number: 0, label: "默认 Desktop", running: true, dedicated: false },
+  { id: "default", account_id: "f".repeat(24), number: 0, label: "默认 Desktop", running: true, dedicated: false },
   { id: instanceA, account_id: accountA, number: 1, label: "工作账号", running: false, dedicated: false },
   { id: pendingB, number: 0, label: "待登录 Desktop", running: false, dedicated: false },
 ];
@@ -27,6 +27,10 @@ try {
   state.status.account_desktops_supported = true;
   state.status.desktop_catalog_revision = 1;
 
+  await page.route("**/api/claude-accounts*", route => route.fulfill({ json: {
+    accounts: accounts.map(item => ({ ...item, source: "managed", status: "ready", email: "work@example.invalid" })),
+    detection_status: "signed_out",
+  }}));
   await page.route("**/api/claude-desktop/stop", async (route) => {
     defaultStopped++;
     const def = instances.find((item) => item.id === "default");
@@ -48,6 +52,7 @@ try {
     }
     if (path === "/desktop-instances" && req.method() === "POST") {
       const { account_id } = req.postDataJSON() || {};
+      assert.equal(account_id, accountA);
       const acct = accounts.find((item) => item.id === account_id);
       const created = acct
         ? { id: "d".repeat(24), account_id: acct.id, number: acct.number, label: acct.label, running: false, dedicated: false }
@@ -184,24 +189,23 @@ try {
   const pendingPane = page.locator(`#desktop-pane-${pendingB}`);
   await pendingPane.waitFor();
 
-  // Hovering the flat row shows stop + create actions (no delete/rename).
+  // Hovering the flat row shows only the stop action (no delete/rename).
   await flatDesktopButton.hover();
   const flatActions = page.getByRole("group", { name: "Claude Desktop 的操作" });
   await flatActions.getByRole("button", { name: "关闭应用", exact: true }).waitFor();
-  await flatActions.getByRole("button", { name: "新建 Desktop", exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "新建 Desktop", exact: true }).count(), 0);
   assert.equal(await flatActions.getByRole("button", { name: "删除", exact: true }).count(), 0);
   assert.equal(await flatActions.getByRole("button", { name: "重命名", exact: true }).count(), 0);
 
-  // Account remains available when creating a second Desktop from flat mode, and creating transitions back to expanded tree mode.
-  await flatActions.getByRole("button", { name: "新建 Desktop", exact: true }).click();
-  await page.getByRole("combobox", { name: "Desktop 所属账号" }).click();
-  await page.getByRole("option", { name: "#01 工作账号" }).click();
+  // The existing account card reopens its own Desktop after removal.
+  const manage = page.getByRole("navigation", {name:"主导航"}).getByRole("button", { name: "Claude 账号管理", exact: true });
+  await manage.click();
   await page.getByRole("button", { name: "打开 Desktop", exact: true }).click();
   await page.locator(".account-desktop-list").waitFor();
   await page.getByRole("button", { name: "#01 工作账号 · 运行中", exact: true }).waitFor();
   await page.getByRole("button", { name: "待登录 Desktop · 运行中", exact: true }).waitFor();
 
-  await page.getByRole("button",{name:"新建 Desktop",exact:true}).click();
+  await manage.click();
   await page.getByRole("button",{name:"恢复默认 Desktop",exact:true}).click();
   const restore = page.getByRole("dialog",{name:"恢复默认 Desktop",exact:true});
   await restore.getByRole("button",{name:"取消",exact:true}).click();
