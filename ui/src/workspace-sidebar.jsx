@@ -1,5 +1,6 @@
 import { desktopTitle } from "./account-desktop-state.mjs";
 import { networkLabel } from "./safety-state.mjs";
+import { LoginReturnDialog } from "./login-return";
 import { DesktopList } from "./account-desktops";
 import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
@@ -42,22 +43,7 @@ import { AccountMenu } from "./account";
 import { useSSHNavigation } from "./remote-hosts";
 import { useTranslation } from "./interface-language.mjs";
 
-function ProjectActionMenu({
-  menu,
-  project,
-  pinned,
-  clientShare,
-  ready,
-  busy,
-  onClose,
-  onEditor,
-  onPin,
-  onRename,
-  onAppearance,
-  onEdit,
-  onRemove,
-}) {
-  const tr = useTranslation();
+function SidebarActionMenu({ id, menu, label, onClose, children }) {
   const node = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -139,30 +125,51 @@ function ProjectActionMenu({
     if (position.ready) node.current?.querySelector("button:not(:disabled)")?.focus();
   }, [position.ready, menu]);
 
-  const act = (handler) => {
-    onClose();
-    handler?.();
-  };
-
   return createPortal(
     <div
       ref={node}
-      id="project-action-menu"
-      className="menu project-action-menu"
+      id={id}
+      className="menu sidebar-action-menu"
       role="menu"
-      aria-label={tr("{0} 的操作", project)}
+      aria-label={label}
+      onClick={event => { if (event.target.closest('[role="menuitem"]')) onClose(); }}
       style={{
         left: position.left,
         top: position.top,
         visibility: position.ready ? "visible" : "hidden",
       }}
     >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+function ProjectActionMenu({
+  menu,
+  project,
+  pinned,
+  clientShare,
+  ready,
+  busy,
+  onClose,
+  onEditor,
+  onPin,
+  onRename,
+  onAppearance,
+  onEdit,
+  onRemove,
+}) {
+  const tr = useTranslation();
+
+  return (
+    <SidebarActionMenu id="project-action-menu" menu={menu} label={tr("{0} 的操作", project)} onClose={onClose}>
       <button
         type="button"
         role="menuitem"
         title={tr("在 code-server 中打开项目目录")}
         disabled={!ready || busy}
-        onClick={() => act(onEditor)}
+        onClick={() => onEditor?.()}
       >
         <FileCode2 size={15} aria-hidden="true" />
         {tr("打开文件")}
@@ -171,7 +178,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !onPin}
-        onClick={() => act(onPin)}
+        onClick={() => onPin?.()}
       >
         {pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
         {pinned ? tr("取消置顶") : tr("置顶")}
@@ -180,7 +187,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || clientShare || !onRename}
-        onClick={() => act(onRename)}
+        onClick={() => onRename?.()}
       >
         <Pencil size={15} aria-hidden="true" />
         {tr("重命名")}
@@ -189,7 +196,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !onAppearance}
-        onClick={() => act(onAppearance)}
+        onClick={() => onAppearance?.()}
       >
         <Palette size={15} aria-hidden="true" />
         {tr("外观")}
@@ -198,7 +205,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !ready || clientShare || !onEdit}
-        onClick={() => act(onEdit)}
+        onClick={() => onEdit?.()}
       >
         <PencilLine size={15} aria-hidden="true" />
         {tr("编辑项目")}
@@ -209,14 +216,56 @@ function ProjectActionMenu({
         role="menuitem"
         className="menu-item-danger"
         disabled={busy || clientShare || !onRemove}
-        onClick={() => act(onRemove)}
+        onClick={() => onRemove?.()}
       >
         <Trash2 size={15} aria-hidden="true" />
         {tr("移除项目")}
       </button>
-    </div>,
-    document.body,
+    </SidebarActionMenu>
   );
+}
+
+function AccountBrowserActions({ item, model, busy, onStatus, actions }) {
+  const tr = useTranslation();
+  const [menu, setMenu] = useState(null);
+  const [help, setHelp] = useState(null);
+  const { proxySources, loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin } = actions;
+  const label = tr("{0} 的操作", desktopTitle(item));
+  const id = "browser-actions-" + item.id;
+  const enrolling = Boolean(enrollmentID && enrollmentAccountID === item.account_id);
+  const authorizing = loginWindows.some(entry => entry.id === item.id);
+  const node = item.proxy_node_id && proxySources.flatMap(source => source.nodes).find(n => n.id === item.proxy_node_id);
+  const blocked = item.proxy_node_id && (!node || node.blocked_reason || node.relay_required);
+  const cancel = () => cancelAccountLogin().catch(error => onStatus(error.message));
+  useEffect(() => { if (!authorizing) setHelp(null); }, [authorizing]);
+  return <>
+    <button className="icon-button" aria-label={label} title={label} aria-haspopup="menu"
+      aria-expanded={Boolean(menu || help)} aria-controls={menu ? id : undefined}
+      onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>
+      <MoreHorizontal size={14} />
+    </button>
+    {menu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
+      <button role="menuitem" disabled={busy || blocked} onClick={() => model.act(item, "browser-ip")}>
+        {tr("查询出口 IP")}
+      </button>
+      <button role="menuitem" disabled={busy || blocked} onClick={() => model.act(item, "browser-claude")}>claude.ai</button>
+      {!item.account_bound && !authorizing && <button role="menuitem" disabled={busy || blocked || Boolean(enrollmentID)}
+        onClick={() => authorizeAccount(item.account_id, undefined, true).catch(error => onStatus(error.message))}>
+        {tr("授权 Code")}
+      </button>}
+      {item.browser_only && !authorizing && <button role="menuitem" disabled={busy || blocked || Boolean(enrollmentID)}
+        onClick={() => model.act(item, "start")}>{tr("打开 Desktop")}</button>}
+      {authorizing && <button role="menuitem" aria-haspopup="dialog"
+        onClick={() => setHelp(menu.anchor)}>{tr("邮箱验证")}</button>}
+      {authorizing && <button role="menuitem" disabled={busy || blocked}
+        onClick={() => model.act(item, "browser-resume")}>{tr("返回 Code 授权页")}</button>}
+      {enrolling && <button role="menuitem" disabled={busy} onClick={cancel}>{tr("取消授权")}</button>}
+      {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
+        <button role="menuitem" disabled={busy} onClick={() => model.hidePane(item.id)}>{tr("退出分屏")}</button>}
+    </SidebarActionMenu>}
+    {help && authorizing && <LoginReturnDialog anchor={help} close={() => setHelp(null)}
+      onCancelLogin={enrolling && !busy ? cancel : undefined} />}
+  </>;
 }
 
 export function WorkspaceSidebar({
@@ -278,6 +327,7 @@ export function WorkspaceSidebar({
   defaultDesktopRunning,
   onDefaultDesktopStop,
   accountDesktops,
+  browserActions,
   onDesktopRename,
   desktopOpen,
   onEditor,
@@ -423,11 +473,13 @@ export function WorkspaceSidebar({
                 <Flame size={16} className="firefox-mark" /><span className="account-desktop-label">{name}</span>
                 {item.browser_only && item.running && <span className="account-desktop-status" aria-hidden="true">●</span>}
               </button>
-              {item.browser_only && item.running && <div className="terminal-row-actions">
-                <button className="icon-button" aria-label={tr("关闭 {0}", name)} title={tr("关闭 {0}", name)}
+              {item.running && <div className="terminal-row-actions browser-row-actions">
+                <AccountBrowserActions item={item} model={accountDesktops} actions={browserActions}
+                  busy={busy || !ready || Boolean(accountDesktops.pending)} onStatus={onAccountStatus} />
+                {item.browser_only && <button className="icon-button" aria-label={tr("关闭 {0}", name)} title={tr("关闭 {0}", name)}
                   disabled={busy || !!accountDesktops.pending} onClick={event => accountDesktops.act(item, "stop", false, false, event.currentTarget)}>
                   <Power size={14} />
-                </button>
+                </button>}
               </div>}
             </div>;
           })}

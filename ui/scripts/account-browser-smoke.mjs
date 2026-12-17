@@ -6,12 +6,13 @@ const browserInstance = {
   id, account_id: id, number: 1, label: "研发浏览器", proxy_node_id: "fixture-node",
   browser_profile: true, browser_standalone: true, browser_only: true, running: true, generation: 1,
 };
-const second = { ...browserInstance, number: 2, id: "c".repeat(24), account_id: "d".repeat(24), label: "个人浏览器" };
+const second = { ...browserInstance, browser_standalone: false, browser_only: false, number: 2, id: "c".repeat(24), account_id: "d".repeat(24), label: "个人浏览器" };
 const actions = [];
 let created = false;
 let verificationStatus = 400;
 const { page, browser, errors, state } = await createWorkbench({
   beforeNavigate: async (page, state) => {
+    await page.addInitScript(id => localStorage.setItem("cage.desktop-toolbar-collapsed:" + id, "1"), second.id);
     state.status.account_desktops_supported = true;
     state.tabs = [{ id: "mail", title: "账号授权", kind: "web", emailVerification: true, url: "https://claude.ai/magic-link" }];
     state.active = "mail";
@@ -92,19 +93,56 @@ try {
   await accountPage.getByRole("button", { name: "创建并打开浏览器" }).click();
 
   const pane = page.getByRole("region", { name: "#01 研发浏览器" });
-  await pane.getByText("账号出口 · 测试节点").waitFor();
-  await pane.getByRole("button", { name: "查询出口 IP" }).click();
-  await pane.getByRole("button", { name: "claude.ai" }).click();
-  await pane.getByRole("button", { name: "授权 Code" }).click();
-  await pane.getByRole("button", { name: "取消授权" }).waitFor();
-  await pane.getByRole("button", { name: "邮箱验证" }).click();
+  async function checkBrowserArea(region) {
+    await region.waitFor();
+    const screen = region.locator(".account-desktop-screen");
+    assert.deepEqual(await screen.boundingBox(), await region.boundingBox(),
+      "the browser occupies its whole pane, even during login");
+    assert.equal(await region.locator("header, .desktop-toolbar-rail").count(), 0);
+  }
+  await checkBrowserArea(pane);
+  const navigation = page.getByRole("navigation", { name: "主导航" });
+  await navigation.getByRole("button", { name: "账号浏览器", exact: true }).click();
+  const first = "#01 研发浏览器";
+  const trigger = name => navigation.getByRole("button", { name: name + " 的操作", exact: true });
+  const menu = page.getByRole("menu", { name: first + " 的操作" });
+  const row = navigation.getByRole("button", { name: first, exact: true });
+  const rowBox = await row.boundingBox();
+  await row.focus();
+  await trigger(first).press("Enter");
+  await menu.waitFor();
+  assert.deepEqual(await row.boundingBox(), rowBox);
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "hidden" });
+  assert(await trigger(first).evaluate(button => document.activeElement === button));
+  assert.deepEqual(await row.boundingBox(), rowBox);
+  async function choose(action, name = first) {
+    await navigation.getByRole("button", { name, exact: true }).hover({ position: { x: 16, y: 16 } });
+    await trigger(name).click({ timeout: 4000 });
+    await page.getByRole("menu", { name: name + " 的操作" }).getByRole("menuitem", { name: action, exact: true }).click({ timeout: 5000 });
+  }
+  await navigation.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await navigation.getByRole("button", { name: "#02 个人浏览器 · 运行中" }).press("Shift+F10");
+  await navigation.getByRole("group", { name: "#02 个人浏览器 的操作" }).getByRole("button", { name: "并排打开" }).click();
+  const otherPane = page.getByRole("region", { name: "#02 个人浏览器" });
+  await otherPane.waitFor();
+  await checkBrowserArea(pane);
+  assert.equal(await otherPane.locator("header, .desktop-toolbar-rail").count(), 0);
+  await choose("退出分屏", "#02 个人浏览器");
+  await otherPane.waitFor({ state: "hidden" });
+  await checkBrowserArea(pane);
+  await choose("查询出口 IP");
+  await choose("claude.ai");
+  await choose("授权 Code");
+  await checkBrowserArea(pane);
+  await choose("邮箱验证");
   const accountHelp = page.getByRole("dialog", { name: "邮箱验证" });
   await accountHelp.getByText(/邮箱验证码/).waitFor();
   assert.match(await accountHelp.innerText(), /无法完成登录.*停止重试/);
   await page.keyboard.press("Escape");
   await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Claude 账号管理", exact: true }).click();
   await accountPage.getByRole("button", { name: "返回登录窗口" }).click();
-  await pane.getByRole("button", { name: "取消授权" }).waitFor();
+  await checkBrowserArea(pane);
   state.terminals.push({ id: "parallel", kind: "claude-login", background_login: true,
     claude_account_id: second.account_id, browser_instance_id: second.id });
   const openMail = page.getByRole("button", { name: /^打开浏览器/ });
@@ -123,8 +161,8 @@ try {
   assert.match(await help.innerText(), /无法完成登录.*停止重试/);
   assert.equal(await help.getByRole("button", { name: "取消授权" }).count(), 0);
   await help.getByRole("button", { name: "#02 个人浏览器" }).click({ timeout: 8000 });
-  const otherPane = page.getByRole("region", { name: "#02 个人浏览器" });
-  await otherPane.getByRole("button", { name: "邮箱验证" }).click({ timeout: 5000 });
+  await checkBrowserArea(otherPane);
+  await choose("邮箱验证", "#02 个人浏览器");
   await accountHelp.waitFor();
   assert.equal(await accountHelp.getByRole("button", { name: "取消授权" }).count(), 0,
     "another browser must not cancel the active enrollment");
@@ -135,20 +173,18 @@ try {
   await back.click();
   await help.getByRole("button", { name: "#02 个人浏览器" }).waitFor({ state: "hidden", timeout: 8000 });
   await help.getByRole("button", { name: "#01 研发浏览器" }).click();
-  await pane.getByRole("button", { name: "返回 Code 授权页" }).waitFor();
+  await checkBrowserArea(pane);
   assert.equal(actions.at(-1), "code-login", "returning to email verification must not restart OAuth");
-  await pane.getByRole("button", { name: "返回 Code 授权页" }).click();
-  await pane.getByRole("button", { name: "取消授权" }).click();
-  await pane.getByRole("button", { name: "取消授权" }).waitFor({ state: "hidden" });
+  await choose("返回 Code 授权页");
+  await choose("取消授权");
+  await accountPage.getByRole("button", { name: "添加账号", exact: true }).waitFor();
   assert.deepEqual(actions, ["browser", "browser-ip", "browser-claude", "code-login", "browser-resume"]);
-  const navigation = page.getByRole("navigation", { name: "主导航" });
-  await navigation.getByRole("button", { name: "账号浏览器", exact: true }).click();
-  await navigation.getByRole("button", { name: "#01 研发浏览器", exact: true }).click();
-  await pane.getByRole("button", { name: "授权 Code" }).waitFor();
+  await row.click();
+  await checkBrowserArea(pane);
   await navigation.getByRole("button", { name: "Claude 账号管理", exact: true }).click();
   await accountPage.getByRole("button", { name: "授权 Code", exact: true }).click();
-  await pane.getByRole("button", { name: "取消授权" }).waitFor();
-  await pane.getByRole("button", { name: "邮箱验证" }).click();
+  await checkBrowserArea(pane);
+  await choose("邮箱验证");
   await accountHelp.getByRole("button", { name: "取消授权" }).click({ timeout: 4000 });
   await accountHelp.waitFor({ state: "hidden" });
   assert.equal(state.terminals.length, 0);
@@ -158,7 +194,8 @@ try {
   await page.getByRole("button", { name: /^在 .* 新建终端$/ }).first().click();
   await page.getByRole("menuitem", { name: /Claude 终端$/ }).press("Enter");
   await page.getByRole("button", { name: "创建 Claude Code 终端" }).click();
-  await pane.getByRole("button", { name: "返回 Code 授权页" }).click();
+  await checkBrowserArea(pane);
+  await choose("返回 Code 授权页");
   assert.equal(actions.at(-1), "browser-resume");
   state.terminals = [{ ...state.terminals[0], kind: "claude", title: "项目继续", browser_instance_id: "" }];
   await pane.waitFor({ state: "hidden" });

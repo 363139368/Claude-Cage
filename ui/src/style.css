@@ -2215,22 +2215,24 @@ svg {
     opacity: 1;
   }
 }
-.project-action-menu {
+.sidebar-action-menu {
   position: fixed;
   right: auto;
   min-width: 176px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   z-index: 40;
 }
-.project-action-menu .menu-separator {
+.sidebar-action-menu .menu-separator {
   height: 1px;
   margin: 4px 6px;
   background: var(--line-subtle, var(--line));
 }
-.project-action-menu .menu-item-danger {
+.sidebar-action-menu .menu-item-danger {
   color: var(--danger);
 }
-.project-action-menu .menu-item-danger:hover:not(:disabled),
-.project-action-menu .menu-item-danger:focus-visible:not(:disabled) {
+.sidebar-action-menu .menu-item-danger:hover:not(:disabled),
+.sidebar-action-menu .menu-item-danger:focus-visible:not(:disabled) {
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 9%, var(--paper));
 }
