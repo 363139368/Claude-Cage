@@ -1927,6 +1927,11 @@ svg {
   align-items: center;
   gap: 2px;
 }
+@media (hover: hover) {
+  .sidebar-section-heading:not(:hover, :focus-within) .terminal-actions-trigger[aria-expanded="false"] {
+    opacity: 0;
+  }
+}
 .project-heading {
   display: flex;
   align-items: center;
