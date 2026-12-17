@@ -50,6 +50,7 @@ type terminalSession struct {
 	cmd                   *exec.Cmd
 	file                  terminalPTY
 	history               []byte
+	historyStorage        []byte
 	outputEnd             uint64
 	viewEpoch             context.Context
 	viewGeneration        string
