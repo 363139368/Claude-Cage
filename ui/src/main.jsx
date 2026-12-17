@@ -54,7 +54,7 @@ import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, desktopSessionRequest, sessionsChanged } from "./cli-sessions";
 import { SessionAccount } from "./session-account";
 import { accountCaption } from "./account-privacy";
-import { accountRedactor, anonymousDesktop, dialogTitle, renameAfterPrivacyChange } from "./account-privacy-state.mjs";
+import { accountRedactor, anonymousDesktop, dialogTitle } from "./account-privacy-state.mjs";
 import { TerminalMenu } from "./terminal-menu";
 import { TERMINAL_LIMIT, endedTerminalTargets, liveTerminalCount, runningTerminalTargets, terminalCounts, terminalResultMatches } from "./session-order.mjs";
 import { InitializationGate } from "./initialization";
@@ -232,9 +232,6 @@ function App() {
     [details, setDetails] = useState(false),
     [safetyOpen, setSafetyOpen] = useState(false),
     [quitting, setQuitting] = useState(null);
-  useEffect(() => {
-    setRename((current) => renameAfterPrivacyChange(current, claudeProfiles.hideNames));
-  }, [claudeProfiles.hideNames]);
   // The state keeps the width the user chose. A narrow window only limits
   // what is shown, so the choice comes back when the window grows again.
   const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
@@ -2348,11 +2345,7 @@ function App() {
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
             browserActions={{ loginWindows, enrollmentID, enrollmentAccountID,
-              authorizeAccount, cancelAccountLogin,
-              onRename: claudeProfiles.hideNames ? undefined : item => setRename({
-                id: item.id, title: item.browser_label || item.label, desktop: true, browser: true,
-              }) }}
-            onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
+              authorizeAccount, cancelAccountLogin }}
             onClaudeDesktop={openDefaultDesktop}
             onEditor={openEditor}
             onSettings={openSettings}
@@ -2908,9 +2901,9 @@ function App() {
           }}
         />
       )}
-      {renameAfterPrivacyChange(rename, claudeProfiles.hideNames) && (
+      {rename && (
         <Modal
-          title={rename.project ? tr("重命名项目") : rename.browser ? tr("重命名") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
+          title={rename.project ? tr("重命名项目") : tr("重命名标签")}
           onClose={rename.saving ? undefined : () => setRename(null)}
           footer={
             <>
@@ -2949,17 +2942,6 @@ function App() {
                 }
                 return;
               }
-              if (rename.desktop) {
-                setRename((current) => current && { ...current, saving: true });
-                try {
-                  await accountDesktops.rename({ id: rename.id }, rename.title.trim(), rename.browser);
-                  setRename(null);
-                } catch (error) {
-                  setRename((current) => current && { ...current, saving: false });
-                  notify(error.message);
-                }
-                return;
-              }
               if (rename.session) {
                 try {
                   await api("/cli/sessions/" + rename.id + "/metadata", {title:rename.title.trim()});
@@ -2985,13 +2967,13 @@ function App() {
               setRename(null);
             }}
           >
-            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : rename.browser ? tr("账号浏览器名称") : rename.desktop ? tr("Desktop 名称") : tr("标签名称")}</label>
+            <label htmlFor="tab-title">{rename.project ? tr("项目名称") : tr("标签名称")}</label>
             <input
               id="tab-title"
               // Modal focuses this first field after recording the trigger
               // (pencil, menu item or F2 row) so closing can restore focus.
               disabled={rename.saving}
-              maxLength={rename.browser ? 64 : 100}
+              maxLength={100}
               value={rename.title}
               onChange={(event) =>
                 setRename({ ...rename, title: event.target.value, error: "" })

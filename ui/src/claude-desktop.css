@@ -121,7 +121,6 @@
 :dir(rtl) .account-desktop-row.active .terminal-row-actions {background:linear-gradient(270deg, transparent, var(--selected, var(--hover)) 16px);}
 .account-desktop-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .terminal-row-actions {visibility:visible;pointer-events:auto;opacity:1;transform:translateY(-50%);}
 .account-desktop-row:is(:hover, :focus-within, :has([aria-expanded="true"])) .account-desktop-status {opacity:0;pointer-events:none;}
-.account-desktop-row .terminal-row-actions > button.desktop-delete-action:is(:hover, :focus-visible) {color:var(--danger);}
 .account-desktop-status {margin-inline-start:auto;flex:none;color:var(--muted);font-size:.7rem;}
 .account-desktop-nav .sidebar-link > svg,.account-desktop-title > svg,.account-desktop-pane > header > button {flex:none;}
 .instance-group-label,.account-desktop-label {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}

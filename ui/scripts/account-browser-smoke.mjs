@@ -31,16 +31,6 @@ const { page, browser, errors, state } = await createWorkbench({
       created.push(item);
       return route.fulfill({ json: { ...item, running: false } });
     });
-    await page.route("**/api/desktop-instances/" + id + "/metadata", route => {
-      assert.deepEqual(route.request().postDataJSON(), { browser: true, label: "设计" });
-      browserInstance.browser_label = "设计";
-      return route.fulfill({ json: browserInstance });
-    });
-    await page.route("**/api/claude-account-browsers/" + id, route => {
-      assert.equal(route.request().method(), "DELETE");
-      browserInstance.browser_profile = false;
-      return route.fulfill({ json: { ok: true } });
-    });
     await page.route("**/api/desktop-instances", route => {
       if (route.request().method() === "POST") {
         if (route.request().postDataJSON().account_id === second.account_id) {
@@ -52,7 +42,11 @@ const { page, browser, errors, state } = await createWorkbench({
         return route.fulfill({ json: browserInstance });
       }
       return route.fulfill({ json: {
-        supported: true, instances: [{ id: "default", label: "默认 Desktop" }, ...created], accounts: [], redirects: {},
+        supported: true, redirects: {},
+        accounts: created.map(item => ({ id: item.account_id, label: item.label, number: item.number })),
+        instances: [{ id: "default", label: "默认 Desktop" }, ...created.map(item => ({
+          ...item, label: "旧桌面别名", browser_label: "旧浏览器别名",
+        }))],
       }});
     });
     await page.route("**/api/desktop-instances/" + id + "/start", route => {
@@ -133,6 +127,9 @@ try {
   const dropdown = navigation.getByRole("button", { name: "账号浏览器", exact: true });
   assert.equal(await dropdown.count(), 0);
   assert.equal(await desktopToggle.getAttribute("aria-expanded"), null);
+  const browserList = navigation.locator(".browser-nav");
+  const shortcut = name => browserList.getByRole("button", { name: "打开 claude.ai · " + name, exact: true });
+  assert.equal(await shortcut("#01 研发").locator("img").count(), 1);
   assert.match(await desktopToggle.getAttribute("title"), /研发/);
   assert.deepEqual(actions, ["browser-claude"]);
   if (process.env.SIDEBAR_CAPTURE) await navigation.screenshot({ animations: "disabled", path: process.env.SIDEBAR_CAPTURE + "-single.png" });
@@ -174,31 +171,35 @@ try {
   await navigation.locator(".browser-nav").getByRole("button", { name: "#01 研发", exact: true }).click();
   await checkBrowserArea(pane);
   const first = "#01 研发";
-  const trigger = name => navigation.getByRole("button", { name: name + " 的操作", exact: true });
   const menu = page.getByRole("menu", { name: first + " 的操作" });
-  const browserList = navigation.locator(".browser-nav");
-  const row = browserList.getByRole("button", { name: first, exact: true });
+  const trigger = name => browserList.getByRole("button", { name, exact: true });
+  const row = trigger(first);
+  assert.equal(await browserList.getByRole("button", { name: /的操作$/ }).count(), 0);
+  await shortcut("#02 个人").click();
+  await page.getByRole("region", { name: "#02 个人" }).waitFor();
+  assert.equal(actions.at(-1), "second-login");
+  await row.click();
+  await checkBrowserArea(pane);
   const rowBox = await row.boundingBox();
   await row.focus();
-  await trigger(first).press("Enter");
+  await row.press("Shift+F10");
   await menu.waitFor();
   await menu.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   assert.equal(await menu.getByRole("menuitem", { name: "查询出口 IP" }).count(), 0);
   const navBox = await navigation.locator(".browser-nav").boundingBox();
   const bounds = await menu.boundingBox();
   assert(Math.abs(navBox.x - bounds.x) < 1 && Math.abs(navBox.width - bounds.width) < 1);
-  await menu.getByRole("menuitem", { name: "重命名" }).waitFor();
-  await menu.getByRole("menuitem", { name: "删除实例" }).waitFor();
+  assert.equal(await menu.getByRole("menuitem", { name: /重命名|删除实例|打开 claude/ }).count(), 0);
   if (process.env.BROWSER_MENU_CAPTURE) await page.screenshot({ animations: "disabled", path: process.env.BROWSER_MENU_CAPTURE, clip: { x: 0, y: 0, width: Math.ceil(navBox.x + navBox.width + 14), height: Math.ceil(bounds.y + bounds.height + 44) } });
 
   assert.deepEqual(await row.boundingBox(), rowBox);
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
-  assert(await trigger(first).evaluate(button => document.activeElement === button));
+  assert(await row.evaluate(button => document.activeElement === button));
   assert.deepEqual(await row.boundingBox(), rowBox);
   async function choose(action, name = first) {
     await browserList.getByRole("button", { name, exact: true }).hover({ position: { x: 16, y: 16 } });
-    await trigger(name).click({ timeout: 4000 });
+    await trigger(name).click({ button: "right", timeout: 4000 });
     await page.getByRole("menu", { name: name + " 的操作" }).getByRole("menuitem", { name: action, exact: true }).click({ timeout: 5000 });
   }
   // Opening Desktop from the account card uses the same display ID even
@@ -219,10 +220,10 @@ try {
   await choose("退出分屏", "#02 个人");
   await otherPane.waitFor({ state: "hidden" });
   await checkBrowserArea(pane);
-  await choose("打开 claude.ai");
+  await shortcut(first).press("Enter");
   await choose("授权 Code");
   await checkBrowserArea(pane);
-  await trigger(first).click();
+  await row.press("Shift+F10");
   await menu.waitFor();
   assert.equal(await menu.getByRole("menuitem", { name: "邮箱验证" }).count(), 0);
   await page.keyboard.press("Escape");
@@ -248,7 +249,7 @@ try {
   assert.equal(await help.getByRole("button", { name: "取消授权" }).count(), 0);
   await help.getByRole("button", { name: "#02 个人" }).click({ timeout: 8000 });
   await checkBrowserArea(otherPane);
-  await trigger("#02 个人").click();
+  await trigger("#02 个人").press("Shift+F10");
   const secondMenu = page.getByRole("menu", { name: "#02 个人 的操作" });
   await secondMenu.waitFor();
   assert.equal(await secondMenu.getByRole("menuitem", { name: "取消授权" }).count(), 0,
@@ -265,7 +266,7 @@ try {
   await choose("返回 Code 授权页");
   await choose("取消授权");
   await accountPage.getByRole("button", { name: "添加账号", exact: true }).waitFor();
-  assert.deepEqual(actions, ["browser-claude", "second-login", "second-owner", "second-start", "browser-claude", "code-login", "browser-resume"]);
+  assert.deepEqual(actions, ["browser-claude", "second-login", "second-login", "second-owner", "second-start", "browser-claude", "code-login", "browser-resume"]);
   await row.click();
   await checkBrowserArea(pane);
   await navigation.getByRole("button", { name: "Claude 账号管理", exact: true }).click();
@@ -287,19 +288,6 @@ try {
   await pane.waitFor({ state: "hidden" });
   await page.locator(".xterm").first().waitFor({ state: "visible" });
   assert.equal(state.tabs.some(tab => tab.incognito), false);
-  await row.press("Shift+F10");
-  await menu.getByRole("menuitem", { name: "重命名" }).click();
-  await page.getByLabel("账号浏览器名称").fill("设计");
-  await page.getByRole("button", { name: "保存名称" }).click();
-  const renamed = navigation.getByRole("button", { name: "#01 设计", exact: true });
-  await renamed.waitFor();
-  await choose("删除实例", "#01 设计");
-  const dialog = page.getByRole("dialog", { name: /删除.*设计/ });
-  await dialog.getByText(/登录数据/).waitFor();
-  await dialog.getByRole("button", { name: "删除实例" }).click();
-  await renamed.waitFor({ state: "detached" });
-  assert.equal(await dropdown.count(), 0);
-  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).waitFor();
   await navigation.getByRole("button", { name: "Claude 账号管理", exact: true }).click();
   await accountPage.getByRole("article", {name: /研发/}).getByRole("button", { name: "打开 Desktop", exact: true }).click();
   await pane.waitFor();
