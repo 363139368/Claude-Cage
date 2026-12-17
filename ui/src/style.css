@@ -143,6 +143,9 @@ code, pre, kbd, samp {
 .safety-summary.open > svg {
   color: var(--success);
 }
+.safety-summary.warning > svg {
+  color: var(--warning);
+}
 .safety-summary > div {
   flex: 1;
 }
@@ -2543,9 +2546,12 @@ svg {
   background: var(--success);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 20%, transparent);
 }
+.status-dot.warning,
 .status-dot.checking {
   background: var(--warning);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 20%, transparent);
+}
+.status-dot.checking {
   animation: pulse 1.4s infinite;
 }
 .content-heading {

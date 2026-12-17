@@ -101,7 +101,7 @@ import {
 } from "./workspace-state.mjs";
 import { SafetyPanel, interruptionReason } from "./safety";
 import { SafetyChecklistContext, SafetyMessage } from "./safety-message";
-import { networkState, isGuestLocalURL, exitStatusLabel } from "./safety-state.mjs";
+import { networkLabel, networkState, isGuestLocalURL, exitStatusLabel } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { NetworkSpeed } from "./network-speed";
@@ -2592,7 +2592,7 @@ function App() {
                           ? status.environment_update_error || "浏览器连接尚未就绪，可以恢复连接或继续使用终端。"
                           : status.network_interruption && !status.network_paused
                             ? interruptionReason(status.network_interruption, tr)
-                            : tr("{0}。终端与本地文件仍可使用。", tr(network.label))} />
+                            : tr("{0}。终端与本地文件仍可使用。", networkLabel(network, tr))} />
                     </p>
                   ) : !running && (setupProxy || !projects.length) && (
                     <ol className="onboarding-steps" aria-label={tr("开始使用 Cage")}>
@@ -2619,18 +2619,18 @@ function App() {
                       <div className="environment-summary">
                         <span className="environment-shield-badge" aria-hidden="true">
                           <EnvironmentShield
-                            healthy={status.ready && network.mode === "open"}
+                            healthy={status.ready && network.healthy}
                             size={20}
                           />
                         </span>
                         <span className="environment-summary-copy">
                           <strong>{tr("Cage 隔离环境")}</strong>
                           <small className="environment-status-line">
-                            <i className={`status-dot ${network.mode}`} />
+                            <i className={`status-dot ${network.dnsUnavailable ? "warning" : network.mode}`} />
                             {busy
                               ? runtimeLabel
                               : running
-                                ? tr(network.label)
+                                ? networkLabel(network, tr)
                                 : setupProxy
                                   ? tr("等待配置代理")
                                   : tr("环境已停止")}
@@ -2759,9 +2759,9 @@ function App() {
             <button onClick={() => setSafetyOpen(true)} title={tr("网络与隔离检查")}>
               <EnvironmentShield
                 size={14}
-                healthy={status.ready && network.mode === "open"}
+                healthy={status.ready && network.healthy}
               />
-              <span>{running ? tr(network.label) : tr("网络检查")}</span>
+              <span>{running ? networkLabel(network, tr) : tr("网络检查")}</span>
             </button>
             <span className="status-divider" />
             <button onClick={() => openSettings("network")}>
