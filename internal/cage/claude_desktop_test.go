@@ -592,10 +592,12 @@ func TestClaudeDesktopInstallerGuardsRunningAccountDesktop(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		browserOnly bool
+		pluginApp   bool
 		wantBlocked bool
 	}{
-		{"running-account-desktop-blocked", false, true},
-		{"browser-only-account-allowed", true, false},
+		{name: "running-account-desktop-blocked", wantBlocked: true},
+		{name: "browser-only-account-allowed", browserOnly: true},
+		{name: "running-plugin-allowed", pluginApp: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -609,6 +611,15 @@ func TestClaudeDesktopInstallerGuardsRunningAccountDesktop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			apps := filepath.Join(dir, "apps")
+			if tc.pluginApp {
+				if err := os.MkdirAll(filepath.Join(apps, id), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(apps, id, "app.json"), []byte(`{"command":["/usr/bin/example"]}`), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			commands := map[string]string{
 				"flock":     "#!/bin/sh\nexit 0\n",
 				"systemctl": "#!/bin/sh\nif [ \"$3\" = desktop-" + id + ".service ]; then exit 0; fi\nexit 3\n",
@@ -619,7 +630,7 @@ func TestClaudeDesktopInstallerGuardsRunningAccountDesktop(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			script := strings.ReplaceAll(claudeDesktopInstall, "/run/", runRoot+"/")
+			script := strings.NewReplacer("/run/", runRoot+"/", "/usr/local/lib/desktop-apps/", apps+"/").Replace(ClaudeDesktopInstallScript())
 			cmd := exec.Command("bash", "-s")
 			cmd.Stdin = strings.NewReader(script)
 			cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"))
@@ -630,6 +641,9 @@ func TestClaudeDesktopInstallerGuardsRunningAccountDesktop(t *testing.T) {
 			blocked := strings.Contains(string(out), "请先保存工作并关闭 Claude Desktop")
 			if blocked != tc.wantBlocked {
 				t.Fatalf("blocked=%v, want %v; output: %s", blocked, tc.wantBlocked, out)
+			}
+			if !blocked && !strings.Contains(string(out), "Unsupported desktop architecture") {
+				t.Fatalf("installer did not reach the architecture check: %s", out)
 			}
 		})
 	}

@@ -950,6 +950,12 @@ printf '%s\\n' "$@"
                 self.assertEqual(send("--finish-login"), 0)
                 self.assertEqual(send("--resume-login"), 1)
                 expect_visits(url, manual, url)
+                # Opening the browser from the sidebar should look like Firefox's
+                # "+" button. A caller explicitly requesting a blank page still gets one.
+                for address in (b"", b"about:blank"):
+                    subprocess.run([*command, "--account-id", FIRST, "--stdin"], input=address,
+                                   env=env, capture_output=True, timeout=7, check=True)
+                expect_visits(url, manual, url, "about:newtab", "about:blank")
             finally:
                 service.terminate()
                 service.wait(8)
