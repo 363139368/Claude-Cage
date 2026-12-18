@@ -25,6 +25,38 @@ FIRST = "1" * 24
 SECOND = "2" * 24
 
 
+class AccountPreferences(unittest.TestCase):
+    def test_browser_upgrade_removes_only_previous_preferences(self):
+        opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp)
+            startup = profile / "user.js"
+            saved = profile / "prefs.js"
+            personal = '// keep\nuser_pref("browser.zoom.siteSpecific", false);\n'
+            old = ('user_pref("intl.accept_languages", "ja-JP,ja");\n'
+                   'user_pref("intl.locale.requested", "ja-JP");\n'
+                   'user_pref("browser.startup.page", 0);\n'
+                   'user_pref("network.trr.mode", 5);\n'
+                   'user_pref("network.http.http3.enable", false);\n'
+                   'user_pref("media.peerconnection.enabled", false);\n'
+                   'user_pref("extensions.startupScanScopes", 8);\n'
+                   'user_pref("extensions.enabledScopes", 13);\n')
+            startup.write_text(personal + old)
+            saved.write_text(personal + old + 'user_pref("remote.prefs.recommended.applied", true);\n'
+                             'user_pref("extensions.autoDisableScopes", 0);\n'
+                             'user_pref("browser.safebrowsing.phishing.enabled", false);\n'
+                             'user_pref("dom.max_script_run_time", 20);\n')
+            opener["prepare_profile"](profile, tabs=True)
+            expected = personal + 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n'
+            self.assertEqual(startup.read_text(), expected)
+            self.assertEqual(saved.read_text(), personal + 'user_pref("dom.max_script_run_time", 20);\n')
+            custom = 'user_pref("network.trr.mode", 5);\nuser_pref("signon.rememberSignons", false);\n'
+            saved.write_text(custom)
+            opener["prepare_profile"](profile, tabs=True)
+            self.assertEqual(startup.read_text(), expected)
+            self.assertEqual(saved.read_text(), custom)
+
+
 class ClaudeAccountTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

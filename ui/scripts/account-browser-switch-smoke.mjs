@@ -2,15 +2,23 @@ import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 import { startDisplay } from "./rfb-wire-fixture.mjs";
 
+let updateTab, onReload;
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", {
   onTabs(id, send) {
     const item = instances.find(entry => entry.id === id);
+    updateTab = props => send(Buffer.from(JSON.stringify({
+      tabs: [{ id, kind: "web", url: item.url, ...props }], active: id,
+    }) + "\n"));
     const snapshot = Buffer.from(JSON.stringify({
       tabs: [{ id, kind: "web", title: item.label + " · 示例网页", url: item.url }], active: id,
     }) + "\n");
     send(snapshot.subarray(0, snapshot.indexOf("页") + 1));
     send(snapshot.subarray(snapshot.indexOf("页") + 1));
-    return raw => commands.push({ instance: id, ...JSON.parse(raw.toString()) });
+    return raw => {
+      const command = { instance: id, ...JSON.parse(raw.toString()) };
+      if (command.action === "reload") onReload(command);
+      else commands.push(command);
+    };
   },
 });
 const instances = ["1234567890abcdef12345678", "1234567890abcdef12345679"].map((id, i) => ({
@@ -61,6 +69,23 @@ try {
     return pane.locator("canvas").elementHandle();
   }
   const original = await select(0);
+  const pane = page.locator(".account-desktop-pane:visible");
+  const size = await pane.locator("canvas").boundingBox();
+  updateTab({ loading: true });
+  await pane.getByText("正在连接…", { exact: true }).first().waitFor();
+  updateTab({ failure: "netTimeout" });
+  const notice = pane.getByRole("alert");
+  await notice.getByText("连接超时").waitFor();
+  assert.equal(await pane.locator(".address-bar input").inputValue(), instances[0].url);
+  assert.deepEqual(await pane.locator("canvas").boundingBox(), size);
+  const reload = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Missing reload command")), 3000);
+    onReload = command => { clearTimeout(timer); resolve(command); };
+  });
+  await notice.getByRole("button", { name: "重新加载网页" }).click();
+  assert.deepEqual(await reload, { instance: instances[0].id, id: instances[0].id, action: "reload" });
+  updateTab({ title: "恢复成功" });
+  await notice.waitFor({ state: "hidden" });
   await page.locator(".account-desktop-screen textarea").focus();
   await page.keyboard.down("ArrowLeft");
   await select(1);

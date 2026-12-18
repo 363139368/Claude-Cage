@@ -144,6 +144,7 @@ export class Firefox {
           "browsingContext.contextCreated",
           "browsingContext.contextDestroyed",
           "browsingContext.navigationStarted",
+          "browsingContext.navigationFailed",
           "browsingContext.domContentLoaded",
           "browsingContext.load",
           "browsingContext.fragmentNavigated",
@@ -178,7 +179,7 @@ export class Firefox {
     for (const entry of this.pending.values()) entry.reject(new Error("Firefox 已断开"));
     this.pending.clear();
   }
-  request(method, params = {}, timeout = 6000) {
+  request(method, params = {}, timeout = 6000, acceptStart = false) {
     return new Promise((resolve, reject) => {
       if (this.socket?.readyState !== 1) return reject(new Error("Firefox 连接不可用"));
       const id = ++this.sequence;
@@ -191,7 +192,11 @@ export class Firefox {
         this.pending.delete(id);
         fn(value);
       };
-      this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
+      const entry = { resolve: done(resolve), reject: done(reject) };
+      // Firefox ESR can defer a wait:none reply until HTTP headers arrive.
+      // A matching start event already confirms that Firefox took the URL.
+      if (acceptStart) entry.navigation = params;
+      this.pending.set(id, entry);
       this.socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -204,7 +209,16 @@ export class Firefox {
       else entry.resolve(result);
       return;
     }
-    if (method === "browsingContext.navigationStarted") this.documents.set(p.context, p.navigation);
+    if (method === "browsingContext.navigationStarted") {
+      this.documents.set(p.context, p.navigation);
+      for (const entry of this.pending.values()) {
+        const nav = entry.navigation;
+        if (nav && nav.context === p.context && (nav.url === undefined || nav.url === p.url)) {
+          entry.resolve({ navigation: p.navigation, url: p.url });
+          break;
+        }
+      }
+    }
     if (method === "browsingContext.contextDestroyed") this.documents.delete(p.context);
     this.onSignal?.(method, p);
     if (method === "browsingContext.contextCreated" && p.parent === null)
@@ -242,9 +256,11 @@ export class Firefox {
     return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
   }
   async info(tab) {
+    // A navigation can commit after getTree. Read the title and URL from
+    // the same document so login redaction applies to the right title.
     const meta = await this.evaluate(
       tab.targetId,
-      '({title:document.title,visible:document.visibilityState==="visible",back:window.navigation?.canGoBack,forward:window.navigation?.canGoForward})',
+      '({url:document.URL,title:document.title,visible:document.visibilityState==="visible",back:window.navigation?.canGoBack,forward:window.navigation?.canGoForward})',
       1800,
     ).catch(() => ({}));
     return { ...tab, ...meta };
@@ -318,9 +334,9 @@ export class Firefox {
           userContexts: p.browserContextId ? [p.browserContextId] : undefined,
         });
       case "Page.navigate":
-        return call("browsingContext.navigate", { context, url: p.url, wait: "none" });
+        return this.request("browsingContext.navigate", { context, url: p.url, wait: "none" }, timeout, p.acceptStart);
       case "Page.reload":
-        return call("browsingContext.reload", { context, wait: "none" });
+        return this.request("browsingContext.reload", { context, wait: "none" }, timeout, p.acceptStart);
       case "Page.getNavigationHistory": {
         const { back, forward, url } = await this.evaluate(
           context,

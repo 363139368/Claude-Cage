@@ -76,9 +76,40 @@ var desktopAuthBrowser string
 //go:embed account-tabs.mjs
 var accountTabs string
 
+//go:embed tab-host.mjs
+var tabHost string
+
+//go:embed tab-extension/manifest.json
+var tabManifest string
+
+//go:embed tab-extension/background.js
+var tabBackground string
+
+// Build the Debian system extension from the embedded files. Publish the
+// complete archive atomically; another account may be starting concurrently.
+func accountExtensionScript() string {
+	return "sudo python3 -I - <<'TAB_EXTENSION'\n" +
+		"manifest = " + strconv.Quote(tabManifest) + "\n" +
+		"background = " + strconv.Quote(tabBackground) + "\n" + `
+from pathlib import Path
+import json, os, tempfile, zipfile
+directory = Path('/usr/local/share/browser-extensions')
+directory.mkdir(mode=0o755, parents=True, exist_ok=True)
+target = directory / (json.loads(manifest)['browser_specific_settings']['gecko']['id'] + '.xpi')
+with tempfile.NamedTemporaryFile(dir=directory, delete=False) as out:
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", manifest)
+        archive.writestr("background.js", background)
+    os.fchmod(out.fileno(), 0o644)
+os.replace(out.name, target)
+TAB_EXTENSION
+`
+}
+
 // AccountBrowserSupportScript installs the account Desktop's browser opener.
 func AccountBrowserSupportScript() string {
-	return firefoxSupportScript() +
+	return firefoxSupportScript() + accountExtensionScript() +
+		"sudo tee /usr/local/lib/tab-host.mjs >/dev/null <<'TAB_HOST'\n" + tabHost + "\nTAB_HOST\nsudo chmod 0755 /usr/local/lib/tab-host.mjs\n" +
 		"sudo tee /usr/local/lib/browser-login.mjs >/dev/null <<'CAGE_BROWSER_LOGIN'\n" + browserLogin + "\nCAGE_BROWSER_LOGIN\n" +
 		"sudo tee /usr/local/lib/account-tabs.mjs >/dev/null <<'ACCOUNT_TABS'\n" + accountTabs + "\nACCOUNT_TABS\n" +
 		"sudo tee /usr/local/lib/desktop-finish.sh >/dev/null <<'DESKTOP_FINISH'\n" + desktopFinish + "\nDESKTOP_FINISH\n" +

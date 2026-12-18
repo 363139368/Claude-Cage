@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -25,8 +25,10 @@ async function inner() {
   // This process and the unchanged production agent share a new network
   // namespace: only synthetic loopback pages are reachable, never a user tab.
   const close = new Map();
+  let homeRequests = 0;
   const fixture = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
+    if (url.pathname === "/home") homeRequests++;
     if (url.pathname.startsWith("/signal/")) {
       response.setHeader("Content-Type", "application/json");
       // Avoid timer polling in hidden Firefox windows.
@@ -86,6 +88,20 @@ async function inner() {
   try {
     const initial = await until(state);
     const first = initial.tabs[0].id;
+    // Component updates attach twice before network checks can grant access.
+    // A closed port makes any premature navigation fail even on loopback.
+    assert.ok(initial.tabs[0].startupHome);
+    const offline = "http://127.0.0.1:19415/offline";
+    await call("homepage", { url: offline });
+    assert.equal(JSON.parse(await readFile("/home/cage-browser/homepage.json", "utf8")).url, offline);
+    await call("homepage", { url: origin + "/home" });
+    assert.equal((await state()).tabs[0].url, initial.tabs[0].url);
+    assert.equal(homeRequests, 0);
+    await call("reload", { id: first, mode: "startup" });
+    await until(async () => (await state()).tabs.some(tab => tab.id === first && tab.title === "/home"));
+    await call("reload", { id: first, mode: "startup" });
+    assert.equal(homeRequests, 1);
+    console.log("PASS offline homepage sync and single navigation after network approval");
     const history = await call("history", { mode: "list", query: "Legacy visit" });
     assert.equal(history.items[0]?.url, "https://example.org/legacy");
     const info = await call("info");
@@ -106,6 +122,8 @@ async function inner() {
       console.log(`PASS Firefox ${phase}: page fills all ${display} pixels of the guest display`);
     }
     await checkViewport("startup");
+    await call("homepage", { url: offline });
+    assert.equal((await state()).tabs.find(tab => tab.id === first).url, origin + "/viewport?startup");
     for (const mode of ["opener", "missing", "background"]) {
       const opener = await call("new", { url: origin + "/page/" + mode });
       const unrelated = await call("new", { url: origin + "/unrelated/" + mode });

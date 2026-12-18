@@ -19,7 +19,7 @@ import { BrowserUploads } from "./browser-uploads";
 import { ProjectDialog } from "./project-dialog";
 import { sendFiles } from "./file-transfer";
 import { shareClipboard } from "./shared-clipboard.mjs";
-import { commitDesktopText } from "./desktop-text-input.mjs";
+import { accountTextInput } from "./desktop-text-input.mjs";
 import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
@@ -689,17 +689,11 @@ export function DesktopPane({
                     return result;
                   }, value)
                 : undefined,
-              insertText: (text, { committed = false } = {}) => {
-                // A confirmed batch may finish after another pane gains focus.
-                // Both transports here belong to this account and connection.
-                const targetValid = committed ? () => live : valid;
-                if (!native_input) return client.cagePasteContent(Promise.resolve({ text }), undefined, targetValid);
-                return client.cageRunInput(async () => {
-                  if (!targetValid()) throw new Error("输入实例已切换，请重新点击输入框");
-                  const state = await connection.request({ mode: "status" });
-                  return commitDesktopText(connection.request, state, text, targetValid);
-                });
-              },
+              // Legacy plugin displays can still lack an input relay. Never
+              // use their clipboard transport for an account's typed text.
+              insertText: native_input || browser_tabs || account.browser_profile || account.browser_only
+                ? accountTextInput(client, connection.request, committed => live && (committed || current.current.visible))
+                : text => client.cagePasteContent(Promise.resolve({ text }), undefined, valid),
               pasteContent: (content) => client.cagePasteContent(
                 content,
                 (payload) => {
@@ -756,7 +750,7 @@ export function DesktopPane({
       clearHandshake?.();
       client?.disconnect();
     };
-  }, [account.id, account.generation, streamWanted, attempt, instancePath, claudeDesktop]);
+  }, [account.id, account.generation, account.browser_profile, account.browser_only, streamWanted, attempt, instancePath, claudeDesktop]);
   return (
     <section
       className={`account-desktop-pane ${collapsed ? "desktop-toolbar-collapsed" : ""}`.trim()}

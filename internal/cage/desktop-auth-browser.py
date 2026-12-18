@@ -9,12 +9,11 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-LANG_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
-POSIX_LOCALE_RE = re.compile(r"^([A-Za-z]{2,3})_([A-Za-z]{2,3})(?:\.[^@\s]+)?(?:@[^\s]+)?$")
 DESKTOP_UPDATE_LOCALE_RE = re.compile(r"^[A-Za-z0-9-]+$")
 DESKTOP_UPDATE_OPENER = "/usr/local/bin/xdg-open"
 
@@ -61,85 +60,209 @@ def request_workbench(*args):
     return False
 
 
-def valid_language(value):
-    value = (value or "").strip()
-    return value if LANG_RE.match(value) else ""
-
-
-def language_from_locale(value):
-    match = POSIX_LOCALE_RE.match((value or "").strip())
-    if not match:
-        return ""
-    return valid_language(f"{match.group(1).lower()}-{match.group(2).upper()}")
-
-
-def read_env_file_language(path):
-    try:
-        for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
-            key, sep, val = line.partition("=")
-            if sep and key.strip() == "BROWSER_LANG":
-                lang = valid_language(val.strip().strip("'\""))
-                if lang:
-                    return lang
-    except OSError:
-        pass
-    return ""
-
-
-def resolve_language(env=None, runtime_dir="", env_file="/etc/workbench/browser.env"):
-    env = os.environ if env is None else env
-    runtime_dir = runtime_dir or env.get("XDG_RUNTIME_DIR", "")
-    if runtime_dir:
-        try:
-            lang = valid_language(Path(runtime_dir, "browser-language").read_text(encoding="utf-8", errors="replace"))
-            if lang:
-                return lang
-        except OSError:
-            pass
-    for candidate in (
-        valid_language(env.get("BROWSER_LANG", "")),
-        read_env_file_language(env_file),
-        language_from_locale(env.get("LC_ALL", "")),
-        language_from_locale(env.get("LANG", "")),
-    ):
-        if candidate:
-            return candidate
-    return "en-US"
-
-
 def firefox_profile():
     return Path.home() / ".mozilla/firefox/default"
 
 
-def save_language_prefs(profile_dir, lang, tabs=False):
-    profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    prefs = {
-        "intl.accept_languages": ",".join(dict.fromkeys([lang, lang.split("-")[0]])),
-        "intl.locale.requested": lang,
-        "browser.shell.checkDefaultBrowser": False,
-        "browser.aboutwelcome.enabled": False,
-        "browser.startup.homepage_override.mstone": "ignore",
-        "browser.startup.page": 0,
-        "browser.startup.couldRestoreSession.count": -1,
-        "browser.sessionstore.resume_from_crash": False,
-        "network.trr.mode": 5,
-        "network.http.http3.enable": False,
-        "media.peerconnection.enabled": False,
-    }
-    if tabs:
-        prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = True
-        prefs["browser.tabs.closeWindowWithLastTab"] = False
-        prefs["browser.tabs.warnOnClose"] = False
-    # Keep unrelated user preferences, including any existing user.js entries.
-    path = profile_dir / "user.js"
-    existing = path.read_text() if path.exists() else ""
-    lines = [line for line in existing.splitlines()
-             if not any(line.startswith('user_pref("' + key + '",') for key in prefs)]
-    lines.extend(f'user_pref("{key}", {json.dumps(value)});' for key, value in prefs.items())
-    import tempfile
-    with tempfile.NamedTemporaryFile(mode="w", dir=profile_dir, delete=False) as out:
-        out.write("\n".join(lines) + "\n")
+STYLESHEET = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+
+# Only for upgrading profiles. Firefox copies user.js entries to prefs.js.
+# Match the former values, never erase a preference by name alone.
+OLD_STARTUP = {
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.aboutwelcome.enabled": False,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "browser.startup.page": 0,
+    "browser.startup.couldRestoreSession.count": -1,
+    "browser.sessionstore.resume_from_crash": False,
+    "network.trr.mode": 5,
+    "network.http.http3.enable": False,
+    "media.peerconnection.enabled": False,
+    "focusmanager.testmode": False,
+    "extensions.startupScanScopes": 8,
+    "extensions.enabledScopes": 13,
+    "browser.tabs.closeWindowWithLastTab": False,
+    "browser.tabs.warnOnClose": False,
+}
+
+# A terminated WebDriver session can leave Firefox ESR's automation
+# preferences on disk, including disabled security checks. This frozen
+# migration list only applies with Firefox's own "applied" marker present.
+OLD_AUTOMATION = {
+    "app.normandy.api_url": "",
+    "app.update.disabledForTesting": True,
+    "apz.axis_lock.mode": 0,
+    "apz.content_response_timeout": 60000,
+    "browser.backup.enabled": False,
+    "browser.contentblocking.introCount": 99,
+    "browser.discovery.enabled": False,
+    "browser.dom.window.dump.enabled": True,
+    "browser.download.panel.shown": True,
+    "browser.http.blank_page_with_error_response.enabled": True,
+    "browser.ml.enable": False,
+    "browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features": False,
+    "browser.newtabpage.activity-stream.showSponsoredTopSites": False,
+    "browser.newtabpage.activity-stream.testing.shouldInitializeFeeds": False,
+    "browser.pagethumbnails.capturing_disabled": True,
+    "browser.region.network.url": "",
+    "browser.safebrowsing.blockedURIs.enabled": False,
+    "browser.safebrowsing.downloads.enabled": False,
+    "browser.safebrowsing.malware.enabled": False,
+    "browser.safebrowsing.phishing.enabled": False,
+    "browser.search.update": False,
+    "browser.sessionstore.resume_from_crash": False,
+    "browser.shell.checkDefaultBrowser": False,
+    "browser.startup.couldRestoreSession.count": -1,
+    "browser.startup.homepage_override.mstone": "ignore",
+    "browser.tabs.remote.unloadDelayMs": 0,
+    "browser.tabs.unloadOnLowMemory": False,
+    "browser.tabs.warnOnClose": False,
+    "browser.tabs.warnOnCloseOtherTabs": False,
+    "browser.tabs.warnOnOpen": False,
+    "browser.toolbars.bookmarks.visibility": "never",
+    "browser.topsites.contile.enabled": False,
+    "browser.translations.enable": False,
+    "browser.urlbar.merino.endpointURL": "",
+    "browser.urlbar.merino.ohttpConfigURL": "",
+    "browser.urlbar.merino.ohttpRelayURL": "",
+    "browser.urlbar.suggest.searches": False,
+    "browser.usedOnWindows10.introURL": "",
+    "browser.warnOnQuit": False,
+    "datareporting.healthreport.documentServerURI": "http://%(server)s/dummy/healthreport/",
+    "datareporting.healthreport.logging.consoleEnabled": False,
+    "datareporting.healthreport.service.enabled": False,
+    "datareporting.healthreport.service.firstRun": False,
+    "datareporting.healthreport.uploadEnabled": False,
+    "datareporting.policy.dataSubmissionEnabled": False,
+    "datareporting.policy.dataSubmissionPolicyAccepted": False,
+    "datareporting.policy.dataSubmissionPolicyBypassNotification": True,
+    "datareporting.usage.uploadEnabled": False,
+    "dom.disable_open_during_load": False,
+    "dom.file.createInChild": True,
+    "dom.input_events.security.minNumTicks": 0,
+    "dom.input_events.security.minTimeElapsedInMS": 0,
+    "dom.ipc.processPriorityManager.enabled": False,
+    "dom.ipc.reportProcessHangs": False,
+    "dom.max_chrome_script_run_time": 0,
+    "dom.max_script_run_time": 0,
+    "dom.navigation.navigationRateLimit.count": 0,
+    "dom.permissions.testing.enabled": True,
+    "dom.push.connection.enabled": False,
+    "dom.screenorientation.allow-lock": True,
+    "dom.successive_dialog_time_limit": 0,
+    "extensions.autoDisableScopes": 0,
+    "extensions.blocklist.detailsURL": "http://%(server)s/extensions-dummy/blocklistDetailsURL",
+    "extensions.blocklist.itemURL": "http://%(server)s/extensions-dummy/blocklistItemURL",
+    "extensions.enabledScopes": 5,
+    "extensions.formautofill.addresses.enabled": False,
+    "extensions.formautofill.creditCards.enabled": False,
+    "extensions.getAddons.cache.enabled": False,
+    "extensions.getAddons.discovery.api_url": "data:, ",
+    "extensions.getAddons.get.url": "http://%(server)s/extensions-dummy/repositoryGetURL",
+    "extensions.getAddons.search.browseURL": "http://%(server)s/extensions-dummy/repositoryBrowseURL",
+    "extensions.hotfix.url": "http://%(server)s/extensions-dummy/hotfixURL",
+    "extensions.installDistroAddons": False,
+    "extensions.systemAddon.update.enabled": False,
+    "extensions.update.background.url": "http://%(server)s/extensions-dummy/updateBackgroundURL",
+    "extensions.update.enabled": False,
+    "extensions.update.notifyUser": False,
+    "extensions.update.url": "http://%(server)s/extensions-dummy/updateURL",
+    "focusmanager.testmode": True,
+    "general.useragent.updates.enabled": False,
+    "geo.prompt.open_system_prefs": False,
+    "geo.provider.network.url": "",
+    "geo.provider.testing": True,
+    "geo.wifi.scan": False,
+    "identity.fxaccounts.auth.uri": "https://{server}/dummy/fxa",
+    "mousewheel.allow_scrolling_more_than_one_page": True,
+    "network.captive-portal-service.enabled": False,
+    "network.connectivity-service.enabled": False,
+    "network.http.prompt-temp-redirect": False,
+    "network.manage-offline-status": False,
+    "network.sntp.pools": "%(server)s",
+    "permissions.isolateBy.userContext": True,
+    "places.semanticHistory.featureGate": False,
+    "privacy.trackingprotection.enabled": False,
+    "privacy.trackingprotection.pbmode.enabled": False,
+    "remote.prefs.recommended.applied": True,
+    "security.certerrors.mitm.priming.enabled": False,
+    "security.fileuri.strict_origin_policy": False,
+    "security.notification_enable_delay": 0,
+    "security.remote_settings.intermediates.enabled": False,
+    "security.webauthn.related_origin_requests_mode": 1,
+    "services.settings.loglevel": "off",
+    "services.settings.server": "data:,#remote-settings-dummy/v1",
+    "signon.autofillForms": False,
+    "signon.management.page.breach-alerts.enabled": False,
+    "signon.management.page.vulnerable-passwords.enabled": False,
+    "signon.rememberSignons": False,
+    "startup.homepage_welcome_url": "about:blank",
+    "startup.homepage_welcome_url.additional": "",
+    "telemetry.fog.test.localhost_port": -1,
+    "termsofuse.bypassNotification": True,
+    "threads.lower_mainthread_priority_in_background.enabled": False,
+    "toolkit.startup.max_resumed_crashes": -1,
+    "toolkit.telemetry.server": "https://%(server)s/telemetry-dummy/",
+    "widget.windows.window_occlusion_tracking.enabled": False,
+}
+
+
+def pref_lines(values):
+    return {f'user_pref("{key}", {json.dumps(value)});' for key, value in values.items()}
+
+
+def replace_prefs(path, original, lines):
+    content = "".join(lines)
+    if content == original:
+        return
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:
+        out.write(content)
     os.replace(out.name, path)
+
+
+def prepare_profile(profile, tabs=False):
+    profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+    startup = profile / "user.js"
+    saved = profile / "prefs.js"
+    original = startup.read_text() if startup.exists() else ""
+    entries = set(original.splitlines())
+    needs_style = tabs and STYLESHEET not in entries
+    legacy = set()
+    if ('user_pref("browser.startup.page", 0);' in entries and
+            'user_pref("network.trr.mode", 5);' in entries):
+        legacy = pref_lines(OLD_STARTUP)
+        locale = re.search(r'^user_pref\("intl\.locale\.requested", "([A-Za-z0-9-]+)"\);$', original, re.M)
+        if locale:
+            lang = locale[1]
+            legacy.update(pref_lines({
+                "intl.locale.requested": lang,
+                "intl.accept_languages": ",".join(dict.fromkeys([lang, lang.split("-")[0]])),
+            }))
+        legacy.intersection_update(entries)
+
+    # Update prefs.js before removing the old startup entries, so a failed
+    # migration can safely run again. Never replace the Firefox profile.
+    if saved.exists() and (legacy or needs_style):
+        content = saved.read_text()
+        obsolete = legacy.copy()
+        if 'user_pref("remote.prefs.recommended.applied", true);' in content:
+            obsolete.update(pref_lines(OLD_AUTOMATION))
+        if tabs:
+            # Old profiles may have only this stale system-extension restriction.
+            obsolete.add('user_pref("extensions.enabledScopes", 5);')
+            # Firefox skips system extension discovery if it already scanned
+            # this build. Expire just that cache key once on upgrade.
+            obsolete.update(line for line in content.splitlines()
+                            if line.startswith('user_pref("extensions.lastAppBuildId",'))
+        replace_prefs(saved, content, [line for line in content.splitlines(keepends=True)
+                                       if line.strip() not in obsolete])
+
+    lines = [line for line in original.splitlines(keepends=True) if line.strip() not in legacy]
+    if needs_style:
+        if lines and not lines[-1].endswith("\n"):
+            lines.append("\n")
+        lines.append(STYLESHEET + "\n")
+    replace_prefs(startup, original, lines)
 
 
 def clean_environment(env=None):
@@ -273,7 +396,6 @@ def serve_account_browser(browser_only, tabs=False):
     browser = shutil.which("firefox-esr")
     if not browser:
         return 1
-    lang = resolve_language(os.environ, str(runtime))
     env = clean_environment()
     env.pop("CLAUDE_CONFIG_DIR", None)
     flags = browser_flags(profile)
@@ -281,7 +403,15 @@ def serve_account_browser(browser_only, tabs=False):
     if tabs:
         # Only the opener can submit a saved login URL. It stays off argv and
         # never enters the display's tab stream.
-        save_language_prefs(profile, lang, tabs=True)
+        prepare_profile(profile, tabs=True)
+        hosts = Path.home() / ".mozilla/native-messaging-hosts"
+        hosts.mkdir(mode=0o700, parents=True, exist_ok=True)
+        manifest = hosts / "desktop.tabs.json"
+        manifest.write_text(json.dumps({
+            "name": "desktop.tabs", "description": "Tab controls", "type": "stdio",
+            "path": str(Path(__file__).resolve().with_name("tab-host.mjs")),
+            "allowed_extensions": ["tabs@desktop.local"],
+        }))
         controller = subprocess.Popen(
             ["/usr/bin/node", str(Path(__file__).with_name("account-tabs.mjs")),
              "browser" if browser_only else "desktop"],
@@ -301,7 +431,7 @@ def serve_account_browser(browser_only, tabs=False):
             return
         children = [child for child in children if child.poll() is None]
         if not children:
-            save_language_prefs(profile, lang)
+            prepare_profile(profile)
         elif not address and browser_only:
             return
         child = subprocess.Popen(
@@ -417,13 +547,12 @@ def main(address):
     if not browser:
         return 1
     temporary = os.environ["XDG_RUNTIME_DIR"]
-    lang = resolve_language(os.environ, temporary)
     env = clean_environment(os.environ)
     regular = firefox_profile()
     if Path(temporary, "account-browser").is_file():
         return send_account_address(Path(temporary, "account-browser.sock"), address)
     try:
-        save_language_prefs(regular, lang)
+        prepare_profile(regular)
     except OSError:
         pass
     os.execve(browser, [browser, *browser_flags(regular), address], env)
