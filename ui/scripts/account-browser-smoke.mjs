@@ -99,7 +99,7 @@ try {
   const accountPage = page.getByRole("main", { name: "Claude 账号管理", exact: true });
   const navigation = page.getByRole("navigation", { name: "主导航" });
   await navigation.getByRole("button", { name: "打开浏览器", exact: true }).waitFor();
-  assert.equal(await navigation.getByRole("button", { name: "账号浏览器", exact: true }).count(), 0);
+  assert.equal(await navigation.getByRole("button", { name: "浏览器", exact: true }).count(), 0);
   const desktopToggle = navigation.getByRole("button", { name: "Claude Desktop", exact: true });
   const accounts = navigation.getByRole("button", { name: "Claude 账号管理", exact: true });
   const createButtons = navigation.getByRole("button", { name: /新建浏览器|新建 Desktop/ });
@@ -113,6 +113,19 @@ try {
     if (process.env.CAGE_TEST_CAPTURE) await accountPage.screenshot({ path: process.env.CAGE_TEST_CAPTURE });
     await accountPage.getByRole("button", { name: "登录 Claude", exact: true }).click();
   }
+  // An upgrade must not require creating or selecting an account to read old history.
+  state.history = [{ id: "old", title: "升级前访问的网页", url: "https://example.org/old", lastVisitTime: Date.now(), visitCount: 1 }];
+  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).press("Shift+F10");
+  await page.getByRole("menuitem", { name: "默认浏览器", exact: true }).click({ timeout: 4000 });
+  await page.getByRole("button", { name: "浏览器菜单" }).click({ timeout: 4000 });
+  await page.getByRole("menuitem", { name: "浏览历史" }).click({ timeout: 4000 });
+  const history = page.getByRole("dialog", { name: "浏览历史" });
+  await history.getByText("升级前访问的网页").waitFor({ timeout: 4000 });
+  await history.getByRole("button", { name: "关闭浏览历史" }).click();
+  assert.deepEqual(created, []);
+  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).click();
+  await accountPage.waitFor({timeout: 4000});
+  assert.deepEqual(created, []);
   await addAccount(browserInstance.label);
 
   const pane = page.getByRole("region", { name: "#01 研发" });
@@ -124,7 +137,7 @@ try {
     assert.equal(await region.locator("header, .desktop-toolbar-rail").count(), 0);
   }
   await checkBrowserArea(pane);
-  const dropdown = navigation.getByRole("button", { name: "账号浏览器", exact: true });
+  const dropdown = navigation.getByRole("button", { name: "浏览器", exact: true });
   assert.equal(await dropdown.count(), 0);
   assert.equal(await desktopToggle.getAttribute("aria-expanded"), null);
   const browserList = navigation.locator(".browser-nav");
@@ -190,6 +203,7 @@ try {
   const bounds = await menu.boundingBox();
   assert(Math.abs(navBox.x - bounds.x) < 1 && Math.abs(navBox.width - bounds.width) < 1);
   assert.equal(await menu.getByRole("menuitem", { name: /重命名|删除实例|打开 claude/ }).count(), 0);
+  assert.equal(await menu.getByRole("menuitem", { name: "默认浏览器" }).count(), 1);
   if (process.env.BROWSER_MENU_CAPTURE) await page.screenshot({ animations: "disabled", path: process.env.BROWSER_MENU_CAPTURE, clip: { x: 0, y: 0, width: Math.ceil(navBox.x + navBox.width + 14), height: Math.ceil(bounds.y + bounds.height + 44) } });
 
   assert.deepEqual(await row.boundingBox(), rowBox);
@@ -232,7 +246,8 @@ try {
   await checkBrowserArea(pane);
   state.terminals.push({ id: "parallel", kind: "claude-login", background_login: true,
     claude_account_id: second.account_id, browser_instance_id: second.id });
-  const openMail = () => choose("默认浏览器");
+  // Closing a legacy display returns to the earlier email tab.
+  const openMail = () => page.evaluate(() => window.cageWorkbenchAction("closeTab"));
   await openMail();
   const back = page.getByRole("button", { name: "返回登录窗口" });
   await back.click({ timeout: 5000 });

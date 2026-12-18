@@ -64,6 +64,7 @@ import { DesktopPanes, browserDisplayKey, useAccountDesktops, usePreviousBrowser
 import {
   CLAUDE_DESKTOP_UPDATE_CONFIRM,
   activeDesktopPaneID,
+  accountBrowsers,
   loginDestination,
   claudeDesktopUpdateEventAction,
   desktopTitle,
@@ -811,7 +812,21 @@ function App() {
     }
     return result;
   };
-  const newPage = () => openBrowserPage();
+  const sendTabCommand = detail => !window.dispatchEvent(new CustomEvent("browser-tab-command", { detail, cancelable: true }));
+  const newPage = async () => {
+    if (sendTabCommand("newTab")) return;
+    if (!status?.account_desktops_supported || browserVisible) return openBrowserPage();
+    const catalog = accountDesktops.catalog || await accountDesktops.refresh();
+    if (!catalog) return;
+    const choices = accountBrowsers(catalog);
+    const owner = accountDesktops.panes.find(pane => pane.id === activeDesktopID)?.account_id;
+    const target = owner ? choices.find(item => item.account_id === owner) : choices.length === 1 && choices[0];
+    if (!target) {
+      setManagementPage("claude-accounts");
+      return;
+    }
+    return accountDesktops.act(target, target.running ? "browser-new" : "browser");
+  };
   const showBrowserResult = result => {
     if (!result?.id) return;
     browserDismissed.current = false;
@@ -848,7 +863,7 @@ function App() {
       ) ||
       tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
       tabs.find((t) => t.kind !== "terminal");
-    return tab ? select(tab.id) : newPage();
+    return tab ? select(tab.id) : openBrowserPage();
   };
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (!path) { setProjectDialog({}); return; }
@@ -902,8 +917,7 @@ function App() {
     const existing = accountDesktops.catalog?.instances?.find(item =>
       item.browser_profile && item.account_id === (profile.account_id || profile.id));
     if (existing) return accountDesktops.selectBrowser(existing);
-    const entry = await api("/claude-account-browsers", { account_id: profile.id });
-    return accountDesktops.act(entry, "browser");
+    return accountDesktops.act({ id: profile.account_id || profile.id, unassigned: true }, "browser");
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
   const authorizeAccount = async (id, browserProfile = false) => {
@@ -1819,7 +1833,7 @@ function App() {
           rename
         )
           document.dispatchEvent(new Event("cage-close-modal"));
-        else if (desktopOpen) setDesktopOpen(false);
+        else if (desktopOpen) { if (!sendTabCommand("closeTab")) setDesktopOpen(false); }
         else if (current) await closeTab(current);
       }
       if (command === "quit") {
@@ -2334,13 +2348,14 @@ function App() {
             onProjectSelect={setSelectedProject}
             onNewTerminal={newTerminal}
             terminalMenuAt={terminalMenuAt}
-            onBrowser={openBrowser}
+            onDefaultBrowser={status.account_desktops_supported ? openBrowser : undefined}
+            onBrowser={status.account_desktops_supported ? () => setManagementPage("claude-accounts") : openBrowser}
             onTailscale={() => {
               setManagementPage("tailscale");
               if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
             }}
             desktopOpen={!managementPage && desktopOpen}
-            onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
+            onClaudeWeb={status.account_desktops_supported ? undefined : () => openBrowserPage("https://claude.ai/")}
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
@@ -2456,6 +2471,7 @@ function App() {
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
               model={accountDesktops}
+              browserHome={settings?.browser_home_url}
               ready={Boolean(status.ready)}
               visible={desktopOpen && !settingsOpen && !managementPage}
               windowVisible={windowVisible}

@@ -254,6 +254,17 @@ func TestDesktopInstanceResizeHTTP(t *testing.T) {
 	}
 }
 
+func TestDesktopBrowserControlsFollowTheRunningDisplay(t *testing.T) {
+	for _, scale := range []string{"", " 1.5", " 2"} {
+		old, ok := accountDesktopCredentials([]byte("abcd12341" + scale))
+		next, valid := accountDesktopCredentials([]byte("abcd12341" + scale + " tabs"))
+		if !ok || !valid || old["browser_tabs"] == true || next["browser_tabs"] != true ||
+			old["display_scale"] != next["display_scale"] || old["dynamic_scale"] != next["dynamic_scale"] {
+			t.Fatalf("browser controls or density mismatch for %q", scale)
+		}
+	}
+}
+
 func TestDesktopInstanceCredentialsReportDensity(t *testing.T) {
 	for _, tc := range []struct {
 		output  string

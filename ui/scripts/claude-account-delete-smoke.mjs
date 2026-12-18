@@ -55,7 +55,7 @@ try {
     supported: true, accounts: profiles, redirects: {},
     instances: profiles.map(profile => ({
       id: profile.desktop_instance_id || profile.id, account_id: profile.id,
-      number: profile.number, label: "旧桌面名", browser_label: "旧浏览器名", browser_profile: true,
+      number: profile.number, label: "旧桌面名", browser_label: "旧浏览器名", browser_profile: profile.id !== idB,
     })),
   }}));
   state.terminals = [
@@ -110,7 +110,7 @@ try {
   await page.getByRole("main", { name: "Claude 账号管理", exact: true }).waitFor();
 
   const nav = page.getByRole("navigation", { name: "主导航" });
-  const browserGroup = nav.getByRole("button", { name: "账号浏览器", exact: true });
+  const browserGroup = nav.getByRole("button", { name: "浏览器", exact: true });
   const desktopGroup = nav.getByRole("button", { name: "Claude Desktop", exact: true });
   const expandGroups = async () => {
     for (const group of [browserGroup, desktopGroup]) {
@@ -118,6 +118,8 @@ try {
     }
   };
   await expandGroups();
+  // An existing account without any display must still appear in the browser list.
+  assert.equal(await nav.getByRole("button", { name: "打开 claude.ai · #02 personal@example.test" }).count(), 1);
   const draftShortcut = nav.getByRole("button", { name: "打开 claude.ai · #03 未完成草稿" });
   await draftShortcut.waitFor();
 

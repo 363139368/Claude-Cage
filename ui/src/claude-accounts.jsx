@@ -444,7 +444,7 @@ function ProfileCard({ accountBrowsers, profile, index, total, reorderable, drag
     <div className="claude-profile-actions">
       {accountBrowsers && <button className="quiet-button" disabled={busy || !!environment}
         onClick={() => perform(() => openAccountBrowser(profile))}>
-        <Globe2 size={14} />{tr("打开账号浏览器")}
+        <Globe2 size={14} />{tr("打开浏览器")}
       </button>}
       {accountBrowsers && <button className="quiet-button" disabled={busy || !!environment}
         onClick={() => perform(() => openAccountDesktop(profile))}>

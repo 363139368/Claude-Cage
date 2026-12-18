@@ -8,6 +8,18 @@ export function accountInstance(item, accounts) {
   return owner?.label ? { ...item, label: owner.label } : item;
 }
 
+// A legacy account may not have a browser directory yet. Resolve its real
+// display through the registry on first use, never by guessing a display ID.
+export function accountBrowsers(catalog) {
+  const bound = (catalog?.instances || []).filter(item => item.browser_profile);
+  const accounts = catalog?.accounts || [];
+  const byOwner = new Map(bound.map(item => [item.account_id, item]));
+  const rows = accounts.map(owner => byOwner.get(owner.id) ||
+    { ...owner, account_id: owner.id, running: false, unassigned: true });
+  const registered = new Set(accounts.map(owner => owner.id));
+  return rows.concat(bound.filter(item => !registered.has(item.account_id)));
+}
+
 export function addDesktopBeside(panes, account, defaultEntry) {
   const current = panes.length ? panes : defaultEntry ? [defaultEntry] : [];
   if (current.some((pane) => pane.id === account.id)) return current;
