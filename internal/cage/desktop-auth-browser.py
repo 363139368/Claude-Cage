@@ -127,6 +127,9 @@ def save_language_prefs(profile_dir, lang, tabs=False):
         "media.peerconnection.enabled": False,
     }
     if tabs:
+        # BiDi's test focus allows background windows to retain focus. GTK
+        # then misses the editable field and IBus never sees the real caret.
+        prefs["focusmanager.testmode"] = False
         prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = True
         prefs["browser.tabs.closeWindowWithLastTab"] = False
         prefs["browser.tabs.warnOnClose"] = False

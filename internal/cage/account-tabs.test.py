@@ -23,7 +23,13 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
-        self.wfile.write(("<title>Sample " + self.path[1:] + "</title><body style=background:#123456>ok").encode())
+        if self.path == "/input":
+            self.wfile.write(b"""<title>Input</title><input autofocus><input type=password>
+                <script>let pastes=0; onpaste=()=>pastes++;
+                oninput=()=>document.title=Array.from(document.querySelectorAll("input"),
+                    field=>field.value.length).join("-")+"-"+pastes;</script>""")
+        else:
+            self.wfile.write(("<title>Sample " + self.path[1:] + "</title><body style=background:#123456>ok").encode())
 
 
 class BrowserControls(unittest.TestCase):
@@ -150,6 +156,52 @@ class BrowserControls(unittest.TestCase):
 
     def test_shared_desktop(self):
         self.exercise("start")
+
+    @unittest.skipUnless(Path("/usr/local/libexec/input-session").is_file(), "requires installed IBus bridge")
+    def test_account_input(self):
+        env = dict(os.environ, HOME=str(self.runtime), XDG_RUNTIME_DIR=str(self.runtime))
+        opener = Path(__file__).with_name("desktop-auth-browser.py")
+        process = subprocess.Popen(["/usr/local/libexec/input-session", sys.executable, "-I",
+                                    str(opener), "--serve-tabs", "browser"], env=env)
+        def request(**message):
+            return json.loads(subprocess.check_output(
+                ["/usr/local/libexec/native-input", "--request"], env=env, timeout=4,
+                text=True, input=json.dumps(message) + "\n"))
+
+        def wait_for_title(prefix):
+            for _ in range(100):
+                title = subprocess.check_output(["xdotool", "getactivewindow", "getwindowname"], text=True)
+                if title.startswith(prefix):
+                    return
+                time.sleep(.05)
+            self.fail(f"expected {prefix}, got {title}")
+
+        try:
+            for _ in range(100):
+                if (self.runtime / "account-browser.sock").exists():
+                    break
+                time.sleep(.05)
+            self.open(self.url + "/input")
+            wait_for_title("Input")
+            for _ in range(12):
+                state = request(mode="status")
+                if state["available"] and state.get("rect") and state["rect"][3] > 0:
+                    break
+            else:
+                self.fail("Firefox did not expose its editable caret to the account input method")
+            session = "a" * 32
+            self.assertTrue(request(mode="begin", context=state["context"], session=session, sequence=0)["available"])
+            self.assertTrue(request(mode="update", text="zh", session=session, sequence=1)["available"])
+            self.assertTrue(request(mode="commit", text="中文", session=session, sequence=2)["available"])
+            wait_for_title("2-0-0")
+            subprocess.run(["xdotool", "key", "Tab"], check=True)
+            subprocess.run(["xdotool", "type", "a@b."], check=True)
+            wait_for_title("2-4-0")
+            self.assertFalse(request(mode="status")["available"], "password must not expose preedit")
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
+        self.assertFalse((self.runtime / ".cache/input-method/input.sock").exists())
 
 
 if __name__ == "__main__":
