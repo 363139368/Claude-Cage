@@ -248,7 +248,6 @@ fi
 desktop_lang=""
 if [[ "$browser_lang" =~ ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$ ]]; then
   desktop_lang="$browser_lang"
-  printf '%s\n' "$desktop_lang" > "$XDG_RUNTIME_DIR/browser-language"
 fi
 unset browser_lang
 dbus-update-activation-environment DISPLAY XAUTHORITY HOME XDG_RUNTIME_DIR TZ LANG LC_ALL

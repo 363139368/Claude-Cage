@@ -23,6 +23,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         if self.path == "/retry?code=private-value":
             self.server.retried.set()
         if self.path == "/one":
+            self.server.session_preserved = "session=fixture" in self.headers.get("Cookie", "")
             self.server.login_started.set()
             self.server.login_release.wait(12)
         if self.path == "/slow":
@@ -30,6 +31,8 @@ class Page(http.server.BaseHTTPRequestHandler):
             self.server.release.wait(12)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
+        if self.path == "/seed":
+            self.send_header("Set-Cookie", "session=fixture; Max-Age=600; Path=/; HttpOnly")
         self.end_headers()
         if self.path == "/input":
             self.wfile.write(b"""<title>Input</title><input autofocus><input type=password>
@@ -43,6 +46,7 @@ class Page(http.server.BaseHTTPRequestHandler):
 class BrowserControls(unittest.TestCase):
     def setUp(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        self.site = server
         self.login_started = server.login_started = threading.Event()
         self.login_release = server.login_release = threading.Event()
         self.addCleanup(self.login_release.set)
@@ -102,15 +106,26 @@ class BrowserControls(unittest.TestCase):
 
     def exercise(self, mode):
         opener = Path(__file__).with_name("desktop-auth-browser.py")
+        env = dict(os.environ, HOME=str(self.runtime), XDG_RUNTIME_DIR=str(self.runtime))
+        profile = self.runtime / ".mozilla/firefox/default"
         if mode == "browser":
             # Existing accounts opened under WebDriver can retain this scope
             # after an upgrade. New profiles don't reproduce that failure.
-            profile = self.runtime / ".mozilla/firefox/default"
             profile.mkdir(parents=True)
             (profile / "prefs.js").write_text('user_pref("extensions.enabledScopes", 5);\n')
+            (profile / "user.js").write_text(
+                'user_pref("browser.startup.page", 0);\n'
+                'user_pref("network.trr.mode", 5);\n'
+                'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n')
+            # Populate Firefox's add-on cache and a persistent site session
+            # before testing an upgrade with the system extension enabled.
+            subprocess.run(["firefox-esr", "--headless", "--no-remote", "--profile", str(profile),
+                            "--screenshot", str(self.runtime / "seed.png"), self.url + "/seed"],
+                           env=env, check=True, timeout=20)
+            self.assertTrue((profile / "extensions.json").is_file())
         process = subprocess.Popen(
             [sys.executable, "-I", str(opener), "--serve-tabs", mode],
-            env=dict(os.environ, HOME=str(self.runtime), XDG_RUNTIME_DIR=str(self.runtime)),
+            env=env,
         )
         try:
             for _ in range(100):
@@ -118,7 +133,10 @@ class BrowserControls(unittest.TestCase):
                     break
                 time.sleep(0.05)
             self.open(self.url + "/one")
+            self.assertEqual((profile / "user.js").read_text(),
+                             'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);\n')
             self.assertTrue(self.login_started.wait(2))
+            self.assertEqual(self.site.session_preserved, mode == "browser")
             with socket.socket(socket.AF_UNIX) as self.viewer:
                 self.viewer.settimeout(8)
                 self.viewer.connect(str(self.runtime / "tabs.sock"))
