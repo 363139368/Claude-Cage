@@ -17,6 +17,9 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/one":
+            self.server.login_started.set()
+            self.server.login_release.wait(12)
         if self.path == "/slow":
             self.server.requested.set()
             self.server.release.wait(12)
@@ -35,6 +38,9 @@ class Page(http.server.BaseHTTPRequestHandler):
 class BrowserControls(unittest.TestCase):
     def setUp(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        self.login_started = server.login_started = threading.Event()
+        self.login_release = server.login_release = threading.Event()
+        self.addCleanup(self.login_release.set)
         self.requested = server.requested = threading.Event()
         self.release = server.release = threading.Event()
         self.addCleanup(self.release.set)
@@ -101,19 +107,23 @@ class BrowserControls(unittest.TestCase):
                     break
                 time.sleep(0.05)
             self.open(self.url + "/one")
+            self.assertTrue(self.login_started.wait(2))
             with socket.socket(socket.AF_UNIX) as self.viewer:
                 self.viewer.settimeout(8)
                 self.viewer.connect(str(self.runtime / "tabs.sock"))
                 with self.viewer.makefile(encoding="utf8") as self.stream:
-                    initial = self.wait(lambda _, tab: tab.get("title") == "Sample one")
-                    self.check_viewport()
+                    # Until headers arrive the first login tab can still be
+                    # reported as about:newtab. Delayed home must not replace it.
+                    initial = self.wait(lambda _, tab: "id" in tab)
                     first = initial["active"]
                     self.command("home", first, self.url + "/wrong")
                     self.command("new", url=self.url + "/two")
                     second = self.wait(lambda _, tab: tab.get("title") == "Sample two")["active"]
                     self.assertNotEqual(first, second)
+                    self.login_release.set()
                     self.command("select", first)
-                    self.wait(lambda _, tab: tab.get("id") == first)
+                    self.wait(lambda _, tab: tab.get("id") == first and tab.get("title") == "Sample one")
+                    self.check_viewport()
                     self.command("navigate", first, self.url + "/three")
                     self.wait(lambda _, tab: tab.get("title") == "Sample three")
                     self.command("back", first)

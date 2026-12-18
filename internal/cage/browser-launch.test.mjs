@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import { defaultBrowserExecutable } from "./browser-launch.mjs";
 import { prepareFirefox, Firefox } from "./firefox.mjs";
 
@@ -27,6 +28,19 @@ test("Firefox startup preserves saved profiles and applies the selected language
 test("failed Firefox startup releases control ports without trying other engines", async () => {
   for (let i = 0; i < 22; i++)
     await assert.rejects(Firefox.start(join(tmpdir(), "unavailable-firefox"), []), { code: "ENOENT" });
+});
+
+test("a login callback title is always paired with the URL used to redact it", async () => {
+  const browser = new Firefox();
+  const url = "http://127.0.0.1/callback?code=private-value";
+  // The tab tree was read before navigation committed. The document changed
+  // before the viewer could read its title.
+  browser.evaluate = async (_, expression) => runInNewContext(expression, {
+    document: { title: "Callback code=private-value", URL: url, visibilityState: "visible" },
+    window: {},
+  });
+  const info = await browser.info({ targetId: "login", url: "about:blank" });
+  assert.equal(info.url, url);
 });
 
 test("only a matching account tab can acknowledge navigation before the response", async () => {

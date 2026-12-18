@@ -16,6 +16,7 @@ const socket = join(process.env.XDG_RUNTIME_DIR, "tabs.sock");
 const display = Number(/^:(\d+)$/.exec(process.env.DISPLAY)?.[1]);
 if (!Number.isInteger(display) || display >= 100) throw new Error("Invalid display");
 const viewers = new Set();
+const navigated = new Set();
 const run = promisify(execFile);
 let browser, active, timer, watch, closing, queue = Promise.resolve();
 let foreground = only;
@@ -112,12 +113,16 @@ async function open(raw) {
     current.closed.then(() => {
       if (current !== browser) return;
       browser = null;
+      navigated.clear();
       minimized = null;
       if (only) void shutdown();
       else refresh();
     });
     current.onSignal = (method, p) => {
       if (method === "browsingContext.contextCreated" && p.parent === null) active = p.context;
+      // The tree can still show about:newtab until the first HTTP response.
+      if (method === "browsingContext.navigationStarted" && /^https?:/.test(p.url)) navigated.add(p.context);
+      if (method === "browsingContext.contextDestroyed") navigated.delete(p.context);
       if (method.startsWith("browsingContext.")) refresh();
     };
     active = (await current.tree())[0]?.targetId;
@@ -158,7 +163,7 @@ async function command({ action, id, url }) {
   const tab = (await browser.tree()).find(item => item.targetId === id);
   if (!tab) throw new Error();
   // A delayed first frame must not replace a login or a user navigation.
-  if (action === "home" && (tab.url !== pages.new || id !== active)) return;
+  if (action === "home" && (tab.url !== pages.new || id !== active || navigated.has(id))) return;
   if (Object.hasOwn(pages, action)) return openBuiltin(action);
   switch (action) {
     case "select":

@@ -255,9 +255,11 @@ export class Firefox {
     return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
   }
   async info(tab) {
+    // A navigation can commit after getTree. Read the title and URL from
+    // the same document so login redaction applies to the right title.
     const meta = await this.evaluate(
       tab.targetId,
-      '({title:document.title,visible:document.visibilityState==="visible",back:window.navigation?.canGoBack,forward:window.navigation?.canGoForward})',
+      '({url:document.URL,title:document.title,visible:document.visibilityState==="visible",back:window.navigation?.canGoBack,forward:window.navigation?.canGoForward})',
       1800,
     ).catch(() => ({}));
     return { ...tab, ...meta };
