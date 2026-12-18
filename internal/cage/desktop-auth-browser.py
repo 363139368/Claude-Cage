@@ -127,8 +127,15 @@ def save_language_prefs(profile_dir, lang, tabs=False):
         "media.peerconnection.enabled": False,
     }
     if tabs:
-        # Scan Debian's system extension directory on existing profiles too.
-        prefs["extensions.startupScanScopes"] = 8
+        # WebDriver can leave enabledScopes=5 in an existing profile.
+        # Keep its other scopes, adding only Firefox's SCOPE_SYSTEM bit.
+        system_scope = 8
+        prefs["extensions.startupScanScopes"] = system_scope
+        for source in (profile_dir / "prefs.js", profile_dir / "user.js"):
+            if source.is_file():
+                for match in re.finditer(r'^user_pref\("extensions\.enabledScopes",\s*(\d+)\);',
+                                         source.read_text(), re.MULTILINE):
+                    prefs["extensions.enabledScopes"] = int(match[1]) | system_scope
         prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = True
         prefs["browser.tabs.closeWindowWithLastTab"] = False
         prefs["browser.tabs.warnOnClose"] = False

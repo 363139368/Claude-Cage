@@ -102,6 +102,12 @@ class BrowserControls(unittest.TestCase):
 
     def exercise(self, mode):
         opener = Path(__file__).with_name("desktop-auth-browser.py")
+        if mode == "browser":
+            # Existing accounts opened under WebDriver can retain this scope
+            # after an upgrade. New profiles don't reproduce that failure.
+            profile = self.runtime / ".mozilla/firefox/default"
+            profile.mkdir(parents=True)
+            (profile / "prefs.js").write_text('user_pref("extensions.enabledScopes", 5);\n')
         process = subprocess.Popen(
             [sys.executable, "-I", str(opener), "--serve-tabs", mode],
             env=dict(os.environ, HOME=str(self.runtime), XDG_RUNTIME_DIR=str(self.runtime)),
