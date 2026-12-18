@@ -17,12 +17,13 @@ const detected = { email: "detected@example.invalid", identity: "fixture", organ
 const detectionError = "读取 detected@example.invalid 的登录失败";
 const desktops = {
   supported: true, redirects: {}, default_removed: false,
-  accounts: [{ id: "a".repeat(24), number: 1, label: "Private desk one" }],
+  accounts: [{ id: "a".repeat(24), number: 1, label: "Private desk one" },
+    { id: "d".repeat(24), number: 3, label: "Private browser" }],
   instances: [
     { id: "default", number: 0, label: "默认 Desktop", running: false },
     { id: "b".repeat(24), account_id: "a".repeat(24), number: 1, label: "Private desk one", running: false },
     { id: "c".repeat(24), number: 2, label: "private-two@example.invalid", running: false },
-    { id: "d".repeat(24), number: 3, label: "Private browser", running: true,
+    { id: "d".repeat(24), account_id: "d".repeat(24), number: 3, label: "Private browser", running: true,
       browser_standalone: true, browser_profile: true, browser_only: true },
   ],
 };
@@ -143,7 +144,8 @@ try {
   assert.deepEqual(await rowLabels.allTextContents(), ["Private desk one", "private-two@example.invalid"]);
 
   // Closing a running browser keeps the account and follows the privacy switch.
-  const browsers = page.getByRole("button", { name: "打开浏览器", exact: true });
+  await page.getByRole("button", { name: "浏览器", exact: true }).click();
+  const browsers = page.getByRole("button", { name: "#03 Private browser", exact: true });
   await browsers.press("Shift+F10");
   await page.getByRole("menuitem", { name: "关闭实例" }).click();
   await page.getByRole("dialog", { name: "关闭 #03 Private browser？" }).waitFor();

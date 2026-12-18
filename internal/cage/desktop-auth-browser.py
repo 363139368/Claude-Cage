@@ -111,7 +111,7 @@ def firefox_profile():
     return Path.home() / ".mozilla/firefox/default"
 
 
-def save_language_prefs(profile_dir, lang):
+def save_language_prefs(profile_dir, lang, tabs=False):
     profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     prefs = {
         "intl.accept_languages": ",".join(dict.fromkeys([lang, lang.split("-")[0]])),
@@ -126,6 +126,10 @@ def save_language_prefs(profile_dir, lang):
         "network.http.http3.enable": False,
         "media.peerconnection.enabled": False,
     }
+    if tabs:
+        prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = True
+        prefs["browser.tabs.closeWindowWithLastTab"] = False
+        prefs["browser.tabs.warnOnClose"] = False
     # Keep unrelated user preferences, including any existing user.js entries.
     path = profile_dir / "user.js"
     existing = path.read_text() if path.exists() else ""
@@ -178,7 +182,7 @@ MAX_ADDRESS = 8192
 def browser_address(address):
     if len(address.encode("utf-8")) > MAX_ADDRESS or any(c.isspace() or ord(c) < 32 for c in address):
         raise ValueError("invalid browser address")
-    if address in ("", "about:blank"):
+    if address in ("", "about:blank", "about:newtab"):
         return address
     url = urlsplit(address)
     if url.scheme not in ("http", "https") or not url.hostname or url.username is not None or url.password is not None:
@@ -261,7 +265,7 @@ def close_browser_windows(children):
         pass
 
 
-def serve_account_browser(browser_only):
+def serve_account_browser(browser_only, tabs=False):
     # This process inherits the selected Desktop display, keyring and network
     # namespace. Only its workspace user can reach this filesystem socket.
     runtime = Path(os.environ["XDG_RUNTIME_DIR"])
@@ -274,10 +278,27 @@ def serve_account_browser(browser_only):
     env.pop("CLAUDE_CONFIG_DIR", None)
     flags = browser_flags(profile)
     children = []
+    if tabs:
+        # Only the opener can submit a saved login URL. It stays off argv and
+        # never enters the display's tab stream.
+        save_language_prefs(profile, lang, tabs=True)
+        controller = subprocess.Popen(
+            ["/usr/bin/node", str(Path(__file__).with_name("account-tabs.mjs")),
+             "browser" if browser_only else "desktop"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+        )
+        children.append(controller)
 
     def open_address(address):
         nonlocal children
         address = browser_address(address)
+        if tabs:
+            import select
+            controller.stdin.write((json.dumps(address) + "\n").encode())
+            controller.stdin.flush()
+            if not select.select([controller.stdout], [], [], 20)[0] or controller.stdout.readline() != b"1\n":
+                raise OSError("browser could not open the page")
+            return
         children = [child for child in children if child.poll() is None]
         if not children:
             save_language_prefs(profile, lang)
@@ -339,7 +360,7 @@ def serve_account_browser(browser_only):
             signal.signal(signal.SIGTERM, stop)
             if browser_only:
                 open_address("")
-            while not browser_only or any(child.poll() is None for child in children):
+            while (not tabs and not browser_only) or any(child.poll() is None for child in children):
                 for key, (_, deadline) in list(pending.items()):
                     if deadline <= time.monotonic():
                         del pending[key]
@@ -362,7 +383,10 @@ def serve_account_browser(browser_only):
             running = [child for child in children if child.poll() is None]
             if running:
                 try:
-                    close_browser_windows(running)
+                    if tabs:
+                        controller.stdin.close()
+                    else:
+                        close_browser_windows(running)
                     deadline = time.monotonic() + 3
                     for child in running:
                         child.wait(timeout=max(0, deadline - time.monotonic()))
@@ -408,8 +432,8 @@ def main(address):
 if __name__ == "__main__":
     try:
         args = sys.argv[1:]
-        if len(args) == 2 and args[0] == "--serve" and args[1] in ("browser", "start"):
-            sys.exit(serve_account_browser(args[1] == "browser"))
+        if len(args) == 2 and args[0] in ("--serve", "--serve-tabs") and args[1] in ("browser", "start"):
+            sys.exit(serve_account_browser(args[1] == "browser", args[0] == "--serve-tabs"))
         if args and args[0] == "--account-id":
             result = account_opener(args[1:])
             if result == 1:

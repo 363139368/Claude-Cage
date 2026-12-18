@@ -48,8 +48,8 @@ func (s *Server) accountNetworksSupported() bool { return false }
 
 func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 	id, action := r.PathValue("id"), r.PathValue("action")
-	browser := action == "browser" || action == "browser-claude" || action == "browser-resume"
-	if !validClaudeID(id) || !(r.Method == "GET" && (action == "vnc" || action == "vnc-credentials" || action == "clipboard" || action == "input") || r.Method == "POST" && (action == "start" || action == "stop" || action == "resize" || browser)) {
+	browser := action == "browser" || action == "browser-new" || action == "browser-claude" || action == "browser-resume"
+	if !validClaudeID(id) || !(r.Method == "GET" && (action == "browser-tabs" || action == "vnc" || action == "vnc-credentials" || action == "clipboard" || action == "input") || r.Method == "POST" && (action == "start" || action == "stop" || action == "resize" || browser)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -87,6 +87,14 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 	}
 	run := "/run/desktop-" + id
 	switch action {
+	case "browser-tabs":
+		owner := list.displayOwner(id)
+		if owner == nil || !owner.hasBrowser() || owner.BrowserInstanceID != id {
+			http.NotFound(w, r)
+			return
+		}
+		s.streamDesktopSocket(w, r, run+"/tabs.sock")
+		return
 	case "input":
 		// The private HOME is chosen from the authorized instance, never from
 		// input text. Its IBus socket is outside the service's private /tmp.
@@ -104,7 +112,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		// A session with a settings manager renders at the density its viewer
 		// names. One started by an earlier version keeps 96 DPI: its viewer
 		// sizes the display in CSS pixels.
-		b, err := s.guestQuick(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' %s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi`)
+		b, err := s.guestQuick(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' %s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi; if test -S `+run+`/tabs.sock; then printf " tabs"; fi`)
 		reply, ok := accountDesktopCredentials(b)
 		if err != nil || !ok {
 			http.Error(w, "此 Desktop 尚未启动", 409)
@@ -182,6 +190,8 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			page := ""
 			if action == "browser-claude" {
 				page = accountBrowserClaudePage
+			} else if action == "browser-new" {
+				page = "about:newtab"
 			}
 			return s.openAccountBrowserPage(ctx, owner, page)
 		}
@@ -193,6 +203,8 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 // available and, for a session that follows its viewer, a space and the
 // configured density.
 func accountDesktopCredentials(b []byte) (map[string]any, bool) {
+	hasTabs := bytes.HasSuffix(b, []byte(" tabs"))
+	b = bytes.TrimSuffix(b, []byte(" tabs"))
 	if len(b) < 9 || (b[8] != '0' && b[8] != '1') || len(b) > 9 && b[9] != ' ' {
 		return nil, false
 	}
@@ -203,7 +215,7 @@ func accountDesktopCredentials(b []byte) (map[string]any, bool) {
 			density = 1.5
 		}
 	}
-	return map[string]any{"password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
+	return map[string]any{"browser_tabs": hasTabs, "password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
 }
 
 // The instance's X display is in its private /tmp and, with a dedicated
