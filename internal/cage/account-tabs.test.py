@@ -1,8 +1,11 @@
-"""Run on an isolated Linux X display with Openbox, Firefox ESR and Node."""
+"""Run on an isolated Linux X display with Openbox, Firefox ESR, Node and
+the packaged tab extension mounted as in linux-account-desktop.sh.
+"""
 import http.server
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -117,6 +120,10 @@ class BrowserControls(unittest.TestCase):
                     # Until headers arrive the first login tab can still be
                     # reported as about:newtab. Delayed home must not replace it.
                     initial = self.wait(lambda _, tab: tab.get("loading") and tab.get("url") == self.url + "/one")
+                    # Account tabs must work with a regular Firefox process.
+                    pid = subprocess.check_output(["xdotool", "getactivewindow", "getwindowpid"], text=True).strip()
+                    args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+                    self.assertNotIn(b"--remote-debugging-port", args)
                     first = initial["active"]
                     self.command("home", first, self.url + "/wrong")
                     self.command("new", url=self.url + "/two")
@@ -126,6 +133,21 @@ class BrowserControls(unittest.TestCase):
                     self.command("select", first)
                     self.wait(lambda _, tab: tab.get("id") == first and tab.get("title") == "Sample one")
                     self.check_viewport()
+                    # A native messaging worker can die independently of the
+                    # browser. The same tabs must remain controllable.
+                    if mode == "browser":
+                        host = str(opener.with_name("tab-host.mjs").resolve()).encode()
+                        manifest = str(self.runtime / ".mozilla/native-messaging-hosts/desktop.tabs.json").encode()
+                        workers = []
+                        for child in subprocess.check_output(["pgrep", "-u", str(os.getuid()), "-f",
+                                                              "^/usr/bin/node .*/tab-host.mjs"], text=True).split():
+                            args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+                            if host in args and manifest in args:
+                                workers.append(child)
+                        self.assertEqual(len(workers), 1)
+                        os.kill(int(workers[0]), signal.SIGTERM)
+                        self.wait(lambda state, _: not state["tabs"])
+                        self.wait(lambda _, tab: tab.get("id") == first)
                     # Reserve a port without listening, then bring the same
                     # site up so reload must recover the original request.
                     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page, bind_and_activate=False) as site:
@@ -151,6 +173,8 @@ class BrowserControls(unittest.TestCase):
                     self.wait(lambda _, tab: tab.get("title") == "Sample three")
                     self.command("back", first)
                     self.wait(lambda _, tab: tab.get("title") == "Sample one")
+                    self.command("forward", first)
+                    self.wait(lambda state, tab: state["back"] and tab.get("title") == "Sample three")
                     self.command("close", second)
                     self.wait(lambda state, _: len(state["tabs"]) == len(initial["tabs"]))
                     if mode == "start":
@@ -183,6 +207,7 @@ class BrowserControls(unittest.TestCase):
             process.terminate()
             process.wait(timeout=10)
         self.assertFalse((self.runtime / "tabs.sock").exists())
+        self.assertFalse((self.runtime / "extension.sock").exists())
 
     def test_browser(self):
         self.exercise("browser")

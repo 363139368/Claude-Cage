@@ -114,17 +114,14 @@ if systemctl is-active --quiet "$unit.service"; then
   sudo systemctl stop "$unit.service"
 fi
 sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
-# Reserve a separate loopback range for the workspace user's Firefox
-# processes. Other users, including the shared browser, cannot access it.
-if [[ $profile == persistent ]]; then
-  for tool in /usr/sbin/iptables /usr/sbin/ip6tables; do
-    rule=(-o lo -p tcp --dport 18530:18629 -m owner ! --uid-owner "$(id -u)" -j REJECT)
-    sudo "$tool" -w -C OUTPUT "${rule[@]}" 2>/dev/null || sudo "$tool" -w -I OUTPUT "${rule[@]}"
-  done
-fi
 # Isolate account data and displays while inheriting the environment network.
 [[ $scope == shared ]] || exit 2
 props=("--property=EnvironmentFile=-/etc/workbench/environment")
+if [[ $profile == persistent ]]; then
+  # Only this display sees the packaged Firefox system extension. Leave the
+  # shared browser and other applications' extension directories untouched.
+  props+=("--property=BindReadOnlyPaths=/usr/local/share/browser-extensions:/usr/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}")
+fi
 program=$(mktemp "$base/session.XXXXXX")
 trap 'rm -f -- "$program"' EXIT
 cat >"$program" <<'SESSION'

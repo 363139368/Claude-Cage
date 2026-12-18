@@ -127,9 +127,8 @@ def save_language_prefs(profile_dir, lang, tabs=False):
         "media.peerconnection.enabled": False,
     }
     if tabs:
-        # BiDi's test focus allows background windows to retain focus. GTK
-        # then misses the editable field and IBus never sees the real caret.
-        prefs["focusmanager.testmode"] = False
+        # Scan Debian's system extension directory on existing profiles too.
+        prefs["extensions.startupScanScopes"] = 8
         prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = True
         prefs["browser.tabs.closeWindowWithLastTab"] = False
         prefs["browser.tabs.warnOnClose"] = False
@@ -285,6 +284,14 @@ def serve_account_browser(browser_only, tabs=False):
         # Only the opener can submit a saved login URL. It stays off argv and
         # never enters the display's tab stream.
         save_language_prefs(profile, lang, tabs=True)
+        hosts = Path.home() / ".mozilla/native-messaging-hosts"
+        hosts.mkdir(mode=0o700, parents=True, exist_ok=True)
+        manifest = hosts / "desktop.tabs.json"
+        manifest.write_text(json.dumps({
+            "name": "desktop.tabs", "description": "Tab controls", "type": "stdio",
+            "path": str(Path(__file__).resolve().with_name("tab-host.mjs")),
+            "allowed_extensions": ["tabs@desktop.local"],
+        }))
         controller = subprocess.Popen(
             ["/usr/bin/node", str(Path(__file__).with_name("account-tabs.mjs")),
              "browser" if browser_only else "desktop"],
