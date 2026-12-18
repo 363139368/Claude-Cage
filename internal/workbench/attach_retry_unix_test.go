@@ -5,6 +5,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func TestStartRepairsInterruptedGuestBeforeCheckingRestartedProxy(t *testing.T) 
 
 func TestComponentUpdateAfterControllerHandoff(t *testing.T) {
 	t.Setenv("TMPDIR", "/tmp")
-	for _, intent := range []string{"resume", "paused", "stopped"} {
+	for _, intent := range []string{"resume", "paused", "stopped", "pause-during-start"} {
 		t.Run(intent, func(t *testing.T) {
 			s := transferMountServer(t, true, "current")
 			cfg, err := loadConfig(s.configPath)
@@ -97,20 +98,40 @@ func TestComponentUpdateAfterControllerHandoff(t *testing.T) {
 			physicalProxyInterface = func(context.Context) (string, error) { return "test-uplink", nil }
 			validateProxyCore = func(context.Context, string, managedproxy.Store) error { return nil }
 			starts := 0
+			var checked atomic.Bool
 			startProxyCore = func(_ context.Context, _ string, p managedproxy.Store) error {
 				starts++
 				if gate.Status().Mode != cage.GateClosed || p.Endpoint() != cfg.ProxyURL {
 					t.Fatal("proxy recovery changed the route or opened the gate before checks")
 				}
-				// A new pause during recovery must win over the old online intent.
-				return s.pauseNetworkNow("pause during update")
+				if intent == "pause-during-start" {
+					return s.pauseNetworkNow("pause during update")
+				}
+				// Observe the real safety check, then pause before external requests.
+				serveDelayCore(t, s.profile, func(w http.ResponseWriter, r *http.Request) {
+					if strings.HasSuffix(r.URL.Path, "/delay") && gate.Status().Mode == cage.GateChecking {
+						checked.Store(true)
+					}
+					if err := s.pauseNetworkNow("end test"); err != nil {
+						t.Error(err)
+					}
+					w.Write([]byte(`{"delay":1}`))
+				})
+				return nil
 			}
 			err = s.synchronizeEnvironment()
-			wantStarts := 0
-			if intent == "resume" {
-				wantStarts = 1
+			wantStarts := 1
+			if intent == "paused" || intent == "stopped" {
+				wantStarts = 0
 			}
-			if starts != wantStarts || !s.networkPaused || !s.ready || gate.Status().Mode != cage.GateClosed || err != nil {
+			if intent == "resume" {
+				if !checked.Load() || !errors.Is(err, context.Canceled) {
+					t.Fatalf("update did not reach network verification: checked=%v err=%v", checked.Load(), err)
+				}
+			} else if err != nil || checked.Load() {
+				t.Fatalf("offline update: checked=%v err=%v", checked.Load(), err)
+			}
+			if starts != wantStarts || !s.networkPaused || !s.ready || gate.Status().Mode != cage.GateClosed {
 				t.Fatalf("starts=%d paused=%v ready=%v gate=%s err=%v", starts, s.networkPaused, s.ready, gate.Status().Mode, err)
 			}
 		})
