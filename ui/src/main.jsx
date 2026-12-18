@@ -863,7 +863,7 @@ function App() {
       ) ||
       tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
       tabs.find((t) => t.kind !== "terminal");
-    return tab ? select(tab.id) : newPage();
+    return tab ? select(tab.id) : openBrowserPage();
   };
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (!path) { setProjectDialog({}); return; }
@@ -2348,6 +2348,7 @@ function App() {
             onProjectSelect={setSelectedProject}
             onNewTerminal={newTerminal}
             terminalMenuAt={terminalMenuAt}
+            onDefaultBrowser={status.account_desktops_supported ? openBrowser : undefined}
             onBrowser={status.account_desktops_supported ? () => setManagementPage("claude-accounts") : openBrowser}
             onTailscale={() => {
               setManagementPage("tailscale");

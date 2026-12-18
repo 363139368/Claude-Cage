@@ -254,7 +254,7 @@ function ProjectActionMenu({
   );
 }
 
-function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, flat = false }) {
+function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, onClaudeWeb, onStatus, onDefault, flat = false }) {
   const tr = useTranslation();
   const [menu, setMenu] = useState(null);
   const { loginWindows, enrollmentID, enrollmentAccountID, authorizeAccount, cancelAccountLogin } = actions;
@@ -263,18 +263,16 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
   const id = "browser-actions-" + (item?.id || "default");
   const enrolling = Boolean(item && enrollmentID && enrollmentAccountID === item.account_id);
   const authorizing = item && loginWindows.some(entry => entry.id === item.id);
-  const canOpenMenu = item && ((!item.unassigned && !item.account_bound) || authorizing || enrolling ||
-    (model.panes.length > 1 && model.panes.some(pane => pane.id === item.id)) || (item.browser_only && item.running));
   const openMenu = anchor => setMenu({ anchor, bounds: anchor.closest(".account-desktop-nav") });
   const main = flat || !item;
   return <div className={"account-desktop-row browser-instance-row" + (selected ? " active" : "")}
-    onContextMenu={canOpenMenu ? event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); } : undefined}>
+    onContextMenu={onDefault ? event => { event.preventDefault(); openMenu(event.currentTarget.querySelector(".sidebar-link")); } : undefined}>
     <button className="sidebar-link" title={name} aria-label={main ? tr("打开浏览器") : name}
       aria-current={selected ? "page" : undefined} disabled={disabled}
       onClick={() => { setMenu(null); onOpen(); }}
-      aria-keyshortcuts={canOpenMenu ? "Shift+F10" : undefined}
+      aria-keyshortcuts={onDefault ? "Shift+F10" : undefined}
       onKeyDown={event => {
-        if (canOpenMenu && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
+        if (onDefault && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
           event.preventDefault();
           openMenu(event.currentTarget);
         }
@@ -286,8 +284,11 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
       onClick={item ? () => model.act(item, "browser-claude") : onClaudeWeb}>
       <img src={claudeLogo} width="17" height="17" alt="" />
     </button>}
-    {menu && canOpenMenu && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
-      {!item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || Boolean(enrollmentID)}
+    {menu && onDefault && <SidebarActionMenu id={id} menu={menu} label={label} onClose={() => setMenu(null)}>
+      <button role="menuitem" disabled={disabled} onClick={onDefault}>
+        <Globe2 size={15} />{tr("默认浏览器")}
+      </button>
+      {item && !item.unassigned && !item.account_bound && !authorizing && <button role="menuitem" disabled={disabled || Boolean(enrollmentID)}
         onClick={() => authorizeAccount(item.account_id, true).catch(error => onStatus(error.message))}>
         <SquareTerminal size={15} />{tr("授权 Code")}
       </button>}
@@ -295,9 +296,9 @@ function BrowserRow({ item, name, selected, disabled, model, actions, onOpen, on
         onClick={() => model.act(item, "browser-resume")}><SquareArrowOutUpRight size={15} />{tr("返回 Code 授权页")}</button>}
       {enrolling && <button role="menuitem" disabled={disabled}
         onClick={() => cancelAccountLogin().catch(error => onStatus(error.message))}><CircleAlert size={15} />{tr("取消授权")}</button>}
-      {model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
+      {item && model.panes.length > 1 && model.panes.some(pane => pane.id === item.id) &&
         <button role="menuitem" disabled={disabled} onClick={() => model.hidePane(item.id)}><Monitor size={15} />{tr("退出分屏")}</button>}
-      {item.browser_only && item.running && <button role="menuitem" disabled={disabled || authorizing || enrolling}
+      {item?.browser_only && item.running && <button role="menuitem" disabled={disabled || authorizing || enrolling}
         onClick={() => model.act(item, "stop", false, false, menu.anchor)}><Power size={15} />{tr("关闭实例")}</button>}
     </SidebarActionMenu>}
   </div>;
@@ -352,6 +353,7 @@ export function WorkspaceSidebar({
   onNewTerminal,
   terminalMenuAt,
   onBrowser,
+  onDefaultBrowser,
   onTailscale,
   tailscaleOpen,
   plugins,
@@ -383,7 +385,7 @@ export function WorkspaceSidebar({
     name={desktopTitle(item)}
     selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && accountDesktops.isBrowser(p))}
     disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
-    onOpen={() => accountDesktops.selectBrowser(item)} onStatus={onAccountStatus} />;
+    onDefault={onDefaultBrowser} onOpen={() => accountDesktops.selectBrowser(item)} onStatus={onAccountStatus} />;
   const [allSessionsShown, setAllSessionsShown] = useState({});
   const [projectMenu, setProjectMenu] = useState(null);
   const [appearanceFor, setAppearanceFor] = useState("");
@@ -479,7 +481,7 @@ export function WorkspaceSidebar({
         {ssh && <button className="sidebar-link ssh-navigation" onClick={ssh.open} aria-label={tr("SSH 主机")}><Server size={17} />SSH</button>}
         <div className="account-desktop-nav browser-nav">
           {!browsers.length ? <BrowserRow name={tr("浏览器")} selected={browserSelected} disabled={blockedBrowser}
-            actions={browserActions} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} /> :
+            actions={browserActions} onDefault={onDefaultBrowser} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} /> :
             browsers.length === 1 ? browserRow(browsers[0]) : <>
             <InstanceGroupHeader icon={Globe2} label={tr("浏览器")} accessibleLabel={tr("浏览器")}
               expanded={browsersOpen} active={!browsersOpen && desktopOpen && accountDesktops.panes.some(accountDesktops.isBrowser)}

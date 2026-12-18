@@ -113,6 +113,16 @@ try {
     if (process.env.CAGE_TEST_CAPTURE) await accountPage.screenshot({ path: process.env.CAGE_TEST_CAPTURE });
     await accountPage.getByRole("button", { name: "登录 Claude", exact: true }).click();
   }
+  // An upgrade must not require creating or selecting an account to read old history.
+  state.history = [{ id: "old", title: "升级前访问的网页", url: "https://example.org/old", lastVisitTime: Date.now(), visitCount: 1 }];
+  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).press("Shift+F10");
+  await page.getByRole("menuitem", { name: "默认浏览器", exact: true }).click({ timeout: 4000 });
+  await page.getByRole("button", { name: "浏览器菜单" }).click({ timeout: 4000 });
+  await page.getByRole("menuitem", { name: "浏览历史" }).click({ timeout: 4000 });
+  const history = page.getByRole("dialog", { name: "浏览历史" });
+  await history.getByText("升级前访问的网页").waitFor({ timeout: 4000 });
+  await history.getByRole("button", { name: "关闭浏览历史" }).click();
+  assert.deepEqual(created, []);
   await navigation.getByRole("button", { name: "打开浏览器", exact: true }).click();
   await accountPage.waitFor({timeout: 4000});
   assert.deepEqual(created, []);
@@ -192,7 +202,8 @@ try {
   const navBox = await navigation.locator(".browser-nav").boundingBox();
   const bounds = await menu.boundingBox();
   assert(Math.abs(navBox.x - bounds.x) < 1 && Math.abs(navBox.width - bounds.width) < 1);
-  assert.equal(await menu.getByRole("menuitem", { name: /重命名|删除实例|打开 claude|默认浏览器/ }).count(), 0);
+  assert.equal(await menu.getByRole("menuitem", { name: /重命名|删除实例|打开 claude/ }).count(), 0);
+  assert.equal(await menu.getByRole("menuitem", { name: "默认浏览器" }).count(), 1);
   if (process.env.BROWSER_MENU_CAPTURE) await page.screenshot({ animations: "disabled", path: process.env.BROWSER_MENU_CAPTURE, clip: { x: 0, y: 0, width: Math.ceil(navBox.x + navBox.width + 14), height: Math.ceil(bounds.y + bounds.height + 44) } });
 
   assert.deepEqual(await row.boundingBox(), rowBox);
