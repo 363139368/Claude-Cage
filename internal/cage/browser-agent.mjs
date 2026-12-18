@@ -145,7 +145,7 @@ function updateTargetInfo(t) {
   const fresh = !targets.has(t.targetId);
   const previous = targets.get(t.targetId);
   targets.set(t.targetId, loginBrowser.tab(rememberOpener(t, previous), previous));
-  if (ready && isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
+  if (ready && !startupHomes.has(t.targetId) && isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
   if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
   if (t.targetId === activeId) rememberSelection();
   broadcastState();
@@ -764,14 +764,10 @@ const server = http.createServer(async (req, res) => {
       if (req.url === "/homepage") {
         const url = checkedURL(input.url);
         if (url === "about:blank") throw new Error("Homepage must be an HTTP(S) URL");
+        // Attach syncs this preference while outbound traffic is still
+        // blocked. Only the post-check startup reload may open the page.
         saveHomepage(homepageFile, url);
         homeURL = url;
-        for (const tab of targets.values()) {
-          if (tab.url === "about:blank" || isNativeNewTab(tab.url)) {
-            const sid = await session(tab.targetId);
-            await cdp("Page.navigate", { url: homeURL }, sid);
-          }
-        }
         return { ok: true };
       }
       if (req.url === "/split") {

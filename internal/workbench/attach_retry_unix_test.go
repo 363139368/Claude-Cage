@@ -58,6 +58,65 @@ func TestStartRepairsInterruptedGuestBeforeCheckingRestartedProxy(t *testing.T) 
 	}
 }
 
+func TestComponentUpdateAfterControllerHandoff(t *testing.T) {
+	t.Setenv("TMPDIR", "/tmp")
+	for _, intent := range []string{"resume", "paused", "stopped"} {
+		t.Run(intent, func(t *testing.T) {
+			s := transferMountServer(t, true, "current")
+			cfg, err := loadConfig(s.configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gate, err := cage.NewEgressGate(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop, err := cage.StartGateControl(s.configPath, s.instanceDir(), gate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			s.networkPaused = intent == "paused"
+			if intent == "stopped" {
+				if err := s.changeProxy("stop", proxyInput{}, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			home := t.TempDir()
+			s.exe = "/usr/bin/true"
+			manifest, _ := json.Marshal(cage.RequiredGuestManifest())
+			mobileTestSSHRewrite(t, s, home, []string{"HOME=" + home, "PATH=/usr/bin:/bin"}, func(command string) string {
+				if strings.Contains(command, "/etc/workbench/components.updating") {
+					return "printf '%s\\n' " + shellescape.Quote("{\"token\":\"guest-token\"}\nvnc-secret\n"+string(manifest))
+				}
+				return ":"
+			})
+			installMockBrowserTransport(s, func(*http.Request) (*http.Response, error) { return okHealthResponse(), nil })
+			physical, validate, start := physicalProxyInterface, validateProxyCore, startProxyCore
+			t.Cleanup(func() { physicalProxyInterface, validateProxyCore, startProxyCore = physical, validate, start })
+			physicalProxyInterface = func(context.Context) (string, error) { return "test-uplink", nil }
+			validateProxyCore = func(context.Context, string, managedproxy.Store) error { return nil }
+			starts := 0
+			startProxyCore = func(_ context.Context, _ string, p managedproxy.Store) error {
+				starts++
+				if gate.Status().Mode != cage.GateClosed || p.Endpoint() != cfg.ProxyURL {
+					t.Fatal("proxy recovery changed the route or opened the gate before checks")
+				}
+				// A new pause during recovery must win over the old online intent.
+				return s.pauseNetworkNow("pause during update")
+			}
+			err = s.synchronizeEnvironment()
+			wantStarts := 0
+			if intent == "resume" {
+				wantStarts = 1
+			}
+			if starts != wantStarts || !s.networkPaused || !s.ready || gate.Status().Mode != cage.GateClosed || err != nil {
+				t.Fatalf("starts=%d paused=%v ready=%v gate=%s err=%v", starts, s.networkPaused, s.ready, gate.Status().Mode, err)
+			}
+		})
+	}
+}
+
 func TestAttachRetriesTransientSSHWithCurrentManifest(t *testing.T) {
 	s := transferMountServer(t, true, "current")
 	manifest, err := json.Marshal(cage.RequiredGuestManifest())
