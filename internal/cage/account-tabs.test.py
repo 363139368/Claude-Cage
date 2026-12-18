@@ -17,6 +17,9 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/slow":
+            self.server.requested.set()
+            self.server.release.wait(12)
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
@@ -26,6 +29,9 @@ class Page(http.server.BaseHTTPRequestHandler):
 class BrowserControls(unittest.TestCase):
     def setUp(self):
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+        self.requested = server.requested = threading.Event()
+        self.release = server.release = threading.Event()
+        self.addCleanup(self.release.set)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -36,7 +42,7 @@ class BrowserControls(unittest.TestCase):
 
     def open(self, address):
         with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(20)
+            sock.settimeout(5)
             sock.connect(str(self.runtime / "account-browser.sock"))
             sock.sendall(address.encode())
             sock.shutdown(socket.SHUT_WR)
@@ -126,6 +132,14 @@ class BrowserControls(unittest.TestCase):
                             self.wait(lambda _, tab: tab.get("title") == "Sample home")
                     self.open(self.url + "/callback?code=private-value")
                     self.wait(lambda _, tab: tab.get("url") == self.url + "/callback")
+                    # The login opener must acknowledge a started navigation
+                    # and a subsequent tab must work before any HTTP headers.
+                    self.open(self.url + "/slow")
+                    self.assertTrue(self.requested.wait(2))
+                    self.command("select", first)
+                    self.wait(lambda _, tab: tab.get("id") == first)
+                    self.release.set()
+                    self.wait(lambda state, _: any(t.get("title") == "Sample slow" for t in state["tabs"]))
         finally:
             process.terminate()
             process.wait(timeout=10)

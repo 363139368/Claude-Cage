@@ -121,13 +121,13 @@ async function open(raw) {
       if (method.startsWith("browsingContext.")) refresh();
     };
     active = (await current.tree())[0]?.targetId;
-    if (url && url !== pages.new) await current.send("Page.navigate", { url }, active);
+    if (url && url !== pages.new) await current.send("Page.navigate", { url, acceptStart: true }, active);
   } else if (url === pages.new) {
     return openBuiltin("new");
   } else if (url) {
     const { targetId } = await browser.send("Target.createTarget");
     active = targetId;
-    await browser.send("Page.navigate", { url }, active);
+    await browser.send("Page.navigate", { url, acceptStart: true }, active);
   }
   if (active) await browser.send("Target.activateTarget", { targetId: active });
   if (!only) {
@@ -173,8 +173,8 @@ async function command({ action, id, url }) {
       await browser.send("Target.closeTarget", { targetId: id });
       break;
     case "home":
-    case "navigate": await browser.send("Page.navigate", { url: address(url) }, id); break;
-    case "reload": await browser.send("Page.reload", {}, id); break;
+    case "navigate": await browser.send("Page.navigate", { url: address(url), acceptStart: true }, id); break;
+    case "reload": await browser.send("Page.reload", { acceptStart: true }, id); break;
     case "back":
     case "forward":
       await browser.send("Page.navigateToHistoryEntry", { entryId: action === "back" ? -1 : 1 }, id);

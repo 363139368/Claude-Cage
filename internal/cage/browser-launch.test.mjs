@@ -28,3 +28,27 @@ test("failed Firefox startup releases control ports without trying other engines
   for (let i = 0; i < 22; i++)
     await assert.rejects(Firefox.start(join(tmpdir(), "unavailable-firefox"), []), { code: "ENOENT" });
 });
+
+test("only a matching account tab can acknowledge navigation before the response", async () => {
+  const browser = new Firefox();
+  const sent = [];
+  browser.socket = { readyState: 1, send: line => sent.push(JSON.parse(line)) };
+  const url = "https://example.org/";
+  const start = (context, target) => browser.receive({
+    type: "event", method: "browsingContext.navigationStarted",
+    params: { context, url: target, navigation: context },
+  });
+  const open = browser.send("Page.navigate", { url, acceptStart: true }, "account");
+  const probe = browser.send("Page.navigate", { url }, "probe");
+  start("other", url);
+  start("account", "https://other.example/");
+  start("probe", url);
+  browser.receive({ id: sent[1].id, error: "unknown error" });
+  await assert.rejects(probe, /unknown error/);
+  start("account", url);
+  assert.deepEqual(await open, { navigation: "account", url });
+  const reload = browser.send("Page.reload", { acceptStart: true }, "account");
+  browser.receive({ id: sent[0].id, result: {} });
+  browser.receive({ id: sent[2].id, error: "no such frame" });
+  await assert.rejects(reload, /no such frame/);
+});
