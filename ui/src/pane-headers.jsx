@@ -7,7 +7,7 @@ import { WorkspaceTabs } from "./workspace-tabs";
 import { BrowserFavorites } from "./browser-favorites";
 import { BrowserDownloads } from "./browser-downloads";
 import { BrowserCookies } from "./browser-cookies";
-import { BrowserHistory } from "./browser-history";
+import { BrowserHistory, defaultHistory } from "./browser-history";
 import { BrowserAddressBar } from "./browser-address-bar";
 import { tabName } from "./workspace-state.mjs";
 import { isMac, shortcut } from "./platform.mjs";
@@ -97,11 +97,12 @@ export function BrowserTabRail({ tabs, metadata, active, ready, busy, splitDrag,
   </aside>;
 }
 
-export function BrowserHeader({ accountView, loginReturn, vault, onManageVault, tab, tabs, metadata, ready, busy, focused, compact, triggerRef, vertical,
+export function BrowserHeader({ accountView, historyRequest, loginReturn, vault, onManageVault, tab, tabs, metadata, ready, busy, focused, compact, triggerRef, vertical,
   sidebarButton, exitButton, splitDrag, onSelect, onClose, onRename, onPin, onReorder, onNew,
   location, menu, back, forward, action, onNavigate, onOpen, onCloseBrowser, onSettings, onReload, downloads, onStatus, onEditor, onRecover, recoveringEditor }) {
   const tr = useTranslation();
   const [toolsOpen, setToolsOpen] = useState(false);
+  const requestHistory = accountView ? historyRequest : defaultHistory;
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const toolsTrigger = useRef(), toolsMenu = useRef();
   useEffect(() => { setToolsOpen(false); setCookiesOpen(false); }, [tab.id]);
@@ -115,6 +116,8 @@ export function BrowserHeader({ accountView, loginReturn, vault, onManageVault, 
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [toolsOpen]);
   const menuKey = event => {
+    // Keyboard events from a panel portaled to body also bubble through React.
+    if (!toolsOpen || !toolsMenu.current.contains(event.target)) return;
     if (event.key === "Tab") {
       setTimeout(() => {
         if (!toolsMenu.current?.contains(document.activeElement) && document.activeElement !== toolsTrigger.current) setToolsOpen(false);
@@ -200,7 +203,7 @@ export function BrowserHeader({ accountView, loginReturn, vault, onManageVault, 
       {loginReturn}
       {tab.resumeAuthorization && <button type="button" disabled={!ready || busy}
         onClick={() => action("/browser/resume-authorization", { id: tab.id })}>{tr("返回 Code 授权页")}</button>}
-      <BrowserAddressBar accountView={accountView} tab={tab} tabs={tabs} ready={ready} onNavigate={onNavigate} onSelect={onSelect} />
+      <BrowserAddressBar requestHistory={requestHistory} tab={tab} tabs={tabs} ready={ready} onNavigate={onNavigate} onSelect={onSelect} />
       <BrowserFavorites current={tab} shortcuts={focused} ready={ready && !busy} onOpen={onOpen} />
       {accountView ? <button className="icon-button" aria-label={tr("下载")} title={tr("下载")}
         onClick={() => onSettings("downloads")}><Download size={16} /></button>
@@ -226,7 +229,7 @@ export function BrowserHeader({ accountView, loginReturn, vault, onManageVault, 
       <div className="browser-more-actions">
         {!tab.login && tab.kind !== "browser-settings" && <button className="browser-menu-item" role="menuitem" disabled={!ready || busy} onClick={() => accountView ? onSettings("privacy") : setCookiesOpen(true)}><Cookie size={16} />{tr("管理 Cookie")}</button>}
         <button className="browser-menu-item" role="menuitem" disabled={!ready || busy} onClick={() => onSettings('extensions')}><Puzzle size={16} />{tr("扩展")}</button>
-        {!accountView && <BrowserHistory menu shortcuts={focused} ready={ready && !busy} onOpen={onOpen} returnFocusRef={toolsTrigger} />}
+        <BrowserHistory menu requestHistory={requestHistory} shortcuts={focused} ready={ready && !busy} onOpen={onOpen} returnFocusRef={toolsTrigger} />
         {!accountView && <BrowserDownloads menu anchorRef={toolsTrigger} downloads={downloads} ready={ready && !busy} onStatus={onStatus} />}
         {tab.kind === "editor" && <button className="browser-menu-item" role="menuitem" aria-label={tr("恢复编辑器")} title={tr("单独重启编辑器")}
           disabled={!ready || busy || recoveringEditor} onClick={onRecover}>

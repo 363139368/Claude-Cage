@@ -93,6 +93,21 @@ tabs.onCreated.addListener(refresh);
 tabs.onMoved.addListener(refresh);
 windows.onFocusChanged.addListener(refresh);
 
+// Firefox owns the profile's visits, including pages closed before this session.
+async function historyRequest({ mode, query, limit, startTime, endTime, url, range }) {
+  const { history } = browser;
+  if (mode === "list") {
+    const hits = await history.search({ text: query, startTime, endTime, maxResults: limit });
+    return { items: hits.map(({ id, url, title, lastVisitTime, visitCount }) =>
+      ({ id, url, title: title?.slice(0, 300), lastVisitTime, visitCount })) };
+  }
+  if (mode === "delete") await history.deleteUrl({ url });
+  else if (mode === "clear" && range === "all") await history.deleteAll();
+  else if (mode === "clear") await history.deleteRange({ startTime, endTime });
+  else throw new Error();
+  return { ok: true };
+}
+
 async function command({ action, id, url }) {
   if (action === "new") return tabs.create(url ? { url } : {});
   const tab = await tabs.get(Number(id));
@@ -129,6 +144,10 @@ function connect() {
       return;
     }
     try {
+      if (message.action === "history") {
+        channel.postMessage({ reply: message.seq, history: await historyRequest(message.history) });
+        return;
+      }
       await command(message);
       channel.postMessage({ reply: message.seq });
     } catch {
