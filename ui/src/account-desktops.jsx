@@ -52,7 +52,7 @@ const entry = (id) => "/desktop-instances/" + id;
 const toolbarKey = (id) => desktopToolbarStorageKey(id, clientStorageKey);
 // Focus that lands on a toolbar toggle stays there instead of jumping back
 // into the remote display, like focus in the workbench chrome.
-const keepsFocus = ".chrome, .desktop-toolbar-toggle";
+const keepsFocus = ".chrome, .desktop-toolbar-toggle, [data-browser-dialog]";
 
 function DesktopAccountLabel({ account }) {
   return <>

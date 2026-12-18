@@ -73,6 +73,17 @@ class BrowserControls(unittest.TestCase):
         message = json.dumps({"action": action, "id": tab, "url": url})
         self.viewer.sendall((message + "\n").encode())
 
+    def history(self, mode="list", **args):
+        message = {"action": "history", "requestId": 1, "history": {"mode": mode, **args}}
+        self.viewer.sendall((json.dumps(message) + "\n").encode())
+        while True:
+            line = self.stream.readline()
+            self.assertNotIn("private-value", line)
+            response = json.loads(line)
+            self.assertNotIn("error", response)
+            if response.get("requestId") == 1:
+                return response["history"]
+
     def wait(self, matches):
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
@@ -227,6 +238,19 @@ class BrowserControls(unittest.TestCase):
                     self.wait(lambda _, tab: tab.get("id") == first)
                     self.release.set()
                     self.wait(lambda state, _: any(t.get("title") == "Sample slow" for t in state["tabs"]))
+                    # Closed pages remain searchable in this Firefox profile.
+                    # A login callback must never travel back as a suggestion.
+                    urls = {item["url"] for item in self.history()["items"]}
+                    self.assertIn(self.url + "/two", urls)
+                    self.assertNotIn(self.url + "/callback", urls)
+                    found = self.history(query="Sample two")["items"]
+                    self.assertEqual([item["url"] for item in found], [self.url + "/two"])
+                    self.assertGreater(found[0]["lastVisitTime"], 0)
+                    self.history("delete", url=found[0]["url"])
+                    self.assertFalse(self.history(query="Sample two")["items"])
+                    self.assertTrue(self.history(query="Sample three")["items"])
+                    self.history("clear", range="hour")
+                    self.assertFalse(self.history()["items"])
         finally:
             process.terminate()
             process.wait(timeout=10)

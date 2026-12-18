@@ -111,6 +111,7 @@ func AccountBrowserSupportScript() string {
 	return firefoxSupportScript() + accountExtensionScript() +
 		"sudo tee /usr/local/lib/tab-host.mjs >/dev/null <<'TAB_HOST'\n" + tabHost + "\nTAB_HOST\nsudo chmod 0755 /usr/local/lib/tab-host.mjs\n" +
 		"sudo tee /usr/local/lib/browser-login.mjs >/dev/null <<'CAGE_BROWSER_LOGIN'\n" + browserLogin + "\nCAGE_BROWSER_LOGIN\n" +
+		"sudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" +
 		"sudo tee /usr/local/lib/account-tabs.mjs >/dev/null <<'ACCOUNT_TABS'\n" + accountTabs + "\nACCOUNT_TABS\n" +
 		"sudo tee /usr/local/lib/desktop-finish.sh >/dev/null <<'DESKTOP_FINISH'\n" + desktopFinish + "\nDESKTOP_FINISH\n" +
 		"sudo tee /usr/local/lib/desktop-auth-browser.py >/dev/null <<'DESKTOP_AUTH_BROWSER'\n" + desktopAuthBrowser + "\nDESKTOP_AUTH_BROWSER\nsudo chmod 0755 /usr/local/lib/desktop-auth-browser.py\n"

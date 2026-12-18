@@ -8,7 +8,8 @@ import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { defaultBrowserExecutable, stopFailedBrowser } from "./browser-launch.mjs";
 import { hideFirefoxBars } from "./firefox.mjs";
-import { isClaudeSignIn, magicLinkPage } from "./browser-login.mjs";
+import { isAccountLogin } from "./browser-login.mjs";
+import { accountHistory } from "./browser-history.mjs";
 
 const only = process.argv[2] === "browser";
 const profile = join(process.env.HOME, ".mozilla/firefox/default");
@@ -38,8 +39,7 @@ function tabView({ id, url = "", title, failure, loading }) {
     try { url = address(params.get("u")); } catch { url = ""; }
     failure = params.get("e") === "netTimeout" ? "netTimeout" : "connectionFailure";
   }
-  const auth = magicLinkPage(url) || isClaudeSignIn(url) ||
-    /^https:\/\/claude\.ai\/api\/challenge_redirect(?:[?#]|$)/.test(url) || /[?#]/.test(url) && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(url);
+  const auth = isAccountLogin(url);
   const safe = auth ? url.split(/[?#]/, 1)[0] : /^(https?:|about:)/.test(url) ? url : "";
   title = failure || loading ? "" : auth ? "Claude" : title?.slice(0, 160);
   return { id, kind: "web", url: safe, failure, loading, title, login: !!auth };
@@ -55,11 +55,11 @@ function refresh() {
 function expect(reply, timeout) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => pending?.finish(true), timeout);
-    pending = { reply, finish(error) {
+    pending = { reply, finish(error, result) {
       clearTimeout(timer);
       pending = null;
       if (error) reject(new Error("Tab command failed"));
-      else resolve();
+      else resolve(result);
     }};
   });
 }
@@ -81,7 +81,7 @@ const native = createServer(client => {
     try {
       const message = JSON.parse(line);
       if (message.reply) {
-        if (pending?.reply === message.reply) pending.finish(message.error);
+        if (pending?.reply === message.reply) pending.finish(message.error, message.history);
         return;
       }
       const { tabs, active, back, forward } = message;
@@ -92,10 +92,10 @@ const native = createServer(client => {
   });
 });
 
-function request(action, id, url) {
+function request(action, id, url, history) {
   if (!host) throw new Error();
   const reply = expect(++seq, 5000);
-  send(host, { seq, action, id, url });
+  send(host, { seq, action, id, url, history });
   return reply;
 }
 
@@ -197,10 +197,22 @@ const server = createServer(client => {
     if (buffer.length > 65536) return client.destroy();
     const lines = buffer.split("\n");
     buffer = lines.pop();
-    for (const line of lines) schedule(() => command(JSON.parse(line)), () => {
-      send(client, { error: true });
-      refresh();
-    });
+    for (const line of lines) {
+      let requestId;
+      schedule(async () => {
+        const message = JSON.parse(line);
+        if (message.action !== "history") return command(message);
+        // History is a private reply to this viewer, never part of a tab snapshot.
+        requestId = message.requestId;
+        if (!Number.isSafeInteger(requestId) || !foreground || client.destroyed) throw new Error();
+        const history = await accountHistory(message.history, payload =>
+          request("history", undefined, undefined, payload));
+        send(client, { requestId, history });
+      }, () => {
+        send(client, { requestId, error: true });
+        if (requestId === undefined) refresh();
+      });
+    }
   });
   refresh();
 });

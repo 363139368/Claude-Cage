@@ -1,10 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeURL } from "./api";
 import { runtimeSocketURL } from "./client-context.mjs";
 import { useTranslation } from "./interface-language.mjs";
 import { Modal } from "./modal";
 import { BrowserHeader } from "./pane-headers";
 import { orderedTabs, tabName } from "./workspace-state.mjs";
+import { isHistoryShortcut } from "./workbench-shortcuts.mjs";
 
 // A drag stays in this display. A tab cannot be transferred to another owner.
 const localDrag = { clear() {}, hover: () => null, drop: () => false };
@@ -13,6 +14,22 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
   const tr = useTranslation();
   const header = useRef();
   const socket = useRef();
+  const historyRequests = useRef(new Map());
+  const sequence = useRef(0);
+  const requestHistory = useCallback(history => new Promise((resolve, reject) => {
+    const ws = socket.current;
+    const requestId = ++sequence.current;
+    const finish = result => {
+      clearTimeout(timer);
+      historyRequests.current.delete(requestId);
+      if (result) resolve(result);
+      else reject(new Error(tr("浏览历史暂时不可用，请重试")));
+    };
+    const timer = setTimeout(finish, 10000);
+    if (ws?.readyState !== WebSocket.OPEN) return finish();
+    historyRequests.current.set(requestId, finish);
+    ws.send(new TextEncoder().encode(JSON.stringify({ action: "history", requestId, history }) + "\n"));
+  }), [tr]);
   const [state, setState] = useState(null);
   const [disconnected, setDisconnected] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -34,15 +51,21 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
       if (pending.length > 4 * 1024 * 1024) return ws.close();
       for (const line of lines) {
         const next = JSON.parse(line);
-        if (next.error) callbacks.current.onStatus?.(tr("操作失败"));
+        if (next.requestId !== undefined) historyRequests.current.get(next.requestId)?.(next.history);
+        else if (next.error) callbacks.current.onStatus?.(tr("操作失败"));
         else { setDisconnected(false); setState(next); }
       }
     };
+    const cancelHistory = () => {
+      for (const finish of historyRequests.current.values()) finish();
+    };
     ws.onclose = () => {
+      cancelHistory();
       setState(null);
       setDisconnected(true);
     };
     return () => {
+      cancelHistory();
       ws.onmessage = ws.onclose = null;
       ws.close();
       setState(null);
@@ -100,6 +123,7 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
         const delta = event.shiftKey ? -1 : 1;
         send("select", tabs[(tabs.indexOf(tab) + delta + tabs.length) % tabs.length].id);
       } else if (event.shiftKey) return;
+      else if (isHistoryShortcut(event)) document.dispatchEvent(new Event("cage-show-history"));
       else if (key === "l") {
         const input = header.current.querySelector(".address-bar input");
         input.focus();
@@ -125,7 +149,7 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
   if (!tab) return null;
   return <div className="browser-headers" ref={header}>
     <div className="browser-header-cell">
-      <BrowserHeader accountView tab={tab} tabs={tabs} focused={visible && focused} ready metadata={metadata}
+      <BrowserHeader accountView historyRequest={requestHistory} tab={tab} tabs={tabs} focused={visible && focused} ready metadata={metadata}
         splitDrag={localDrag} back={state.back} forward={state.forward} onStatus={onStatus}
         onSelect={id => send("select", id)} onClose={item => send("close", item.id)}
         onRename={item => setRename({ id: item.id, title: tabName(item, metadata, "", tr) })}
