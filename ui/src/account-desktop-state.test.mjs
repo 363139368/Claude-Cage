@@ -7,6 +7,7 @@ import {
   loginDestination,
   addDesktopBeside,
   accountInstance,
+  accountBrowsers,
   claudeDesktopUpdateEventAction,
   desktopClipboardState,
   desktopMergeNoticeTarget,
@@ -198,6 +199,16 @@ test("reconcileAccountDesktopPanes switches off retired default Desktop and emit
   // Merge notice fires only when default redirect changes to a new target.
   assert.deepEqual(desktopMergeNoticeTarget("", catalog), instanceA);
   assert.equal(desktopMergeNoticeTarget(instanceA.id, catalog), null);
+});
+
+test("each account has one browser row, including accounts with no browser registration", () => {
+  const accounts = [{ id: "first", label: "One" }, { id: "second", label: "Two" }];
+  const second = { id: "display", account_id: "second", browser_profile: true };
+  const rows = accountBrowsers({ accounts, instances: [{ id: "default" }, second] });
+  assert.deepEqual(rows.map(item => item.account_id), ["first", "second"]);
+  assert.equal(rows[0].unassigned, true);
+  assert.equal(rows[1].id, "display");
+  assert.deepEqual(accountBrowsers({ accounts: [], instances: [{ id: "default" }] }), []);
 });
 
 test("bound browser and Desktop follow the owner name across legacy aliases and separate display IDs", () => {

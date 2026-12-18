@@ -1,7 +1,6 @@
-// Firefox WebDriver BiDi transport for the workbench and phone only.
-// Account desktops launch a normal Firefox process without a control socket.
+// Shared Firefox WebDriver BiDi transport. Each display owns its process and profile.
 import { spawn } from "node:child_process";
-import { mkdir, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { stopFailedBrowser } from "./browser-launch.mjs";
 
@@ -55,17 +54,9 @@ export async function prepareFirefox(profile, language, proxyPort, downloadPath)
       "network.dns.disablePrefetch": true,
     }),
   };
-  // The workbench draws its own address and tab bars. Firefox's native
-  // toolbars remain intact on account desktops and in other profiles.
   if (!proxyPort) {
     prefs["toolkit.legacyUserProfileCustomizations.stylesheets"] = true;
-    const chrome = join(profile, "chrome");
-    await mkdir(chrome, { recursive: true, mode: 0o700 });
-    await writeFile(
-      join(chrome, "userChrome.css"),
-      "#TabsToolbar, #nav-bar, #PersonalToolbar { visibility: collapse !important; }\n",
-      { mode: 0o600 },
-    );
+    await hideFirefoxBars(profile);
   }
   const file = join(profile, "user.js");
   await writeFile(
@@ -78,9 +69,24 @@ export async function prepareFirefox(profile, language, proxyPort, downloadPath)
   await rename(file + ".next", file);
 }
 
+// Only profiles displayed with a workbench header use this stylesheet.
+export async function hideFirefoxBars(profile) {
+  const dir = join(profile, "chrome");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const path = join(dir, "userChrome.css");
+  const rule = "#TabsToolbar, #nav-bar, #PersonalToolbar { visibility: collapse !important; }";
+  const old = await readFile(path, "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
+  if (!old.includes(rule)) {
+    await writeFile(path + ".next", old + "\n" + rule + "\n", { mode: 0o600 });
+    await rename(path + ".next", path);
+  }
+}
+
 export class Firefox {
-  static async start(binary, args, env, signal) {
-    const port = allocate();
+  static async start(binary, args, env, signal, port = allocate()) {
     const instance = new Firefox();
     try {
       const child = (instance.process = spawn(

@@ -114,6 +114,14 @@ if systemctl is-active --quiet "$unit.service"; then
   sudo systemctl stop "$unit.service"
 fi
 sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
+# Reserve a separate loopback range for the workspace user's Firefox
+# processes. Other users, including the shared browser, cannot access it.
+if [[ $profile == persistent ]]; then
+  for tool in /usr/sbin/iptables /usr/sbin/ip6tables; do
+    rule=(-o lo -p tcp --dport 18530:18629 -m owner ! --uid-owner "$(id -u)" -j REJECT)
+    sudo "$tool" -w -C OUTPUT "${rule[@]}" 2>/dev/null || sudo "$tool" -w -I OUTPUT "${rule[@]}"
+  done
+fi
 # Isolate account data and displays while inheriting the environment network.
 [[ $scope == shared ]] || exit 2
 props=("--property=EnvironmentFile=-/etc/workbench/environment")
@@ -337,7 +345,7 @@ cd "$HOME"
 if [[ $profile == persistent ]]; then
   touch "$XDG_RUNTIME_DIR/account-browser"
   if [[ $action == browser ]]; then touch "$XDG_RUNTIME_DIR/browser-only"; fi
-  /usr/bin/python3 -I /usr/local/lib/desktop-auth-browser.py --serve "$action" &
+  /usr/bin/python3 -I /usr/local/lib/desktop-auth-browser.py --serve-tabs "$action" &
   browser_pid=$!
   if [[ $action == start ]]; then
     # Keep this display and its session bus alive until Firefox has flushed
@@ -351,10 +359,11 @@ if [[ $profile == persistent ]]; then
   printf '%s\n' "$browser_pid" > "$XDG_RUNTIME_DIR/account-browser-pid"
   for _ in {1..100}; do
     kill -0 "$browser_pid"
-    if [[ -S "$XDG_RUNTIME_DIR/account-browser.sock" ]]; then break; fi
+    if [[ -S "$XDG_RUNTIME_DIR/account-browser.sock" && -S "$XDG_RUNTIME_DIR/tabs.sock" ]]; then break; fi
     sleep .05
   done
   test -S "$XDG_RUNTIME_DIR/account-browser.sock"
+  test -S "$XDG_RUNTIME_DIR/tabs.sock"
 fi
 # Desktop emits the active identity from its native account provider after
 # the renderer confirms the login. Keep the filtered stream in the unit's
