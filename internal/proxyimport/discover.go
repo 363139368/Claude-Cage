@@ -825,9 +825,10 @@ func providerPath(root, providers, path string) (string, bool) {
 
 func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 	var input struct {
-		DNS       yaml.Node        `yaml:"dns"`
-		Proxies   []map[string]any `yaml:"proxies"`
-		Payload   []map[string]any `yaml:"payload"`
+		Hosts     managedproxy.NodeHosts `yaml:"hosts"`
+		DNS       yaml.Node              `yaml:"dns"`
+		Proxies   []map[string]any       `yaml:"proxies"`
+		Payload   []map[string]any       `yaml:"payload"`
 		Providers map[string]struct {
 			Path    string         `yaml:"path"`
 			Type    string         `yaml:"type"`
@@ -922,6 +923,22 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		}
 	}
 	output := map[string]any{"proxies": unique}
+	if len(input.Hosts) != 0 {
+		used := managedproxy.NodeHosts{}
+		for _, node := range unique {
+			input.Hosts.Collect(node, used)
+		}
+		for _, provider := range inline {
+			payload, _ := provider["payload"].([]any)
+			for _, item := range payload {
+				node, _ := item.(map[string]any)
+				input.Hosts.Collect(node, used)
+			}
+		}
+		if len(used) > 0 {
+			output["hosts"] = used
+		}
+	}
 	if len(inline) > 0 {
 		output["proxy-providers"] = inline
 	}

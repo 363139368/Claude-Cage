@@ -18,6 +18,8 @@ Clash/ClashX 的自动查找只覆盖传统配置目录（`~/.config/clash`）�
 
 Cage 会复制节点及认证参数，由内置核心独立连接；原软件的配置、分组、分流规则、系统代理和监听端口保持原样。Clash Verge 的订阅记录如果带有 HTTPS 链接，也会保留，可在 Cage 的“订阅”页手动更新；导入本身读取本地副本，不下载订阅。当前生效配置会包含已缓存的 provider 节点；未缓存或不兼容的节点会提示，Cage 不执行原软件的配置脚本。Clash Neo 的 `nexo` 和 Clash Verge Ninja 的 `ninja` 是这些客户端专用核心的私有协议，随附的标准 Mihomo 核心无法解析，这类节点会在预览和导入结果中列为跳过并说明原因；请向服务商获取同一出口的标准 Mihomo 兼容节点后再导入。若服务商明确支持用 `neo` 参数切换格式，可在原订阅地址中把 `neo=1` 改为 `neo=0`，保留其余参数，再核对可导入的节点数。
 
+如果同名节点在 Clash 里很快，在 Cage 里却经常超时，请优先导入 Clash 的**当前生效配置**。有些客户端会在本机通过 `hosts` 把节点域名指向另一个入口，原始订阅和单条分享链接可能不包含这层映射。旧版已导入的本机配置需要重新检测并导入一次。映射写在订阅里的，更新该订阅即可。
+
 Surge 配置读取 `[Proxy]` 和 `[Proxy Group]` 中的节点，跟随同目录下的本地 `#!include`，`underlying-proxy` 会转成代理链。VLESS（含 REALITY 与 `flow`）会转换为对应节点。远程 `#!include` 不会下载，相关节点需在 Surge 中导出完整配置后再导入；WireGuard、Snell v4 及以上、使用钥匙串私钥的 SSH、非 Shadowsocks 的 ShadowTLS、`encryption` 不是 `none` 的 VLESS，以及链到多成员分组的节点，会在预览中列为未导入。Clash/Mihomo YAML 里的 `type: wireguard`（含 `amnezia-wg-option`）可以导入，`private-key` 须是内联的 32 字节标准 Base64。
 
 自动查找限于软件常用的数据目录。如果检测到 `FlClash for oixCloud` 等使用 `age` 加密保存的配置文件，Cage 不会解密私有配置，会在列表中标出客户端名称及不可直接导入的原因；请先从原软件或服务商导出含节点的明文 Clash/Mihomo 配置，再通过“添加来源”导入或手动添加节点。Windows 上的 FlClash for oixCloud 也可能装在 `%APPDATA%\com.follow\FlClash for oixCloud`，配置以 `FLEN` 开头的私有加密格式保存，Cage 同样只标出不可直接导入的原因，请从服务商用户中心或客户端的导出入口取得兼容的 Clash/Mihomo 订阅或 YAML。macOS 上，蓝天云和 SakuraCat 可能共用 `~/.config/com.vortex.helper/config.yaml`。Cage 仅检查该文件是否存在，并显示共享目录提示。私有缓存不能直接导入；如服务商提供兼容的明文配置或订阅，请参见[把原客户端的代理链迁到 Cage](#把原客户端的代理链迁到-cage)。Windows 上的 SakuraCat（`%APPDATA%\SakuraCat\SakuraCat`）以私有格式保存配置，Cage 只会在列表中标出它并说明迁移方法：通过 SakuraCat 支持的导出入口或服务商用户中心取得个人 Clash/Mihomo 订阅、YAML 或节点分享链接，再通过“添加来源”导入；它的本机代理端口不能直接作为节点。便携版、自定义目录或其他格式同样可通过“添加来源”导入。远程连接不读取服务器上的代理软件配置；请手动上传要使用的配置。
@@ -92,7 +94,9 @@ proxies:
 
 同一个订阅地址可能按请求的客户端身份返回不同格式。Cage 下载时使用 Clash 客户端身份，服务商返回 YAML 时可以导入；返回 Base64 或分享链接列表时按上面的分享链接规则导入。
 
-Clash/Mihomo YAML 中的 `dns.proxy-server-nameserver` 会按可用项随来源保存，最多采用 4 个远程 HTTPS DoH 地址（支持域名形式）；其中的非 HTTPS、本机/内网地址、含用户名密码、带 `#` 参数（如 `#skip-cert-verify=true`、`#h3=true`）或超出上限的条目会被忽略，不会阻断节点导入或订阅更新，未采用自定义地址时回退到 Cage 自身的“节点域名解析”设置。末尾恰为 `#DIRECT` 的地址会去掉该后缀后采用：Cage 本来就经物理网卡直接连接节点 DNS，与 `#DIRECT` 的效果相同；`#direct`、`#DIRECT&h3=true` 等其他写法仍按带参数处理。它们仅解析该来源中具体节点的服务器域名；业务 DNS、订阅下载和其他来源继续使用各自的设置，解析服务自身的域名由 Cage 的“节点域名解析”设置引导解析。订阅更新会同步替换或移除这份列表，已导入的订阅需更新一次才能取得该设置。从本机客户端导入时也会按同样规则保留可用列表。Cage 不采用订阅的业务 DNS、DNS 监听端口、hosts 或全局 DNS 匹配规则。
+Clash/Mihomo YAML 中的 `dns.proxy-server-nameserver` 会按可用项随来源保存，最多采用 4 个远程 HTTPS DoH 地址（支持域名形式）；其中的非 HTTPS、本机/内网地址、含用户名密码、带 `#` 参数（如 `#skip-cert-verify=true`、`#h3=true`）或超出上限的条目会被忽略，不会阻断节点导入或订阅更新，未采用自定义地址时回退到 Cage 自身的“节点域名解析”设置。末尾恰为 `#DIRECT` 的地址会去掉该后缀后采用：Cage 本来就经物理网卡直接连接节点 DNS，与 `#DIRECT` 的效果相同；`#direct`、`#DIRECT&h3=true` 等其他写法仍按带参数处理。它们仅解析该来源中具体节点的服务器域名；业务 DNS、订阅下载和其他来源继续使用各自的设置，解析服务自身的域名由 Cage 的“节点域名解析”设置引导解析。订阅更新会同步替换或移除这份列表，已导入的订阅需更新一次才能取得该设置。从本机客户端导入时也会按同样规则保留可用列表。Cage 不采用订阅的业务 DNS、DNS 监听端口或全局 DNS 匹配规则。
+
+导入或更新 Clash/Mihomo 配置时，Cage 只把顶层 `hosts` 中匹配节点服务器的映射用于该来源。网页、其他来源和系统的域名解析保持原样。目标是域名时保存域名，连接时再解析 IP。目标是多个 IP 时优先取第一个可用的公网 IPv4 地址，其次取公网 IPv6 地址。指向本机或内网地址的映射会被忽略。映射成环、超过 32 层，或 SOCKS5 TLS 节点无法保留原证书域名时，导入结果会列出跳过的节点。
 
 内置核心按域名区分节点解析服务。多个来源使用同一节点域名且指定不同 DNS 时，导入、更新或应用会报错并保留原配置；可统一这些来源的节点 DNS，或移除冲突来源。
 
