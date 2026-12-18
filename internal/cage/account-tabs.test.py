@@ -17,6 +17,8 @@ class Page(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/retry?code=private-value":
+            self.server.retried.set()
         if self.path == "/one":
             self.server.login_started.set()
             self.server.login_release.wait(12)
@@ -114,7 +116,7 @@ class BrowserControls(unittest.TestCase):
                 with self.viewer.makefile(encoding="utf8") as self.stream:
                     # Until headers arrive the first login tab can still be
                     # reported as about:newtab. Delayed home must not replace it.
-                    initial = self.wait(lambda _, tab: "id" in tab)
+                    initial = self.wait(lambda _, tab: tab.get("loading") and tab.get("url") == self.url + "/one")
                     first = initial["active"]
                     self.command("home", first, self.url + "/wrong")
                     self.command("new", url=self.url + "/two")
@@ -124,6 +126,27 @@ class BrowserControls(unittest.TestCase):
                     self.command("select", first)
                     self.wait(lambda _, tab: tab.get("id") == first and tab.get("title") == "Sample one")
                     self.check_viewport()
+                    # Reserve a port without listening, then bring the same
+                    # site up so reload must recover the original request.
+                    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page, bind_and_activate=False) as site:
+                        site.server_bind()
+                        dest = f"http://127.0.0.1:{site.server_port}/retry"
+                        self.command("navigate", first, dest + "?code=private-value")
+                        failed = self.wait(lambda _, tab: tab.get("failure") == "connectionFailure")
+                        active = next(t for t in failed["tabs"] if t["id"] == first)
+                        self.assertEqual(active["url"], dest)
+                        self.assertTrue(active["login"])
+                        site.retried = threading.Event()
+                        site.server_activate()
+                        threading.Thread(target=site.serve_forever, daemon=True).start()
+                        try:
+                            self.command("reload", first)
+                            self.assertTrue(site.retried.wait(3))
+                            self.wait(lambda _, tab: tab.get("url") == dest and not tab.get("failure") and not tab.get("loading"))
+                        finally:
+                            site.shutdown()
+                    self.command("navigate", first, self.url + "/one")
+                    self.wait(lambda _, tab: tab.get("title") == "Sample one")
                     self.command("navigate", first, self.url + "/three")
                     self.wait(lambda _, tab: tab.get("title") == "Sample three")
                     self.command("back", first)

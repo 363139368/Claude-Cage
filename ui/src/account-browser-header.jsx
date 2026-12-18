@@ -50,7 +50,10 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
     };
   }, [path, visible, tr, attempt]);
 
-  const tabs = orderedTabs(state?.tabs || [], metadata);
+  const tabs = orderedTabs(state?.tabs || [], metadata).map(item => {
+    if (item.failure) return { ...item, title: item.failure === "netTimeout" ? tr("连接超时") : tr("连接失败") };
+    return item.loading ? { ...item, title: tr("正在连接…") } : item;
+  });
   const tab = tabs.find(item => item.id === state?.active);
   const send = (action, id = tab?.id, url) => {
     const ws = socket.current;
@@ -131,6 +134,10 @@ export function AccountBrowserHeader({ id, browserHome, desktopRequest, finishRe
         onNew={() => open()} onOpen={open} onNavigate={navigate}
         action={route => send(route.slice("/browser/".length))}
         onSettings={mode => send(mode)} onCloseBrowser={onClose} />
+      {tab.failure && <div className="account-browser-failure" role="alert">
+        <strong>{tab.title}</strong>
+        <button onClick={() => send("reload")}>{tr("重新加载网页")}</button>
+      </div>}
       {rename && <Modal title={tr("重命名标签")} onClose={() => setRename(null)}>
         <form onSubmit={event => {
           event.preventDefault();

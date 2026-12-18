@@ -144,6 +144,7 @@ export class Firefox {
           "browsingContext.contextCreated",
           "browsingContext.contextDestroyed",
           "browsingContext.navigationStarted",
+          "browsingContext.navigationFailed",
           "browsingContext.domContentLoaded",
           "browsingContext.load",
           "browsingContext.fragmentNavigated",

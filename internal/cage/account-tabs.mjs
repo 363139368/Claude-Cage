@@ -17,6 +17,7 @@ const display = Number(/^:(\d+)$/.exec(process.env.DISPLAY)?.[1]);
 if (!Number.isInteger(display) || display >= 100) throw new Error("Invalid display");
 const viewers = new Set();
 const navigated = new Set();
+const pending = new Map();
 const run = promisify(execFile);
 let browser, active, timer, watch, closing, queue = Promise.resolve();
 let foreground = only;
@@ -33,10 +34,25 @@ function send(client, data) {
 }
 
 function tabView(tab) {
-  const url = tab.url || "";
+  // Firefox wraps the failing URL (including login parameters) inside
+  // about:neterror. Unwrap before applying the ordinary login redaction.
+  let url = tab.url || "";
+  let failure;
+  // History restoration can skip DOMContentLoaded and load entirely.
+  if (pending.get(tab.targetId)?.url === url) pending.delete(tab.targetId);
+  const request = pending.get(tab.targetId);
+  const errorPage = /^about:(neterror|certerror)\?/.test(url);
+  if (request && (url === "about:blank" || url === pages.new || errorPage)) {
+    try { url = address(request.url); } catch { url = ""; }
+  } else if (errorPage) {
+    const params = new URL(url).searchParams;
+    try { url = address(params.get("u")); } catch { url = ""; }
+    failure = params.get("e") === "netTimeout" ? "netTimeout" : "connectionFailure";
+  }
   const auth = magicLinkPage(url) || isClaudeSignIn(url) || /[?#]/.test(url) && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/i.test(url);
   const safe = auth ? url.split(/[?#]/, 1)[0] : /^(https?:|about:)/.test(url) ? url : "";
-  return { id: tab.targetId, kind: "web", url: safe, title: auth ? "Claude" : tab.title?.slice(0, 160), login: !!auth };
+  const title = failure || request ? "" : auth ? "Claude" : tab.title?.slice(0, 160);
+  return { id: tab.targetId, kind: "web", url: safe, failure, loading: !!request, title, login: !!auth };
 }
 
 async function snapshot() {
@@ -114,6 +130,7 @@ async function open(raw) {
       if (current !== browser) return;
       browser = null;
       navigated.clear();
+      pending.clear();
       minimized = null;
       if (only) void shutdown();
       else refresh();
@@ -121,8 +138,20 @@ async function open(raw) {
     current.onSignal = (method, p) => {
       if (method === "browsingContext.contextCreated" && p.parent === null) active = p.context;
       // The tree can still show about:newtab until the first HTTP response.
-      if (method === "browsingContext.navigationStarted" && /^https?:/.test(p.url)) navigated.add(p.context);
-      if (method === "browsingContext.contextDestroyed") navigated.delete(p.context);
+      if (method === "browsingContext.navigationStarted") {
+        pending.delete(p.context);
+        if (/^https?:/.test(p.url)) {
+          navigated.add(p.context);
+          pending.set(p.context, { navigation: p.navigation, url: p.url });
+        }
+      } else if (method === "browsingContext.contextDestroyed") {
+        navigated.delete(p.context);
+        pending.delete(p.context);
+      } else if (pending.get(p.context)?.navigation === p.navigation &&
+          ["browsingContext.load", "browsingContext.navigationFailed",
+            "browsingContext.domContentLoaded", "browsingContext.downloadWillBegin"].includes(method)) {
+        pending.delete(p.context);
+      }
       if (method.startsWith("browsingContext.")) refresh();
     };
     active = (await current.tree())[0]?.targetId;
