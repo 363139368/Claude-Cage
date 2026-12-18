@@ -357,12 +357,7 @@ cage_curl_download() {
 ` + toolDownload + `
 CAGE_DOWNLOAD_IDLE
 }
-` + guestTools + `
-cage_install_firefox() {
-  cage_cache_firefox --no-install-recommends firefox-esr
-  cage_apt_get install -y --no-install-recommends firefox-esr
-}
-`
+` + guestTools + "\n"
 }
 
 func ToolInstallPrelude() string {
@@ -379,13 +374,15 @@ CAGE_FIREFOX_DOWNLOAD
 }
 
 func RequiredToolVersions() map[string]string {
-	result := map[string]string{"firefox": "Debian security repository"}
+	result := map[string]string{}
 	for _, line := range strings.Split(toolVersions, "\n") {
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
 			continue
 		}
 		switch key {
+		case "CAGE_FIREFOX_ESR_MAJOR":
+			result["firefox"] = value + " ESR"
 		case "CAGE_CODE_SERVER_VERSION":
 			result["code_server"] = value
 		case "CAGE_MISE_VERSION":
@@ -402,8 +399,9 @@ func ToolsUpdateScript() string { return ToolsUpdateScriptFor(false) }
 
 func ToolsUpdateScriptFor(tls12Compat bool) string {
 	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + InstallTLS12Prelude(tls12Compat) + aptBootstrapScript(true) + ToolInstallPrelude() + `
+cage_pin_firefox
 cage_apt_get update
-cage_install_firefox
+cage_install_firefox cage_apt_get
 cage_apt_get install -y --no-install-recommends python3-xlib || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2
 cage_apt_get install -y --no-install-recommends xsettingsd || echo 'xsettingsd is unavailable; displays keep their configured density.' >&2
 cage_install_tool mise
