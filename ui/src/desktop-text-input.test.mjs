@@ -58,7 +58,8 @@ test("account typing never becomes a clipboard transfer, even before the first f
   const insert = accountTextInput(client, async () => ({ available: false }), () => true);
   await insert("@");
   await insert(".");
-  assert.deepEqual(keys, [64, 46]);
+  await insert("@.pp", { committed: true });
+  assert.equal(String.fromCharCode(...keys), "@.@.pp");
   await assert.rejects(insert("测试@"), /失去焦点/);
   assert.deepEqual(pastes, []);
 });

@@ -13,9 +13,12 @@ export function accountTextInput(client, request, valid) {
   return async (text, { committed = false } = {}) => {
     const current = () => valid(committed);
     if (!current()) throw new Error("输入实例已切换，请重新点击输入框");
-    // A printable ASCII key can arrive from the host IME just after Tab,
-    // before the caret poll learns that a password field rejects preedit.
-    if (/^[ -~]$/.test(text)) return client.sendKey(text.charCodeAt(0));
+    // The host can commit several keys together just after Tab, before
+    // the caret poll learns that a password field rejects preedit.
+    if (/^[ -~]+$/.test(text)) {
+      for (const key of text) client.sendKey(key.charCodeAt(0));
+      return;
+    }
     return client.cageRunInput(async () => {
       if (!current()) throw new Error("输入实例已切换，请重新点击输入框");
       const state = await request({ mode: "status" });
