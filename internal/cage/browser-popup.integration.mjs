@@ -63,6 +63,13 @@ async function inner() {
     'user_pref("browser.fullscreen.autohide", false);',
     "",
   ].join("\n"), { flag: "wx" });
+  const { DatabaseSync } = await import("node:sqlite");
+  const legacy = "/home/cage-browser/profile/Default";
+  await mkdir(legacy, { recursive: true });
+  const db = new DatabaseSync(legacy + "/History");
+  db.exec("CREATE TABLE urls(url TEXT,title TEXT,visit_count INTEGER,last_visit_time INTEGER,hidden INTEGER)");
+  db.exec("INSERT INTO urls VALUES ('https://example.org/legacy','Legacy visit',2,13344473600000000,0)");
+  db.close();
   const agent = spawn(process.execPath, [new URL("./browser-agent.mjs", import.meta.url).pathname], { stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
   for (const stream of [agent.stdout, agent.stderr]) stream.on("data", chunk => { log = (log + chunk).slice(-12000); });
@@ -79,6 +86,8 @@ async function inner() {
   try {
     const initial = await until(state);
     const first = initial.tabs[0].id;
+    const history = await call("history", { mode: "list", query: "Legacy visit" });
+    assert.equal(history.items[0]?.url, "https://example.org/legacy");
     const info = await call("info");
     assert.match(info.product, /^Firefox\//);
     console.log(`Linux actual browser-agent: ${info.product}; Node ${process.version}; ${os.release()}`);

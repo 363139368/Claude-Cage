@@ -289,6 +289,12 @@ process.on("unhandledRejection", fatal("unhandled rejection"));
 async function startDesktop() {
   const fresh = !existsSync(profile+"/prefs.js");
   await prepareFirefox(profile,process.env.BROWSER_LANG || "en-US",null,downloadPath);
+  if (!existsSync(profile + "/places.sqlite")) {
+    // The old profile remains intact. Its database may be missing, locked or corrupt.
+    await historyStore.importChromium("/home/cage-browser/profile/Default/History").catch(() => {
+      console.warn("旧浏览器历史未能导入，已保留原文件。");
+    });
+  }
   firefox = await Firefox.start(defaultBrowserExecutable,["--profile",profile,...(fresh ? ["about:blank"] : [])],process.env,startup.signal);
   firefox.closed.then(()=>process.exit(shuttingDown ? 0 : 1));
   firefox.onSignal = (method,p) => void signal(method,p).catch(()=>{});
