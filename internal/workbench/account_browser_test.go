@@ -408,3 +408,106 @@ func TestPublicLinksUseFirstDisplayAndDoNotClaimOldLogins(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscoveredAccountReusesFirstBrowser(t *testing.T) {
+	for _, source := range []string{"Code", "Desktop", "DesktopThenCode", "DesktopThenCLI", "managedCode"} {
+		t.Run(source, func(t *testing.T) {
+			s := testServer(t)
+			s.ready = true
+			links := captureBrowserLinks(t, s)
+			open := func() browserDelivery {
+				t.Helper()
+				r := request(s, "POST", "/api/browser/new", s.origin, `{"url":"https://example.org/"}`, true)
+				if r.Code != http.StatusOK || len(links) != 1 {
+					t.Fatal(r.Code, r.Body)
+				}
+				return <-links
+			}
+			first := open()
+			login := claudeGuestSnapshot{LoggedIn: true, Email: "owner@example.org", Organization: "personal"}
+			s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) { return login, nil }
+			if strings.HasPrefix(source, "Desktop") {
+				observed := map[string]desktopObservation{"default": {Running: true, Identity: &login}}
+				if err := s.reconcileDesktops(t.Context(), observed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch source {
+			case "Code", "DesktopThenCode":
+				if _, _, err := s.inspectClaudeDefault(t.Context(), true); err != nil {
+					t.Fatal(err)
+				}
+			case "DesktopThenCLI", "managedCode":
+				guest := "default"
+				if source == "managedCode" {
+					guest = strings.Repeat("f", 24)
+				}
+				if _, err := s.verifiedCodeAccount(t.Context(), guest, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			list, err := s.loadClaudeAccounts()
+			if err != nil || len(list.Accounts) != 1 {
+				t.Fatal("discovery did not register one account", err)
+			}
+			a := list.Accounts[0]
+			if list.UnboundBrowser != "" || !a.hasBrowser() || a.BrowserInstanceID != first.display {
+				t.Fatal("discovery left the original browser separate from the first account")
+			}
+			if (strings.HasPrefix(source, "Desktop") && a.DesktopInstanceID != "default") || a.CodeUnlinked != (source == "Desktop") {
+				t.Fatal("browser assignment changed Desktop or Code ownership")
+			}
+			if got := open(); got.display != first.display || got.account != a.ID {
+				t.Fatal("public links changed browser after discovery")
+			}
+			if cmd, err := s.routeAccountCommand(t.Context(), a.ID, "true"); err != nil || !strings.Contains(cmd, "LOGIN_OWNER="+first.display+" ") {
+				t.Fatal("authorization does not use the original browser", err)
+			}
+			r := request(s, "POST", "/api/claude-account-browsers", s.origin, `{"label":"Work"}`, true)
+			var second desktopEntry
+			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &second) != nil || second.ID == first.display || !second.BrowserProfile || open().display != first.display {
+				t.Fatal("adding the second account must leave the first browser intact")
+			}
+		})
+	}
+}
+
+func TestUnboundBrowserAfterUpgrade(t *testing.T) {
+	s := testServer(t)
+	first := strings.Repeat("a", 24)
+	a := claudeAccount{ID: strings.Repeat("b", 24), Source: "managed", ProfileID: strings.Repeat("c", 24),
+		DesktopInstanceID: "default", Email: "owner@example.org", Organization: "personal", Status: "ready"}
+	// v0.2.7 could save the discovered account before its first link was opened.
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}, UnboundBrowser: first}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.browserForLink(a.ID)
+	if err != nil || got.BrowserInstanceID != first || got.guestID() != a.ProfileID || !got.ArchivedCode || got.DesktopInstanceID != "default" {
+		t.Fatal("upgraded browser lost its display or changed the existing Code configuration", err)
+	}
+
+	// A previously bound profile may have its own cookies. Never replace it,
+	// including when the owner has deliberately removed it from the sidebar.
+	a.BrowserProfile, a.BrowserInstanceID = true, strings.Repeat("d", 24)
+	for _, removed := range []bool{false, true} {
+		a.BrowserRemoved = removed
+		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}, UnboundBrowser: first}); err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.loadClaudeAccounts()
+		if err != nil || list.UnboundBrowser != first || list.Accounts[0].BrowserInstanceID != a.BrowserInstanceID || list.Accounts[0].BrowserRemoved != removed {
+			t.Fatal("upgrade reassigned or re-enabled a reserved browser", err)
+		}
+	}
+}
+
+func TestUnboundBrowserDoesNotTransferCodeBetweenDesktops(t *testing.T) {
+	s := testServer(t)
+	login := claudeGuestSnapshot{LoggedIn: true, Email: "one@example.org", Organization: "personal"}
+	a := claudeAccount{ID: strings.Repeat("b", 24), Source: "managed", Email: login.Email, Organization: login.Organization, CodeUnlinked: true, DesktopInstanceID: strings.Repeat("c", 24)}
+	a.bindBrowser(a.DesktopInstanceID)
+	list := claudeAccountList{Accounts: []claudeAccount{a}, UnboundBrowser: strings.Repeat("d", 24)}
+	if _, err := s.archiveCodeReading(t.Context(), &list, "default", login); err == nil || !list.Accounts[0].CodeUnlinked {
+		t.Fatal("default Code login silently took over a numbered Desktop")
+	}
+}
