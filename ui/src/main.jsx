@@ -71,6 +71,8 @@ import {
   fallbackDesktopInstance,
   hasDefaultDesktop,
   showDefaultDesktop,
+  soleDesktopInstance,
+  isMultiDesktopMode,
   workbenchAudioEnabled,
   workbenchYieldsClipboard,
 } from "./account-desktop-state.mjs";
@@ -458,6 +460,11 @@ function App() {
   const [enrollmentID, setEnrollmentID] = useState("");
   const [enrollmentAccountID, setEnrollmentAccountID] = useState("");
   const lastHostCLIFocus = useRef("");
+  // The first registry read can finish before the environment starts. Check
+  // the saved Code login once it is ready, even if the panel is never opened.
+  useEffect(() => {
+    if (status?.ready && claudeProfiles.detectionStatus === "offline") void claudeProfiles.load();
+  }, [status?.ready, claudeProfiles.detectionStatus, claudeProfiles.load]);
   const terminalAccounts = [...new Set(tabs.map(t=>t.claude_account_id).filter(Boolean))].sort().join(",");
   useEffect(() => {
     if (terminalAccounts && terminalAccounts.split(",").some(id => !claudeProfiles.accounts?.some(a => a.id === id))) {
@@ -844,9 +851,10 @@ function App() {
   const newPage = async () => {
     if (sendTabCommand("newTab")) return;
     if (!status?.account_desktops_supported || browserVisible) return openBrowserPage();
-    const catalog = accountDesktops.catalog || await accountDesktops.refresh();
+    const catalog = await accountDesktops.getCatalog();
     if (!catalog) return;
     const choices = accountBrowsers(catalog);
+    if (!choices.length) return openBrowserPage();
     const owner = accountDesktops.panes.find(pane => pane.id === activeDesktopID)?.account_id;
     const target = owner ? choices.find(item => item.account_id === owner) : choices.length === 1 && choices[0];
     if (!target) {
@@ -929,7 +937,14 @@ function App() {
     if (entry) await accountDesktops.act(entry, "focus");
   };
   const openDefaultDesktop = async () => {
-    const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
+    let catalog = accountDesktops.catalog;
+    if (!catalog && status?.account_desktops_supported) {
+      catalog = await accountDesktops.getCatalog();
+      if (!catalog) return;
+      if (isMultiDesktopMode(catalog)) return accountDesktops.toggle();
+      const sole = soleDesktopInstance(catalog);
+      if (sole && sole.id !== "default") return accountDesktops.act(sole, "start");
+    }
     const target = fallbackDesktopInstance(catalog);
     if (target) {
       void accountDesktops.act(target, "start");
@@ -2385,13 +2400,13 @@ function App() {
             onNewTerminal={newTerminal}
             terminalMenuAt={terminalMenuAt}
             onDefaultBrowser={status.account_desktops_supported ? openBrowser : undefined}
-            onBrowser={status.account_desktops_supported ? () => setManagementPage("claude-accounts") : openBrowser}
+            onBrowser={openBrowser}
             onTailscale={() => {
               setManagementPage("tailscale");
               if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
             }}
             desktopOpen={!managementPage && desktopOpen}
-            onClaudeWeb={status.account_desktops_supported ? undefined : () => openBrowserPage("https://claude.ai/")}
+            onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}

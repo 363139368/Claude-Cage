@@ -814,13 +814,16 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 			e.ImportedSessions = owner.Rebind.Imported
 		}
 		e.BrowserOnly = observed[id].BrowserOnly
+		if e.Running && e.BrowserOnly && validClaudeID(id) {
+			s.observeAccountBrowser(id, e.Generation)
+		}
 		instances = append(instances, e)
 	}
 	if list.hasDefaultDesktop() {
 		add("default")
 	}
 	for _, a := range list.Accounts {
-		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Running: observed[a.DesktopInstanceID].Running}
+		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Running: observed[a.DesktopInstanceID].Running, DefaultBrowser: list.useDefaultBrowser(a)}
 		accounts = append(accounts, e)
 		if a.hasBrowser() && a.BrowserInstanceID != a.DesktopInstanceID {
 			add(a.BrowserInstanceID)

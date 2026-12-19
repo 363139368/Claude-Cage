@@ -98,6 +98,27 @@ if [[ $scope == stop ]]; then
   fi
   exit 0
 fi
+# An interactive login can be waiting for the socket before systemd even
+# creates the runtime directory. Publish failures outside that directory.
+finish_launch() {
+  local status=$?
+  if [[ $action == browser ]]; then
+    if [[ $status != 0 || -n $launch_pending ]]; then
+      touch "$base/browser-start.failed" || :
+    else
+      rm -f -- "$base/browser-start.failed" || :
+    fi
+  fi
+  if [[ -n $program ]]; then
+    if [[ -n $launch_pending ]]; then
+      sudo systemctl stop "$unit.service" >/dev/null 2>&1 || :
+    fi
+    rm -f -- "$program"
+  fi
+}
+program=
+launch_pending=
+trap finish_launch EXIT
 if [[ $action != browser ]]; then
   test -x /usr/bin/claude-desktop
 else
@@ -121,9 +142,13 @@ if [[ $profile == persistent ]]; then
   # Only this display sees the packaged Firefox system extension. Leave the
   # shared browser and other applications' extension directories untouched.
   props+=("--property=BindReadOnlyPaths=/usr/local/share/browser-extensions:/usr/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}")
+  # Explicit multipliers override the defaults. Keep the original step count
+  # for those profiles so their preferred speed isn't multiplied again.
+  if ! grep -qsE 'mousewheel\.default\.delta_multiplier_[xy]' "$base/home/.mozilla/firefox/default/"{prefs,user}.js; then
+    props+=("--property=BindReadOnlyPaths=-/usr/local/share/browser-wheel.js:/usr/lib/firefox-esr/defaults/pref/wheel.js")
+  fi
 fi
 program=$(mktemp "$base/session.XXXXXX")
-trap 'rm -f -- "$program"' EXIT
 cat >"$program" <<'SESSION'
 set -euo pipefail
 umask 077
@@ -260,7 +285,7 @@ XML
 openbox --config-file "$XDG_RUNTIME_DIR/windows.xml" >/dev/null 2>&1 &
 # Pace this instance's display independently of the other Desktop sessions.
 if [ -x /usr/local/libexec/display-governor ]; then
-  /usr/local/libexec/display-governor &
+  DISPLAY_ACTIVITY_SOCKET="$XDG_RUNTIME_DIR/activity.sock" /usr/local/libexec/display-governor &
 fi
 # Settings that stay as they are when the density changes. Electron draws its
 # own GTK controls; Openbox decorations alone do not hide them.
@@ -352,6 +377,8 @@ on_term() {
 trap on_term TERM
 if [[ $profile == persistent ]]; then
   touch "$XDG_RUNTIME_DIR/account-browser"
+  # Only advertise the finer steps if this running display has the defaults.
+  if [[ -s /usr/lib/firefox-esr/defaults/pref/wheel.js ]]; then touch "$XDG_RUNTIME_DIR/fine-wheel"; fi
   if [[ $action == browser ]]; then touch "$XDG_RUNTIME_DIR/browser-only"; fi
   /usr/bin/python3 -I /usr/local/lib/desktop-auth-browser.py --serve-tabs "$action" &
   browser_pid=$!
@@ -365,13 +392,15 @@ if [[ $profile == persistent ]]; then
     trap finish_browser EXIT
   fi
   printf '%s\n' "$browser_pid" > "$XDG_RUNTIME_DIR/account-browser-pid"
-  for _ in {1..100}; do
+  # A standalone browser publishes its socket only after Firefox responds.
+  # Its controller and the unit already bound startup. Shared Desktop only
+  # starts the opener here and keeps the existing five-second socket budget.
+  for ((i=0; ; i++)); do
     kill -0 "$browser_pid"
     if [[ -S "$XDG_RUNTIME_DIR/account-browser.sock" && -S "$XDG_RUNTIME_DIR/tabs.sock" ]]; then break; fi
+    if [[ $action != browser && $i -ge 100 ]]; then exit 1; fi
     sleep .05
   done
-  test -S "$XDG_RUNTIME_DIR/account-browser.sock"
-  test -S "$XDG_RUNTIME_DIR/tabs.sock"
 fi
 # Desktop emits the active identity from its native account provider after
 # the renderer confirms the login. Keep the filtered stream in the unit's
@@ -393,8 +422,7 @@ printf '%s\n' "$app" > "$XDG_RUNTIME_DIR/app-pid"
 desktop_follow "$app" "$notify"
 SESSION
 user=$(id -un)
-ok=
-trap 'if [[ -z "$ok" ]]; then sudo systemctl stop "$unit.service" >/dev/null 2>&1 || :; fi; rm -f -- "$program"' EXIT
+launch_pending=1
 # No limit of its own: waits while the unit starts or runs (see desktop_start
 # in /usr/local/lib/desktop-start.sh).
 . /usr/local/lib/desktop-start.sh
@@ -406,4 +434,4 @@ desktop_start "$runtime" "$unit.service" sudo systemd-run --quiet --collect --un
   --property="ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh $runtime $unit.service" \
   --property=KillMode=control-group --property=PrivateTmp=yes ${props[@]+"${props[@]}"} \
   /bin/bash "$program" "$base" "$code" "$profile" "$action"
-ok=1
+launch_pending=

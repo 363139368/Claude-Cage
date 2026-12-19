@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -258,5 +259,66 @@ func TestLegacyManualNetworkDoesNotBlockBrowser(t *testing.T) {
 	view, list, err := s.claudePanelView(t.Context())
 	if err != nil || len(view.Accounts) != 1 || !view.Accounts[0].BrowserProfile || view.Accounts[0].DesktopDedicatedNetwork || !list.find(id).DesktopDedicatedNetwork {
 		t.Fatal("manual network should be archived only, without blocking browser attachment", err)
+	}
+}
+
+func TestPassiveLoginKeepsSingleBrowser(t *testing.T) {
+	s := testServer(t)
+	login := claudeGuestSnapshot{LoggedIn: true, Email: "one@example.org", Organization: "personal"}
+	observed := map[string]desktopObservation{"default": {Running: true, Identity: &login}}
+	for range 2 {
+		if err := s.reconcileDesktops(t.Context(), observed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	browserRows := func() []desktopEntry {
+		t.Helper()
+		r := request(s, "GET", "/api/desktop-instances", "", "", true)
+		if r.Code != http.StatusOK {
+			t.Fatal(r.Code, r.Body)
+		}
+		node, err := exec.LookPath("node")
+		if err != nil {
+			t.Skip("checking the sidebar against the desktop catalog requires Node.js")
+		}
+		cmd := exec.CommandContext(t.Context(), node, "--input-type=module", "-e", `
+import { readFileSync } from "node:fs";
+import { accountBrowsers } from "../../ui/src/account-desktop-state.mjs";
+console.log(JSON.stringify(accountBrowsers(JSON.parse(readFileSync(0, "utf8")))));
+`)
+		cmd.Stdin = r.Body
+		data, err := cmd.CombinedOutput()
+		var rows []desktopEntry
+		if err != nil || json.Unmarshal(data, &rows) != nil {
+			t.Fatalf("read browser choices: %v %s", err, data)
+		}
+		return rows
+	}
+	list, err := s.loadClaudeAccounts()
+	if err != nil || len(list.Accounts) != 1 || !list.Accounts[0].CodeUnlinked || list.Accounts[0].Enabled {
+		t.Fatal("Desktop login should register once without authorizing Code", err)
+	}
+	id := list.Accounts[0].ID
+	if rows := browserRows(); len(rows) != 0 {
+		t.Error("Desktop discovery switched away from the existing browser", rows)
+	}
+	if err := list.observeDefault(login, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// File-backed Code logins can be archived under a different directory ID.
+	list.Accounts[0].Source, list.Accounts[0].ProfileID = "managed", strings.Repeat("c", 24)
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.routeAccountCommand(t.Context(), id, "true"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = s.loadClaudeAccounts()
+	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].BrowserProfile || list.Accounts[0].DesktopInstanceID != "default" || list.Accounts[0].CodeUnlinked {
+		t.Fatal("running Code changed the default Desktop or created a separate browser", err)
+	}
+	r := request(s, "POST", "/api/claude-account-browsers", s.origin, `{"label":"Work"}`, true)
+	if rows := browserRows(); r.Code != 200 || len(rows) != 2 || rows[0].AccountID != id || !rows[1].BrowserProfile || rows[1].AccountID == id {
+		t.Fatal("multiple accounts must keep independent browser routing", rows)
 	}
 }

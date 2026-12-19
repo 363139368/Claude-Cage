@@ -100,8 +100,8 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 			}
 			defer s.op.Unlock()
 			if selection.ID != "" {
-				a, err := s.accountForRoute(selection.ID)
-				if err == nil && a.Source == "managed" && s.accountDesktopsSupported() && !a.hasBrowser() {
+				a, useDefault, err := s.accountBrowserRoute(selection.ID)
+				if err == nil && !useDefault && a.Source == "managed" && s.accountDesktopsSupported() && !a.hasBrowser() {
 					a, err = s.prepareAccountBrowser(a.ID, a.guestID())
 				}
 				if err != nil {

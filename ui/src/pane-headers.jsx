@@ -145,6 +145,7 @@ export function BrowserHeader({ accountView, historyRequest, loginReturn, vault,
         tabs={tabs}
         saved={metadata}
         active={tab.id}
+        selectOnPress={accountView}
         label={tr("浏览器标签页")}
         horizontal
         busy={busy}
