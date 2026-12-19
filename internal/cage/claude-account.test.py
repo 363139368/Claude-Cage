@@ -1000,6 +1000,38 @@ printf '%s\\n' "$@"
                 opener["account_opener"]([FIRST, "/project/example.txt"])
             execute.assert_called_once_with("/usr/local/bin/xdg-open", ["/usr/local/bin/xdg-open", "/project/example.txt"])
 
+    @unittest.skipIf(os.name == "nt", "The Debian launcher uses bash and POSIX paths")
+    def test_interactive_login_stops_waiting_on_this_browser_start_failure(self):
+        opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
+        fn = opener["account_opener"]
+        launcher = (source.parent.parent / "workbench/linux-account-desktop.sh").read_text()
+        # Run the actual launcher and failure cleanup, substituting only system services.
+        launcher = launcher.replace(". /usr/local/lib/desktop-start.sh", "desktop_start() { return 1; }")
+        launcher = "systemctl() { return 1; }; sudo() { :; }; flock() { :; }\n" + launcher
+
+        def fail_start(account):
+            result = subprocess.run(["bash", "-c", launcher, "--", account, "default", "shared", "persistent", "browser"],
+                                    env=self.env, capture_output=True, text=True, timeout=3)
+            self.assertEqual(result.returncode, 1, result.stderr)
+
+        with patch.dict(os.environ, self.env):
+            fail_start(FIRST)  # A previous failure must not reject a retry.
+            waits = []
+
+            def wait(_):
+                waits.append(True)
+                if len(waits) == 1:
+                    fail_start(SECOND)
+                elif len(waits) == 2:
+                    fail_start(FIRST)
+                else:
+                    self.fail("login still waiting after Firefox failed to start")
+
+            with patch.dict(fn.__globals__, {"request_workbench": lambda *args: True}), \
+                    patch.object(time, "sleep", wait):
+                self.assertEqual(fn([FIRST, "https://claude.ai/login?state=private"]), 1)
+            self.assertEqual(len(waits), 2)
+
     def test_interactive_login_requests_only_the_matching_display_when_closed(self):
         opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
         fn = opener["account_opener"]

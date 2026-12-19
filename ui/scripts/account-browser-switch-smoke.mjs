@@ -48,10 +48,14 @@ const { page, browser, errors, state } = await createWorkbench({
     });
     await page.route("**/api/desktop-instances/*/browser", route => {
       starts.push(route.request().url());
+      if (starts.length === 1) return route.fulfill({ json: { id: "failed-start", running: true } });
       instances[0].running = true;
       instances[0].generation++;
       return route.fulfill({ json: { running: false } });
     });
+    await page.route("**/api/agent/jobs/failed-start", route => route.fulfill({ json: {
+      running: false, error: "账号浏览器未能打开，请检查 Firefox 和环境网络。",
+    }}));
     await page.route("**/api/desktop-instances/*/vnc-credentials",
       route => route.fulfill({ json: { native_input: false, display_scale: 1, browser_tabs: true } }));
   },
@@ -166,9 +170,12 @@ try {
   state.status.desktop_catalog_revision = 1;
   await page.locator("#desktop-pane-" + instances[0].id + " canvas").waitFor({ state: "detached", timeout: 4000 });
   assert.ok(!(await original.evaluate(canvas => canvas.isConnected)));
+  // A failed cold start must show the failure and let the user retry immediately.
+  await nav.getByRole("button", { name: "#01 个人", exact: true }).click();
+  await page.getByText("账号浏览器未能打开，请检查 Firefox 和环境网络。", { exact: true }).first().waitFor();
   await select(0);
   assert.equal(registered, true, "selecting a legacy account must resolve its own display");
-  assert.equal(starts.length, 1);
+  assert.equal(starts.length, 2);
   assert.ok(starts[0].endsWith("/" + instances[0].id + "/browser"));
   assert.equal(display.stats.connections, 4);
   assert.deepEqual(errors, []);
