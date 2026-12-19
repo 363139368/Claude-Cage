@@ -12,6 +12,14 @@ keywords: Clash Mihomo YAML VLESS REALITY ML-KEM SOCKS5 SSH 私钥 住宅 IP DNS
 
 ## 从本机代理软件导入
 
+**升级后看到“代理链需要迁移”时**，请保留原配置和环境，无需重装。旧的本机端口（例如 `127.0.0.1:1080`）只指向原客户端，Cage 无法从中确认实际出口。根据能拿到的资料选择下一步。
+
+| 手头的资料 | 下一步 |
+| --- | --- |
+| 本机列表已显示可导入节点 | 点击“导入此配置”，再[按原顺序设置代理链](#把原客户端的代理链迁到-cage)。 |
+| 只有专用客户端的私有配置 | 以灯塔等加速器为例，如果无法导出节点，请向服务商索取 Clash/Mihomo 订阅、明文 YAML、节点分享链接或远程代理地址、端口和认证信息，再通过“添加来源”导入。文件名以 `.json` 结尾也可能是私有格式。 |
+| 只能使用客户端或本机端口，服务商不提供节点参数 | 这条线路暂时无法迁移。旧端口会保持停用，请改用能提供兼容节点的服务。 |
+
 首次安装的代理页，以及本机“设置 → 网络与代理”，会自动查找当前用户配置目录里的 Clash Verge Rev、Clash Neo、Clash Party（原 Mihomo Party）、Clash Nyanpasu、Clash Verge、Clash/ClashX、Mihomo、FlClash、SS/SSR 配置，Windows 上的 Clash Mi（`%APPDATA%\clashmi\clashmi`），以及 macOS 上的 ClashX Meta（`~/.config/clash.meta`）、飞鸟加速（`~/Library/Application Support/com.fnjs.clash/clash/config.yaml`）、FlclashCClient（`~/Library/Application Support/com.cordc.client.cclient/profiles`）与 Surge 配置。找到后会显示软件名称、配置名称和可导入节点数。点击“导入此配置”，再在下方选出口、点击“应用代理”。无需启动原软件，也无需填写它的本地端口。
 
 Clash/ClashX 的自动查找只覆盖传统配置目录（`~/.config/clash`）。macOS 上从 App Store 安装的 Clash（应用标识 `com.hako.network`，在访达中同样显示为 Clash）不在查找范围内：请在它的“配置库”中打开要使用的配置，用“导出…”保存为 YAML，再在 Cage 中通过“添加来源 → 节点配置”选择这个文件。若导出的文件只引用远程 provider、不含具体节点，请改用包含节点的配置，例如服务商提供的订阅。导出方法见 [Clash Mac 使用指南](https://clash.md/zh/guide/macos#%E7%AE%A1%E7%90%86-profile)。

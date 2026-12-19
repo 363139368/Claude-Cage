@@ -5,6 +5,17 @@ import "./local-config-import.css";
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 
+export function ProxyMigrationGuide({ onError }) {
+  const tr = useTranslation();
+  async function openGuide(event) {
+    if (!nativeAvailable()) return;
+    event.preventDefault();
+    try { await native("appReference", {kind: "proxy-migration"}); }
+    catch (err) { onError(err.message); }
+  }
+  return <a href="https://github.com/Lee-xeo/Claude-Cage/blob/main/docs/guide/network.md#%E4%BB%8E%E6%9C%AC%E6%9C%BA%E4%BB%A3%E7%90%86%E8%BD%AF%E4%BB%B6%E5%AF%BC%E5%85%A5" onClick={openGuide} target="_blank" rel="noopener noreferrer">{tr("使用文档")}</a>;
+}
+
 export function LocalConfigImport({ busy, onImport, initializing = false, hasNodes = false }) {
   const tr = useTranslation();
   const [configs, setConfigs] = useState([]), [loading, setLoading] = useState(true);
@@ -28,12 +39,6 @@ export function LocalConfigImport({ busy, onImport, initializing = false, hasNod
       if (await onImport(config.id)) setImported(value => ({ ...value, [config.id]: true }));
     } finally { importing.current = false; }
   }
-  async function openGuide(event) {
-    if (!nativeAvailable()) return;
-    event.preventDefault();
-    try { await native("appReference", {kind: "proxy-migration"}); }
-    catch (err) { setError(err.message); }
-  }
   const compactEmpty = initializing && !loading && !error && configs.length === 0;
   if (compactEmpty) {
     return <section className="local-config-import local-config-import--compact" aria-label={tr("导入本机代理配置")}>
@@ -48,7 +53,7 @@ export function LocalConfigImport({ busy, onImport, initializing = false, hasNod
     <div className="local-config-heading"><h4>{tr("从已有代理软件导入节点")}</h4><button type="button" disabled={busy || loading} onClick={() => detect(true)}><RefreshCw size={14} />{tr("重新检测")}</button></div>
     {(!initializing || !hasNodes) && <p>{tr("自动查找这台电脑里已保存的代理配置。导入后由 Cage 独立连接，原软件的配置会保留。")}</p>}
     {loading ? <p role="status"><LoaderCircle size={16} className="spin" />{tr("正在查找本机配置…")}</p> : error ? <p role="alert" className="local-config-error">{localizeBackendMessage(error, tr)}</p> : configs.length ? <ul className="local-config-list">{configs.map(config => <li key={config.id}>
-      <div><strong>{config.client} · {tr(config.name)}</strong>{!config.check_required && <p>{[config.current && tr("当前配置"), ...(config.error ? [localizeBackendMessage(config.error, tr)] : [tr("{0} 个可导入节点", config.nodes), config.skipped && tr("{0} 个节点不兼容", config.skipped), config.refreshable ? tr("保留订阅链接，可手动更新") : tr("本地副本")])].filter(Boolean).join(" · ")}</p>}{config.migration_guide && <a href="https://github.com/Lee-xeo/Claude-Cage/blob/main/docs/guide/network.md#%E4%BB%8E%E6%9C%AC%E6%9C%BA%E4%BB%A3%E7%90%86%E8%BD%AF%E4%BB%B6%E5%AF%BC%E5%85%A5" onClick={openGuide} target="_blank" rel="noopener noreferrer">{tr("使用文档")}</a>}{config.warning && <p className="local-config-warning">{localizeBackendMessage(config.warning, tr)}</p>}</div>
+      <div><strong>{config.client} · {tr(config.name)}</strong>{!config.check_required && <p>{[config.current && tr("当前配置"), ...(config.error ? [localizeBackendMessage(config.error, tr)] : [tr("{0} 个可导入节点", config.nodes), config.skipped && tr("{0} 个节点不兼容", config.skipped), config.refreshable ? tr("保留订阅链接，可手动更新") : tr("本地副本")])].filter(Boolean).join(" · ")}</p>}{config.migration_guide && <ProxyMigrationGuide onError={setError} />}{config.warning && <p className="local-config-warning">{localizeBackendMessage(config.warning, tr)}</p>}</div>
       {config.check_required ? (
         <button type="button" disabled={busy || loading} onClick={() => detect(true)}>{tr("检查状态")}</button>
       ) : (
