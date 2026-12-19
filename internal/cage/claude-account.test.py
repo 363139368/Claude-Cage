@@ -1154,6 +1154,38 @@ else:
         self.assertEqual(query([weekly])["usage_status"], "identity_changed")
         self.assertEqual(calls.read_text().splitlines(), ["auth"])
 
+    def test_active_usage_can_correct_an_earlier_weekly_reset(self):
+        self.install_usage_fixture()
+        now = int(time.time())
+        old_week = {"used_percentage": 13, "resets_at": now + 5 * 86400, "observed_at": now - 86400}
+        with patch.dict(os.environ, self.env):
+            base = helper.profile(FIRST)
+            base.mkdir(parents=True)
+            (base / "quota.json").write_text(json.dumps({
+                "identity": self.subject, "observed_at": now - 86400, "seven_day": old_week,
+            }))
+        reset = old_week["resets_at"] - 3600
+        # A redraw from a different terminal is not proof that the reset moved.
+        self.run_helper("statusline", FIRST, data={"rate_limits": {
+            "seven_day": {"used_percentage": 42, "resets_at": reset},
+        }})
+        self.assertEqual(helper.read_quota(base)["seven_day"], old_week)
+        rows = [
+            {"kind": "weekly_all", "percent": 42, "resets_at": datetime.fromtimestamp(reset, timezone.utc).isoformat()},
+            {"kind": "session", "percent": 100, "resets_at": None},
+        ]
+        result = json.loads(self.run_helper("usage", FIRST, self.subject, env={**self.env, "ROWS": json.dumps(rows)}).stdout)
+        self.assertEqual(result["usage_status"], "reported")
+        self.assertEqual(result["quota"]["five_hour"]["used_percentage"], 100)
+        week = result["quota"]["seven_day"]
+        self.assertEqual((week["used_percentage"], week["resets_at"]), (42, reset))
+        self.assertGreaterEqual(week["observed_at"], now)
+        self.assertEqual(helper.read_quota(base)["seven_day"], week)
+        # A query that started before this reading must not undo it.
+        helper.save_usage(base, {"rate_limits": {"seven_day": old_week}}, self.subject,
+                          lambda: self.subject, query_started=now - 1)
+        self.assertEqual(helper.read_quota(base)["seven_day"], week)
+
     def test_legacy_control_windows_and_row_fallback(self):
         self.install_usage_fixture()
         now = int(time.time())
