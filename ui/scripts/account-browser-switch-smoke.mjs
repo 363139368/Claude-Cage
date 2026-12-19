@@ -3,7 +3,11 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 import { startDisplay } from "./rfb-wire-fixture.mjs";
 
 let updateTab, onReload;
+const requests = new Map();
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", {
+  onFrameRequest(path) {
+    requests.set(path, (requests.get(path) || 0) + 1);
+  },
   onTabs(id, send) {
     const item = instances.find(entry => entry.id === id);
     updateTab = props => send(Buffer.from(JSON.stringify({
@@ -21,13 +25,19 @@ const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:
         const items = row.title.includes(command.history.query) ? [row] : [];
         send(Buffer.from(JSON.stringify({ requestId: command.requestId, history: { items } }) + "\n"));
       } else if (command.action === "reload") onReload(command);
-      else commands.push(command);
+      else {
+        commands.push(command);
+        if (command.action === "navigate") {
+          item.url = command.url;
+          send(Buffer.from(JSON.stringify({ tabs: [{ id, kind: "web", url: item.url }], active: id }) + "\n"));
+        }
+      }
     };
   },
 });
-const instances = ["1234567890abcdef12345678", "1234567890abcdef12345679"].map((id, i) => ({
-  id, account_id: String(i + 1).repeat(24), number: i + 1, label: ["个人", "工作"][i], generation: 1,
-  url: "https://" + ["personal", "work"][i] + ".example.org/",
+const instances = ["1234567890abcdef12345678", "1234567890abcdef12345679", "1234567890abcdef1234567a"].map((id, i) => ({
+  id, account_id: String(i + 1).repeat(24), number: i + 1, label: ["个人", "工作", "测试"][i], generation: 1,
+  url: "https://" + ["personal", "work", "test"][i] + ".example.org/",
   browser_profile: true, browser_standalone: true, browser_only: true, running: true,
 }));
 const accounts = instances.map(({ account_id: id, label, number }) => ({ id, label, number }));
@@ -155,7 +165,19 @@ try {
   await page.keyboard.press("Escape");
   await shown.locator("canvas").click();
   await page.waitForFunction(() => document.activeElement.closest(".account-desktop-pane[data-focused=true] .account-desktop-screen") !== null);
-  await page.locator("#desktop-pane-" + instances[1].id + " canvas").waitFor({ state: "detached", timeout: 9000 });
+  // Work for longer than the former 5s window, then return via a third account.
+  const secondPath = "/api/desktop-instances/" + instances[1].id + "/vnc";
+  const backgroundRequests = requests.get(secondPath);
+  await page.waitForTimeout(5200);
+  assert.equal(requests.get(secondPath), backgroundRequests, "a hidden account continued requesting frames");
+  await select(1);
+  const deadline = Date.now() + 2000;
+  while (requests.get(secondPath) === backgroundRequests && Date.now() < deadline) await page.waitForTimeout(20);
+  assert.ok(requests.get(secondPath) > backgroundRequests, "a restored account did not resume drawing");
+  await select(2);
+  await select(0);
+  console.log({ threeAccounts: display.stats.connections });
+  assert.equal(display.stats.connections, 3, "returning to an open account repeated the display handshake");
   assert.ok(await original.isVisible());
   await select(1);
   assert.ok(await original.evaluate(canvas => canvas.isConnected));

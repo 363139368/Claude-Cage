@@ -540,7 +540,10 @@ export function DesktopPane({
   }, [collapsed]);
   useEffect(() => {
     if (!focused || !screenVisible) input.current?.deactivate();
-    if (rfb.current) rfb.current.viewOnly = !screenVisible;
+    if (rfb.current) {
+      rfb.current.viewOnly = !screenVisible;
+      rfb.current.cagePaused = !screenVisible;
+    }
   }, [focused, screenVisible]);
   useEffect(() => {
     if (focused && screenVisible && connected) {
@@ -838,17 +841,20 @@ export function DesktopPane({
 
 export const browserDisplayKey = browser => browser.id + ":" + browser.generation;
 
-// Keep just the last display during a quick round trip. The caller resolves
-// the key against the live catalog so stopped/replaced sessions cannot return.
-export function usePreviousBrowser(key) {
+// Keep two recent local displays while switching accounts. Their paced
+// viewers stop asking for pixels until shown. Continuous streams (remote
+// clients and the ordinary browser) retain only a brief round trip.
+export function useRecentBrowsers(key) {
   const [recent, setRecent] = useState([]);
+  const local = key !== "web" && !isRemoteClient();
   useEffect(() => {
     if (!key) { setRecent([]); return; }
-    setRecent(old => [key, ...old.slice(0, 1)]);
-    const timer = setTimeout(() => setRecent([key]), 5000);
-    return () => clearTimeout(timer);
-  }, [key]);
-  return key && recent.find(item => item !== key);
+    setRecent(old => [key, ...old.filter(item => item !== key).slice(0, local ? 2 : 1)]);
+    const short = setTimeout(() => setRecent(old => local ? old.filter(item => item !== "web") : [key]), 5000);
+    const idle = local && setTimeout(() => setRecent([key]), 60000);
+    return () => { clearTimeout(short); clearTimeout(idle); };
+  }, [key, local]);
+  return key ? recent.filter(item => item !== key).slice(0, local ? 2 : 1) : [];
 }
 
 export const DesktopPanes = forwardRef(function DesktopPanes(
@@ -866,7 +872,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
     onStatus,
     onFallback,
     onDetails,
-    retainedBrowser,
+    retainedBrowsers = [],
     background = false,
     renderDefault,
     defaultControl,
@@ -889,7 +895,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   }, []);
   const defaultEntry = model.catalog?.instances?.find((item) => item.id === "default") || { id: "default", label: tr("默认 Desktop") };
   const panes = model.panes.length ? model.panes : [defaultEntry];
-  const displays = retainedBrowser && !background ? [...panes, retainedBrowser] : panes;
+  const displays = background ? panes : [...panes, ...retainedBrowsers];
   const hasDefaultPane = panes.some((pane) => pane.id === "default");
   const showDefaultHeader = panes.length > 1;
   const defaultCollapsed = showDefaultHeader && defaultToolbarCollapsed;
@@ -1019,7 +1025,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               </section>
             );
           }
-          const hidden = background || a === retainedBrowser;
+          const hidden = background || retainedBrowsers.includes(a);
           return <DesktopPane
             key={a.browser_only ? browserDisplayKey(a) : a.id}
             background={hidden}

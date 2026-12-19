@@ -2741,7 +2741,19 @@ export default class RFB extends EventTargetMixin {
         }
     }
 
+    // Let an outstanding update finish. Only resume if its next request
+    // was actually held back, including when a decode finishes offscreen.
+    set cagePaused(paused) {
+        if (!this._cagePacedUpdates) return;
+        this._cagePaused = paused;
+        if (!paused && this._cageFrameDeferred && this._rfbConnectionState === 'connected') {
+            this._requestNextFrame();
+        }
+    }
+
     _requestNextFrame() {
+        this._cageFrameDeferred = this._cagePaused;
+        if (this._cageFrameDeferred) return;
         RFB.messages.fbUpdateRequest(this._sock, true, 0, 0, this._fbWidth, this._fbHeight);
     }
 
