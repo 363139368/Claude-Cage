@@ -13,9 +13,21 @@ import (
 func (s *Server) browserPreferences(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		s.mu.Lock()
-		home := browserHomeURL(s.preferences)
+		home, ready, token := browserHomeURL(s.preferences), s.ready, s.credentials.Token
 		s.mu.Unlock()
-		jsonReply(w, map[string]string{"browser_home_url": home})
+		result := map[string]any{"browser_home_url": home}
+		if ready && r.URL.Query().Get("recovery") == "1" {
+			s.claudeAccounts.mu.Lock()
+			list, err := s.loadClaudeAccounts()
+			s.claudeAccounts.mu.Unlock()
+			if err == nil && list.RecoveredBrowser == "" {
+				data, err := s.guestAPI(r.Context(), token, http.MethodGet, "/legacy-profile", nil)
+				if err == nil && string(data) == "true" {
+					result["recovery_available"] = true
+				}
+			}
+		}
+		jsonReply(w, result)
 		return
 	}
 	var input struct {

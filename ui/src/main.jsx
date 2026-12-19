@@ -286,7 +286,6 @@ function App() {
   }, []);
   const dialogRef = useRef(null);
   const remote = useRef(),
-    lastBrowserTab = useRef(""),
     readyRef = useRef(false),
     browserIds = useRef(new Set()),
     initialized = useRef(false),
@@ -597,11 +596,6 @@ function App() {
     ? { mode: "unknown", label: "外网状态待确认" }
     : networkState(status);
   const networkWait = exitStatusLabel(status);
-  const startupHome = browser.tabs?.find(tab => tab.startupHome && tab.id === browser.active)?.id;
-  useEffect(() => {
-    if (network.mode === "open" && startupHome)
-      api("/browser/reload", { id: startupHome, mode: "startup" }).catch(error => setToast(error.message));
-  }, [network.mode, startupHome]);
   const runtimeLabel = tr(connectionError
     ? "连接中断"
     : busy
@@ -683,7 +677,7 @@ function App() {
     promptedImport.current = key;
     void confirm({
       title: tr("已导入 {0} 条本地 Code 会话", item.imported_sessions),
-      body: item.browser_profile ? "关闭前请先保存该账号浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。",
+      body: item.browser_profile ? "关闭前请先保存该浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。",
       confirm: tr("重新打开 Desktop"),
       cancel: "稍后",
       pendingLabel: "正在处理…",
@@ -818,50 +812,25 @@ function App() {
       starting.current = false;
     }
   };
-  const openBrowserPage = async (
-    url = settings?.browser_home_url || "https://www.bing.com/",
-    incognito = Boolean(current?.incognito),
-  ) => {
+  const showBrowserLink = async (path, body) => {
     setTailnetLogin(null);
-    browserDismissed.current = false;
-    const result = await action("/browser/new", { url, incognito });
-    if (result) {
-      setManagementPage("");
-      setDesktopOpen(false);
-      setHome(false);
-      setTabs((list) =>
-        list.some((t) => t.id === result.id)
-          ? list
-          : [
-              ...list,
-              {
-                id: result.id,
-                incognito,
-                kind: "web",
-                url,
-                title: "新标签页",
-              },
-            ],
-      );
-      setActive(result.id);
-    }
-    return result;
+    const result = await action(path, body);
+    if (!result?.desktop_instance_id) return;
+    const desktops = notificationViewRef.current.accountDesktops;
+    const catalog = await desktops.refresh(true);
+    const entry = catalog?.instances?.find(item => item.id === result.desktop_instance_id && item.browser_profile);
+    if (entry && await desktops.act(entry, "focus")) return entry;
+    notify("浏览器未能打开页面，请确认配置已打开。");
   };
+  const openBrowserPage = url => showBrowserLink("/browser/new", { url });
   const sendTabCommand = detail => !window.dispatchEvent(new CustomEvent("browser-tab-command", { detail, cancelable: true }));
   const newPage = async () => {
     if (sendTabCommand("newTab")) return;
-    if (!status?.account_desktops_supported || browserVisible) return openBrowserPage();
+    const owner = desktopOpen && accountDesktops.panes.find(pane => pane.id === activeDesktopID)?.account_id;
+    if (!owner) return openBrowserPage();
     const catalog = await accountDesktops.getCatalog();
-    if (!catalog) return;
-    const choices = accountBrowsers(catalog);
-    if (!choices.length) return openBrowserPage();
-    const owner = accountDesktops.panes.find(pane => pane.id === activeDesktopID)?.account_id;
-    const target = owner ? choices.find(item => item.account_id === owner) : choices.length === 1 && choices[0];
-    if (!target) {
-      setManagementPage("claude-accounts");
-      return;
-    }
-    return accountDesktops.act(target, target.running ? "browser-new" : "browser");
+    const target = accountBrowsers(catalog).find(item => item.account_id === owner);
+    if (target) return accountDesktops.act(target, target.running ? "browser-new" : "browser");
   };
   const showBrowserResult = result => {
     if (!result?.id) return;
@@ -892,15 +861,7 @@ function App() {
       id: result.id, kind: "web", login: true, incognito: Boolean(result.incognito), title: "账号授权",
     });
   };
-  const openBrowser = () => {
-    const tab =
-      tabs.find(
-        (t) => t.id === lastBrowserTab.current && t.kind !== "terminal",
-      ) ||
-      tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
-      tabs.find((t) => t.kind !== "terminal");
-    return tab ? select(tab.id) : openBrowserPage();
-  };
+  const openBrowser = () => accountDesktops.selectBrowser({ unassigned: true, id: "" });
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (!path) { setProjectDialog({}); return; }
     setTerminalChoice((previous) =>
@@ -1127,7 +1088,6 @@ function App() {
       )
         return;
       if (!(await action("/browser/close", { id: tab.id }))) return;
-      if (tab.id === tailnetLogin?.tabId) setTailnetLogin(null);
     }
     setTabs((list) => list.filter((t) => t.id !== tab.id));
     if (tab.incognito) setPrivateTabMetadata(previous => Object.fromEntries(Object.entries(previous).map(([key, value]) => [key,
@@ -1572,6 +1532,9 @@ function App() {
     stream.addEventListener("clipboard", (event) => {
       remote.current?.receiveCopy?.(JSON.parse(event.data));
     });
+    stream.addEventListener("browser-link", event => {
+      void showBrowserLink("/browser/open-link", { id: JSON.parse(event.data).id });
+    });
     stream.addEventListener("account-browser", async event => {
       const { id } = JSON.parse(event.data);
       const desktops = notificationViewRef.current.accountDesktops;
@@ -1664,8 +1627,6 @@ function App() {
     };
   }, [status?.ready]);
   useEffect(() => {
-    if (current && current.kind !== "terminal")
-      lastBrowserTab.current = current.id;
     document.title =
       (current?.title && current.title !== "新标签页"
         ? current.title + " · "
@@ -1679,7 +1640,7 @@ function App() {
   }, [toast]);
   useEffect(() => {
     if (!tailnetLogin) return;
-    if (!status?.ready || managementPage || showHome || desktopOpen) {
+    if (!status?.ready || managementPage || showHome || !desktopOpen || activeDesktopID !== tailnetLogin.displayID) {
       setTailnetLogin(null);
       return;
     }
@@ -1701,7 +1662,7 @@ function App() {
     };
     void check();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [tailnetLogin, managementPage, settingsOpen, desktopOpen, showHome, status?.ready]);
+  }, [tailnetLogin, managementPage, settingsOpen, desktopOpen, activeDesktopID, showHome, status?.ready]);
   useEffect(() => {
     if (!managementPage) return;
     document.getElementById(managementPage + "-title")?.focus();
@@ -2399,7 +2360,6 @@ function App() {
             onProjectSelect={setSelectedProject}
             onNewTerminal={newTerminal}
             terminalMenuAt={terminalMenuAt}
-            onDefaultBrowser={status.account_desktops_supported ? openBrowser : undefined}
             onBrowser={openBrowser}
             onTailscale={() => {
               setManagementPage("tailscale");
@@ -2486,12 +2446,12 @@ function App() {
                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
                 : managementPage === "plugin-view" && pluginView.startsWith("app:") ? <p>{tr("此环境不支持")}</p>
                 : managementPage === "plugin-view" ? <PluginView key={`${currentClient.connection_id || "local"}:${pluginView}`} plugin={openPage?.plugin || pluginView.split("/")[0]} view={openPage?.view || { id: pluginView.split("/")[1] || "" }}
-                  onConfirm={confirm} onNotify={notify} onOpenUrl={async url => Boolean(await openBrowserPage(url, false))} />
+                  onConfirm={confirm} onNotify={notify} onOpenUrl={async url => Boolean(await openBrowserPage(url))} />
                 : managementPage === "plugins" ? pluginPage && <HostPluginsPanel model={hostPlugins} page={pluginPage} onPage={openPluginPage} status={status} onConfirm={confirm} /> : managementPage === "tailscale" ? <TailscalePanel status={status}
-                  onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
+                  onOpenBrowser={async url => Boolean(await openBrowserPage(url))}
                   onOpenLogin={async (value) => {
-                    const tab = await openBrowserPage(value.auth_url, false);
-                    if (tab?.id) setTailnetLogin({ tabId: tab.id, returnID: value.return_id });
+                    const tab = await openBrowserPage(value.auth_url);
+                    if (tab?.id) setTailnetLogin({ displayID: tab.id, returnID: value.return_id });
                     return Boolean(tab?.id);
                   }}
                   onConfirm={confirm} onInstall={async () => {
@@ -2921,7 +2881,7 @@ function App() {
             onClose={() => closeFloatingPluginView(page.key)}
             onConfirm={confirm}
             onNotify={notify}
-            onOpenUrl={async url => Boolean(await openBrowserPage(url, false))}
+            onOpenUrl={async url => Boolean(await openBrowserPage(url))}
           />
         ))}
       </div>
@@ -2934,6 +2894,11 @@ function App() {
           initialSection={settingsSection}
           onClose={() => setSettingsOpen(false)}
           onSaved={refreshSettings}
+          onBrowserHome={next => setSettings(previous => ({ ...previous, ...next }))}
+          onBrowserRestored={item => {
+            setSettingsOpen(false);
+            void accountDesktops.selectBrowser(item);
+          }}
           onConfirm={confirm}
         />
       )}

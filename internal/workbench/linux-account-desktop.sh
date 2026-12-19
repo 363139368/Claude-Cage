@@ -126,7 +126,7 @@ else
 fi
 if systemctl is-active --quiet "$unit.service"; then
   if [[ $action == browser && ! -S "$runtime/account-browser.sock" ]]; then
-    echo '请先关闭该账号的 Desktop，再启用账号浏览器' >&2
+    echo '请先关闭该账号的 Desktop，再启用浏览器' >&2
     exit 1
   fi
   if [[ $action != start || ! -f "$runtime/browser-only" ]]; then exit 0; fi

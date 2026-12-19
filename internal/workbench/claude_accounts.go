@@ -29,6 +29,7 @@ type claudeAccount struct {
 	BrowserInstanceID string `json:"browser_instance_id,omitempty"`
 	BrowserRemoved    bool   `json:"browser_removed,omitempty"`
 	BrowserLabel      string `json:"browser_label,omitempty"`
+	ArchivedCode      bool   `json:"archived_code,omitempty"`
 	BrowserProfile    bool   `json:"browser_profile,omitempty"`
 	DesktopRemoved    bool   `json:"desktop_removed,omitempty"`
 	DesktopInstanceID string `json:"desktop_instance_id,omitempty"`
@@ -84,6 +85,8 @@ type restoredDefaultDesktop struct {
 }
 
 type claudeAccountList struct {
+	RecoveredBrowser      string                  `json:"recovered_browser,omitempty"`
+	UnboundBrowser        string                  `json:"unbound_browser,omitempty"`
 	RestoredDefault       *restoredDefaultDesktop `json:"restored_default,omitempty"`
 	DefaultDesktopRemoved bool                    `json:"default_desktop_removed,omitempty"`
 	PendingDesktop        string                  `json:"pending_desktop,omitempty"`
@@ -209,7 +212,7 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 			a.BrowserProfile != (a.BrowserInstanceID != "") ||
 			a.BrowserProfile && (!validClaudeID(a.BrowserInstanceID) ||
 				validClaudeID(a.DesktopInstanceID) && a.DesktopInstanceID != a.BrowserInstanceID) {
-			return list, errors.New("账号浏览器配置无效，请从备份恢复")
+			return list, errors.New("浏览器配置无效，请从备份恢复")
 		}
 		// Older quota probes could mark a Desktop-only identity as changed.
 		// Keep any historical readings, but discard the unbound probe status.

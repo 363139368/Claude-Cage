@@ -114,6 +114,8 @@ export function SettingsPanel({
   workspace = "",
   onClose,
   onSaved,
+  onBrowserRestored,
+  onBrowserHome,
   onConfirm,
   initialSection = "keyboard",
 }) {
@@ -132,6 +134,16 @@ export function SettingsPanel({
     [staticDraftOffer, setStaticDraftOffer] = useState(false),
     [jobId, setJobId] = useState(""),
     [submitting, setSubmitting] = useState(false);
+  const [recoverable, setRecoverable] = useState(false);
+  useEffect(() => {
+    if (section !== "keyboard" || !status.ready) return;
+    let active = true;
+    api("/browser/preferences?recovery=1").then(value => {
+      if (active) setRecoverable(Boolean(value.recovery_available));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [section, status.ready]);
+  const homeChanged = draft.browser_home_url !== current.browser_home_url;
   const localMacVM = Boolean(status.local_vm_storage) && !isRemoteClient() && getClientContext().server_platform === "darwin";
   const settingsSnapshot = (value) => {
     const copy = {
@@ -181,7 +193,7 @@ export function SettingsPanel({
       return;
     }
     if (
-      (!changed && !accountDirty && !proxyDirty && !resourceDirty) ||
+      (!changed && !homeChanged && !accountDirty && !proxyDirty && !resourceDirty) ||
       (await onConfirm({
         title: "放弃尚未保存的修改？",
         body: "当前环境不会改变。关闭后会丢弃这次表单修改。",
@@ -717,6 +729,35 @@ export function SettingsPanel({
                 </div>
                 <div className="settings-card">
                   <LanguageSettings row />
+                  <div className="settings-row">
+                    <label htmlFor="browser-home">{tr("新标签页地址")}</label>
+                    <input id="browser-home" type="url" disabled={busy} value={draft.browser_home_url || ""}
+                      onChange={event => update("browser_home_url", event.target.value)} />
+                    {homeChanged && <button type="button" disabled={busy} onClick={async () => {
+                      setSubmitting(true);
+                      try {
+                        const result = await api("/browser/preferences", { browser_home_url: draft.browser_home_url });
+                        update("browser_home_url", result.browser_home_url);
+                        onBrowserHome(result);
+                      } catch (error) { setError(error.message); }
+                      finally { setSubmitting(false); }
+                    }}>{tr("保存")}</button>}
+                  </div>
+                  {recoverable && status.ready && <div className="settings-row">
+                    <div className="settings-row-copy"><strong>{tr("旧版浏览器资料")}</strong>
+                      <small>{tr("复制到独立浏览器，保留原文件和现有登录状态。")}</small>
+                    </div>
+                    <button type="button" disabled={busy || changed || homeChanged || accountDirty || proxyDirty || resourceDirty}
+                      onClick={async () => {
+                        setSubmitting(true);
+                        try {
+                          const item = await api("/claude-account-browsers", { restore: true });
+                          setRecoverable(false);
+                          onBrowserRestored(item);
+                        } catch (error) { setError(error.message); }
+                        finally { setSubmitting(false); }
+                      }}>{tr("恢复并打开")}</button>
+                  </div>}
                   <div className="settings-row">
                     <div className="settings-row-copy">
                       <strong>{tr("时间显示格式")}</strong>
