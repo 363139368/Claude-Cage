@@ -1,4 +1,10 @@
 {
+  "更换绑定账号": "Beddel akoonka ku xiran",
+  "确认更换": "Xaqiiji beddelka",
+  "保留实例、终端命令和设置。继续旧会话时，对话历史会发送给新账号。Desktop 需单独登录。": "Nuqullada, amarrada terminalka iyo dejintu way sii jirayaan. Marka aad sii waddo wada sheekeysi hore, taariikhdiisa waxaa loo dirayaa akoonka cusub. Si gaar ah u gal Desktop.",
+  "请在 Desktop 中登录当前绑定的账号。": "Desktop ku gal akoonka hadda ku xiran.",
+  "账号状态已变化，请重试": "Xaaladda akoonku way is beddeshay. Mar kale isku day.",
+  "此账号已绑定其他卡片，请在原卡片重新授权。": "Akoonkani wuxuu ku xiran yahay kaar kale. Kaarka asalka ah ka cusboonaysii oggolaanshaha.",
   "将关闭并移除这个浏览器。账号、登录数据、Desktop 和 Code 配置都会保留，可在账号管理中重新打开。": "Biraawsarkan waa la xiri doonaa lagana saari doonaa liiska. Akoonka, xogta gelitaanka, Desktop iyo dejinta Code waa la hayn doonaa. Waxaad dib uga furi kartaa maamulka akoonnada.",
   "容器文件共享连接失败": "Lama xiriiri karin wadaagista faylasha kontaynarka",
   "请重试启动。若仍失败，请管理员检查服务器的 FUSE 挂载和 AppArmor 拒绝记录。": "Isku day mar kale inaad bilowdo. Haddii ay weli fashilanto, ka codso maamulaha inuu hubiyo meelaha FUSE lagu xiray iyo diiwaannada diidmada AppArmor ee server-ka.",
