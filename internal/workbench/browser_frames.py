@@ -282,11 +282,11 @@ def handshake(server, client, send, write):
     write(status)
     if status != bytes(4):
         length = read(server, 4)
-        write(length + read(server, int.from_bytes(length)))
+        write(length + read(server, int.from_bytes(length, 'big')))
         return False
     send(read(client, 1))
     header = read(server, 24)
-    write(header + read(server, int.from_bytes(header[-4:])))
+    write(header + read(server, int.from_bytes(header[-4:], 'big')))
     return True
 
 
@@ -301,7 +301,7 @@ def forward_inputs(client, send, wake):
             wake.sendall(request[:1])
             continue
         if kind == 2:
-            count = int.from_bytes(read(client, 3)[1:])
+            count = int.from_bytes(read(client, 3)[1:], 'big')
             encodings = unpack('!' + str(count) + 'i', read(client, count * 4))
             # The relay sends CopyRect, Tight and Zlib. Keep Xvnc itself
             # on Raw so its pixel stream cannot affect our decoders.
@@ -310,7 +310,7 @@ def forward_inputs(client, send, wake):
             data = pack('!BH' + str(len(codes)) + 'i', 0, len(codes), *codes)
         elif kind == 6:
             data = read(client, 7)
-            data += read(client, abs(int.from_bytes(data[3:], signed=True)))
+            data += read(client, abs(int.from_bytes(data[3:], 'big', signed=True)))
         elif kind == 248:
             data = read(client, 8)
             data += read(client, data[-1])
@@ -333,7 +333,7 @@ def forward_controls(server, write):
     while True:
         kind = read(server, 1)[0]
         if kind == 0:
-            count = int.from_bytes(read(server, 3)[1:])
+            count = int.from_bytes(read(server, 3)[1:], 'big')
             rects = []
             for _ in range(count):
                 header = read(server, 12)
@@ -351,7 +351,7 @@ def forward_controls(server, write):
                     body = read(server, (w * 4 + (w + 7) // 8) * h)
                 elif code == -307:
                     length = read(server, 4)
-                    body = length + read(server, int.from_bytes(length))
+                    body = length + read(server, int.from_bytes(length, 'big'))
                 elif code in (-258, -261, -316):
                     body = read(server, int(code == -261))
                 else:
@@ -361,7 +361,7 @@ def forward_controls(server, write):
                 write(pack('!HH', 0, len(rects)) + b''.join(rects))
         elif kind in (3, 248):
             header = read(server, 7 if kind == 3 else 8)
-            length = abs(int.from_bytes(header[3:], signed=True)) if kind == 3 else header[-1]
+            length = abs(int.from_bytes(header[3:], 'big', signed=True)) if kind == 3 else header[-1]
             write(bytes([kind]) + header + read(server, length))
         elif kind == 2:
             write(b'\x02')

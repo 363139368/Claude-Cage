@@ -8,7 +8,7 @@ from struct import pack
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent))
-from browser_frames import forward_controls, frames, handshake, updates
+from browser_frames import forward_controls, forward_inputs, frames, handshake, updates
 
 
 class FrameTest(unittest.TestCase):
@@ -40,6 +40,16 @@ class FrameTest(unittest.TestCase):
         self.assertFalse(handshake(server, client, sent.write, received.write))
         self.assertEqual(received.getvalue(), version + b'\x01\x02' + challenge + rejected)
         self.assertEqual(server.read(), b'private')
+
+    def test_client_clipboard_and_key_after_encoding_negotiation(self):
+        encodings = pack('!BBHii', 2, 0, 2, 7, -239)
+        clipboard = pack('!B3xi', 6, -4) + b'data'
+        key = pack('!BBHI', 4, 1, 0, ord('a'))
+        client = io.BytesIO(encodings + clipboard + key)
+        output = io.BytesIO()
+        with self.assertRaises(EOFError):
+            forward_inputs(client, output.write, None)
+        self.assertEqual(output.getvalue(), pack('!BBHii', 2, 0, 2, 0, -239) + clipboard + key)
 
     def test_cursor_and_clipboard_survive_pixel_replacement(self):
         pixel = pack('!HHHHi', 0, 0, 1, 1, 0) + bytes(4)
