@@ -673,6 +673,34 @@ function App() {
   const openDialog = (next) => displayDialog(supersedeDialog(dialogRef.current, next));
   const confirm = (options) =>
     new Promise((resolve) => openDialog({ ...options, resolve }));
+  const promptedImport = useRef("");
+  useEffect(() => {
+    if (!desktopOpen || managementPage || settingsOpen || dialog || busy || accountDesktops.pending) return;
+    const item = accountDesktops.catalog?.instances?.find(a => a.id === activeDesktopID && a.imported_sessions > 0);
+    if (!item) return;
+    const key = [item.account_id, item.id, item.generation].join("/");
+    if (promptedImport.current === key) return;
+    promptedImport.current = key;
+    void confirm({
+      title: tr("已导入 {0} 条本地 Code 会话", item.imported_sessions),
+      body: item.browser_profile ? "关闭前请先保存该账号浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。",
+      confirm: tr("重新打开 Desktop"),
+      cancel: "稍后",
+      pendingLabel: "正在处理…",
+      submit: async () => {
+        let job = await api("/desktop-instances/reopen-imported", {
+          id: item.id, account_id: item.account_id, generation: item.generation,
+        });
+        while (job.running) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+          job = await api("/agent/jobs/" + job.id);
+        }
+        if (item.id === "default") setDefaultDesktopSignal(n => n + 1);
+        await accountDesktops.refresh();
+        if (job.error || job.canceled) throw new Error(job.error || tr("操作已取消"));
+      },
+    });
+  }, [desktopOpen, managementPage, settingsOpen, dialog, busy, accountDesktops.catalog, accountDesktops.pending, activeDesktopID]);
   const openSettings = (section = "keyboard") => {
     setSafetyOpen(false);
     setSettingsSection(section);
@@ -927,6 +955,14 @@ function App() {
     setManagementPage("");
     setHome(false);
     setDesktopOpen(true);
+  };
+  const openAccountDesktop = async (profile, existingOnly = false) => {
+    if (!existingOnly) return accountDesktops.act({ id: profile.id }, "start", false, true);
+    const catalog = await accountDesktops.refresh();
+    const target = catalog?.instances?.find(item => item.id === profile.desktop_instance_id && item.account_id === profile.id);
+    if (!target) throw new Error(tr("账号状态已变化，请重试"));
+    if (target.id === "default") setDefaultDesktopStopped(false);
+    return accountDesktops.act(target, "start");
   };
   const openAccountBrowser = async (profile) => {
     const existing = accountDesktops.catalog?.instances?.find(item =>
@@ -2137,7 +2173,7 @@ function App() {
           onClose={dialog.pending ? undefined : () => finishDialog(false)}
           footer={
             <>
-              <button disabled={dialog.pending} onClick={() => finishDialog(false)}>{tr("取消")}</button>
+              <button disabled={dialog.pending} onClick={() => finishDialog(false)}>{tr(dialog.cancel || "取消")}</button>
               {dialog.secondary && (
                 <button disabled={dialog.pending} onClick={() => finishDialog("secondary")}>
                   {tr(dialog.secondary)}
@@ -2466,7 +2502,7 @@ function App() {
                   loginInBrowser={entry => accountDesktops.act(entry, "browser-claude")}
                   openDefaultDesktop={hasDefaultDesktop(accountDesktops.catalog) && !showDefaultDesktop(accountDesktops.catalog) && openDefaultDesktop}
                   restoreDefaultDesktop={!isRemoteClient() && !hasDefaultDesktop(accountDesktops.catalog) && accountDesktops.restoreDefault}
-                  openAccountDesktop={profile => accountDesktops.act({ id: profile.id }, "start", false, true)}
+                  openAccountDesktop={openAccountDesktop}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
                   onLoginTab={showLoginTab} onStatus={notify} terminalVisible={windowVisible && !settingsOpen} />}
               </div>

@@ -176,6 +176,9 @@ func (list *claudeAccountList) deleteDesktop(id string) bool {
 	if !list.hasDesktop(id) || list.desktopCount() <= 1 {
 		return false
 	}
+	if a := list.desktopOwner(id); a != nil && a.Rebind != nil {
+		a.Rebind.clearDesktop()
+	}
 	if id == "default" {
 		list.DefaultDesktopRemoved = true
 		list.RestoredDefault = nil
@@ -675,6 +678,9 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			continue
 		}
 		changed, dest, restart := list.bindDesktop(id, *v.Identity)
+		if !restart && dest == id && s.importDesktopHistory(ctx, list.desktopOwner(id), id, v, changed) {
+			changed = true
+		}
 		if owner := list.desktopOwner(dest); owner != nil && validClaudeID(dest) && !owner.BrowserProfile {
 			owner.BrowserProfile, owner.BrowserInstanceID = true, dest
 			changed = true
@@ -700,13 +706,8 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 		if err != nil {
 			return err
 		}
-		if restart && !observed[dest].Running && dest != "default" {
-			if err := s.changeAccountDesktop(ctx, dest, target, "start"); err != nil {
-				return err
-			}
-			observed[dest] = desktopObservation{Running: true}
-		} else if restart && dest == "default" && !observed[dest].Running {
-			if err := s.startClaudeDesktop(); err != nil {
+		if restart && !observed[dest].Running {
+			if err := s.startBoundDesktop(ctx, dest, target); err != nil {
 				return err
 			}
 			observed[dest] = desktopObservation{Running: true}
@@ -715,12 +716,66 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 	return nil
 }
 
+func (s *Server) startBoundDesktop(ctx context.Context, id string, a claudeAccount) error {
+	if id == "default" {
+		return s.startClaudeDesktop()
+	}
+	return s.changeAccountDesktop(ctx, id, a, "start")
+}
+
 func (s *Server) stopDesktopInstance(ctx context.Context, id string) error {
 	if id == "default" {
 		_, err := s.guest(ctx, stopDefaultDesktop)
 		return err
 	}
 	return s.changeAccountDesktop(ctx, id, claudeAccount{}, "stop")
+}
+
+func (a *claudeAccount) needsHistoryReload(v desktopObservation) bool {
+	return a.Rebind != nil && a.Rebind.Imported > 0 && a.Rebind.ImportedGeneration == v.Generation &&
+		v.Running && !v.BrowserOnly && v.Identity != nil && v.Identity.LoggedIn && v.Identity.subject() == a.subject()
+}
+
+// Restart only the window which cached the old list. A delayed click after a
+// manual restart, sign-out or another replacement must leave the new one alone.
+func (s *Server) reopenImportedDesktop(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		ID         string `json:"id"`
+		AccountID  string `json:"account_id"`
+		Generation int    `json:"generation"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if !validDesktopInstance(input.ID) || !validClaudeID(input.AccountID) || input.Generation <= 0 {
+		http.Error(w, errRebindChanged.Error(), http.StatusConflict)
+		return
+	}
+	s.launchRequest(w, r, "desktop-instance-reopen", func() error {
+		ctx := s.operationContext()
+		s.claudeAccounts.mu.Lock()
+		list, err := s.loadClaudeAccounts()
+		s.claudeAccounts.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		a := list.desktopOwner(input.ID)
+		if a == nil || a.ID != input.AccountID {
+			return errRebindChanged
+		}
+		observed, err := s.inspectDesktops(ctx)
+		if err != nil {
+			return err
+		}
+		v := observed[input.ID]
+		if input.Generation != v.Generation || !a.needsHistoryReload(v) {
+			return errRebindChanged
+		}
+		if err := s.stopDesktopInstance(ctx, input.ID); err != nil {
+			return err
+		}
+		return s.startBoundDesktop(ctx, input.ID, *a)
+	})
 }
 
 func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
@@ -755,6 +810,9 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		e := list.desktopEntry(id)
 		e.Running = observed[id].Running
 		e.Generation = observed[id].Generation
+		if owner := list.desktopOwner(id); owner != nil && owner.needsHistoryReload(observed[id]) {
+			e.ImportedSessions = owner.Rebind.Imported
+		}
 		e.BrowserOnly = observed[id].BrowserOnly
 		instances = append(instances, e)
 	}

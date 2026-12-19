@@ -6,13 +6,32 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"al.essio.dev/pkg/shellescape"
+	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 )
 
+type desktopHistoryImport struct {
+	Instance     string `json:"instance"`
+	From         string `json:"from"`
+	Organization string `json:"organization"`
+	To           string `json:"to"`
+	Failed       bool   `json:"failed,omitempty"`
+}
+
 type claudeRebindHistory struct {
-	GuestID  string   `json:"guest_id"`
-	Subjects []string `json:"subjects"`
+	Desktop            *desktopHistoryImport `json:"desktop,omitempty"`
+	Imported           int                   `json:"imported,omitempty"`
+	ImportedGeneration int                   `json:"imported_generation,omitempty"`
+	GuestID            string                `json:"guest_id"`
+	Subjects           []string              `json:"subjects"`
+}
+
+func (h *claudeRebindHistory) clearDesktop() {
+	h.Desktop, h.Imported, h.ImportedGeneration = nil, 0, 0
 }
 
 // The preview is never saved. Identity ties the confirmation to both sides of
@@ -36,7 +55,7 @@ func (list claudeAccountList) replacement(a *claudeAccount, reading claudeGuestS
 	if list.bySubject(next) != nil {
 		return nil, errRebindDuplicate
 	}
-	token := sha256.Sum256([]byte(strings.Join([]string{a.ID, a.guestID(), old, next}, "\n")))
+	token := sha256.Sum256([]byte(strings.Join([]string{a.ID, a.guestID(), a.DesktopInstanceID, old, next}, "\n")))
 	return &claudeReplacement{a.ID, fmt.Sprintf("%x", token), reading.email(), strings.TrimSpace(reading.Organization), reading.Plan}, nil
 }
 
@@ -102,6 +121,11 @@ func (s *Server) rebindClaudeAccount(parent context.Context, input claudeAccount
 	if !slices.Contains(a.Rebind.Subjects, a.subject()) {
 		a.Rebind.Subjects = append(a.Rebind.Subjects, a.subject())
 	}
+	// An unchecked or superseding change cancels the previous transfer.
+	a.Rebind.clearDesktop()
+	if input.ImportDesktopHistory && validDesktopInstance(a.DesktopInstanceID) && a.Organization != "" {
+		a.Rebind.Desktop = &desktopHistoryImport{Instance: a.DesktopInstanceID, From: a.subject(), Organization: a.Organization, To: expected}
+	}
 	if strings.EqualFold(a.Label, a.Email) {
 		a.Label = preview.Email
 	}
@@ -141,4 +165,32 @@ func (list claudeAccountList) resumeSelection(saved claudeSelection) claudeSelec
 		saved.Subject = a.subject()
 	}
 	return saved
+}
+
+// Run only on the original display, and only for this confirmed identity pair.
+// The guest also checks the live Desktop login and Code profile before writing.
+func (s *Server) importDesktopHistory(ctx context.Context, a *claudeAccount, instance string, observation desktopObservation, loginChanged bool) bool {
+	login := observation.Identity
+	if a == nil || a.Rebind == nil || a.Rebind.Desktop == nil || a.Rebind.GuestID != a.guestID() ||
+		a.DesktopInstanceID != instance || !validDesktopInstance(instance) || observation.BrowserOnly ||
+		a.Status != "ready" || a.DesktopStatus != "ready" || login == nil || !login.LoggedIn {
+		return false
+	}
+	task := a.Rebind.Desktop
+	if task.Instance != instance || login.subject() != task.To || a.subject() != task.To || !slices.Contains(a.Rebind.Subjects, task.From) || task.Failed && !loginChanged {
+		return false
+	}
+	cmd := "exec /usr/bin/python3 -I -c " + shellescape.Quote(cage.DesktopHistoryScript())
+	for _, arg := range []string{instance, a.guestID(), task.From, task.Organization, task.To} {
+		cmd += " " + shellescape.Quote(arg)
+	}
+	data, err := s.guest(ctx, cmd)
+	count, parseErr := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || parseErr != nil || count < 0 {
+		task.Failed = true
+	} else {
+		a.Rebind.Imported, a.Rebind.Desktop = count, nil
+		a.Rebind.ImportedGeneration = observation.Generation
+	}
+	return true
 }
