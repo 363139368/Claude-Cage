@@ -10,51 +10,101 @@ import select
 import socket
 import sys
 import threading
+import time
 import zlib
 from collections import Counter
 from struct import pack, unpack
 
-libc = c.CDLL('msvcrt' if os.name == 'nt' else None, use_errno=True)
-memcmp = libc.memcmp
+libc = c.CDLL(None, use_errno=True)
+# Avoid dropping and reacquiring the GIL for every short row comparison.
+memcmp = c.PyDLL('msvcrt' if os.name == 'nt' else None).memcmp
 memcmp.argtypes = (c.c_void_p, c.c_void_p, c.c_size_t)
 
 
-def updates(current, previous, stride, height):
-    """Yield destination rows and an optional signed CopyRect source offset."""
-    if previous is None:
-        yield 0, height, 0
-        return
-    # Sample row fingerprints to find the most likely displacement. Hashes
-    # only propose a shift. Every reused pixel must pass a byte comparison.
+def scroll_region(current, previous, stride, height):
+    """Propose a vertical offset and its horizontal extent in bytes."""
     new, old = memoryview(current).cast('B'), memoryview(previous).cast('B')
-    step = max(1, height // 64)
-    anchors = {}
-    for y in range(0, height, step):
-        i = y * stride
-        key = zlib.crc32(new[i:i+stride])
-        if key != zlib.crc32(old[i:i+stride]):
-            anchors[key] = y if key not in anchors else None
-    votes = Counter()
-    if anchors:
-        for y in range(height):
-            i = y * stride
-            target = anchors.get(zlib.crc32(old[i:i+stride]))
-            if target is not None and abs(y - target) <= height // 2:
-                votes[y - target] += 1
-    shift = max(votes, key=votes.get, default=0)
+    band = min(384, stride)
+    step = max(1, height // 48)
+    # A single narrow sample avoids hashing an entire Retina framebuffer.
+    # Try another column if the first one is blank or stationary.
+    best, shift, anchor = 2, 0, 0
+    for column in (4, 1, 5, 2, 6, 3, 7):
+        left = 4 * (column * (stride - band) // 32)
+        anchors = {}
+        for i in range(left, height * stride, step * stride):
+            key = zlib.crc32(new[i:i+band])
+            if key != zlib.crc32(old[i:i+band]):
+                anchors[key] = i // stride if key not in anchors else None
+        if len(anchors) <= best:
+            continue
+        votes = Counter()
+        for i in range(left, height * stride, stride):
+            target = anchors.get(zlib.crc32(old[i:i+band]))
+            if target is not None:
+                delta = i // stride - target
+                if 0 < abs(delta) <= height // 2:
+                    votes[delta] += 1
+        if votes:
+            delta = max(votes, key=lambda k: (votes[k], -abs(k)))
+            if votes[delta] > best:
+                best, shift, anchor = votes[delta], delta, left
+        if best >= 9:
+            break
 
+    x1, x2 = 0, stride
+    if not shift:
+        return 0, x1, x2
     a, b = c.addressof(current), c.addressof(previous)
+    # Narrow the moving interval at fixed sidebars. Only use a row whose
+    # anchor moved, so a fixed header cannot shrink the interval.
+    for y in range(max(0, -shift), min(height, height - shift), max(1, height // 16)):
+        p, q = a + y * stride, b + (y + shift) * stride
+        if not memcmp(p+x1, q+x1, x2-x1) or memcmp(p+anchor, q+anchor, band):
+            continue
+        if not memcmp(p+anchor, b+y*stride+anchor, band):
+            continue
+        lo, hi = x1 // 4, anchor // 4
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if memcmp(p+mid*4, q+mid*4, anchor-mid*4):
+                lo = mid + 1
+            else:
+                hi = mid
+        x1 = lo * 4
+        lo, hi = (anchor + band) // 4, x2 // 4
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if memcmp(p+anchor, q+anchor, mid*4-anchor):
+                hi = mid - 1
+            else:
+                lo = mid
+        x2 = lo * 4
+    return shift, x1, x2
+
+
+def updates(current, previous, stride, height):
+    """Verify moved pixels and both stationary margins before reusing them."""
+    if previous is None:
+        yield 0, height, 0, 0, stride
+        return
+    shift, x1, x2 = scroll_region(current, previous, stride, height)
+    a, b = c.addressof(current), c.addressof(previous)
+    partial = x1 != 0 or x2 != stride
     moves, changes = [], []
     y = 0
     while y < height:
         i = y * stride
-        # Most scrolls consist of a few long runs. Compare these in blocks.
-        n = min(32, height - y)
+        # Whole rows can be checked in blocks. For a partial scroll, the
+        # source and stationary margins have different row offsets.
+        n = 1 if partial else min(32, height - y)
         while True:
-            if (shift and 0 <= y + shift <= height - n and
-                    not memcmp(a + i, b + i + shift * stride, n * stride)):
+            if (shift and 0 <= y + shift <= height - n
+                    and (not x1 or not memcmp(a+i, b+i, x1))
+                    and (x2 == stride or not memcmp(a+i+x2, b+i+x2, stride-x2))
+                    and not memcmp(a+i+x1, b+i+shift*stride+x1, x2-x1 if partial else n*stride)):
                 runs = moves
-            elif not memcmp(a + i, b + i, n * stride):
+            elif not memcmp(a+i, b+i, n*stride):
                 runs = None
             elif n > 1:
                 n = 1
@@ -71,9 +121,9 @@ def updates(current, previous, stride, height):
 
     # Copy in memmove order, before painting any newly exposed rows.
     for y, n in (moves if shift > 0 else reversed(moves)):
-        yield y, n, shift
+        yield y, n, shift, x1, x2
     for y, n in changes:
-        yield y, n, 0
+        yield y, n, 0, 0, stride
 
 
 def tight_length(size):
@@ -87,17 +137,18 @@ def tight_length(size):
     return result
 
 
-def rectangles(current, previous, width, height, compressor):
+def rectangles(current, plan, width, compressor):
     from PIL import Image
     stride = width * 4
     pixels = memoryview(current).cast('B')
-    for y, rows, shift in updates(current, previous, stride, height):
+    for y, rows, shift, x1, x2 in plan:
         if shift:
-            yield pack('!HHHHiHH', 0, y, width, rows, 1, 0, y + shift)
+            yield pack('!HHHHiHH', x1 // 4, y, (x2 - x1) // 4, rows, 1, x1 // 4, y + shift)
             continue
-        # Bound the Tight length even for an incompressible image. Small
-        # strips are lossless, so newly revealed text stays sharp.
-        large = rows > height // 3
+        # Bound the Tight length even for an incompressible image. Keep
+        # small patches lossless, but budget by pixels: a fast scroll can
+        # reveal hundreds of thousands of pixels on a wide display.
+        large = rows * width > 48_000
         block = min(512, 512000 // width)
         for top in range(y, y + rows, block):
             n = min(block, y + rows - top)
@@ -321,12 +372,14 @@ def forward_controls(server, write):
 def frames(screen, requests, write):
     compressor = zlib.compressobj(1)
     size = None
-    pending = False
+    # The first request always needs the complete screen. Subsequent
+    # requests can arrive before or after a damage notification.
+    if not requests.recv(4096):
+        return
+    pending = True
     while True:
-        watch = [requests]
-        if pending:
-            watch.append(screen.display)
-        ready, _, _ = select.select(watch, [], [], 0 if pending and screen.display.pending_events() else None)
+        buffered = screen.previous is None or screen.display.pending_events()
+        ready, _, _ = select.select([requests, screen.display], [], [], 0 if buffered else None)
         if requests in ready:
             batch = requests.recv(4096)
             if not batch:
@@ -339,9 +392,24 @@ def frames(screen, requests, write):
         current = screen.capture()
         if current is None:
             continue
-        rects = list(rectangles(current, screen.previous, *screen.size, compressor))
-        if not rects:
+        # Capture and compare while the previous frame is being decoded.
+        # Only commit the compressor and send after the viewer asks. If it
+        # fell behind, replace the unsent snapshot with the latest one.
+        width, height = screen.size
+        plan = list(updates(current, screen.previous, width * 4, height))
+        if not plan:
             continue
+        if not pending:
+            started = time.monotonic()
+            batch = requests.recv(4096)
+            if not batch:
+                return
+            pending = True
+            if 0 in batch:
+                plan = list(updates(current, None, width * 4, height))
+            elif time.monotonic() - started > 1 / 60 and screen.display.pending_events():
+                continue
+        rects = list(rectangles(current, plan, width, compressor))
         if size != screen.size:
             size = screen.size
             rects.insert(0, pack('!HHHHi', 0, 0, *size, -223))
