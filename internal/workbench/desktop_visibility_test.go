@@ -255,3 +255,28 @@ func TestAccountBrowserBackgroundWithTwoViewersAndOtherAccounts(t *testing.T) {
 	again()
 	want(firstID, false)
 }
+
+func TestAccountBrowserMemoryPressureSkipsActiveAndRecentlyHidden(t *testing.T) {
+	s := testServer(t)
+	id := strings.Repeat("a", 24)
+	s.accountBrowserUpdate = func(string, bool) error { return nil }
+	release, err := s.acquireAccountBrowser(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := s.accountBrowserView(id)
+	future := time.Now().Add(10 * time.Minute)
+	if v.takeIdle(future) {
+		t.Fatal("active display selected for reclaim")
+	}
+	release()
+	if err := v.apply(s.accountVisibility(id, v)); err != nil {
+		t.Fatal(err)
+	}
+	if v.takeIdle(time.Now()) {
+		t.Fatal("short switch evicted the warm working set")
+	}
+	if !v.takeIdle(future) || v.takeIdle(future.Add(time.Hour)) {
+		t.Fatal("an idle account should be trimmed once per hidden period")
+	}
+}
