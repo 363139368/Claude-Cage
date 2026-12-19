@@ -147,6 +147,7 @@ export default class RFB extends EventTargetMixin {
 
         this._supportsContinuousUpdates = false;
         this._enabledContinuousUpdates = false;
+        this._cagePacedUpdates = !!options.cagePacedUpdates;
 
         this._supportsSetDesktopSize = false;
         this._screenID = 0;
@@ -2368,7 +2369,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
-        encs.push(encodings.pseudoEncodingContinuousUpdates);
+        if (!this._cagePacedUpdates) encs.push(encodings.pseudoEncodingContinuousUpdates);
         encs.push(encodings.pseudoEncodingDesktopName);
         encs.push(encodings.pseudoEncodingExtendedClipboard);
         encs.push(encodings.pseudoEncodingExtendedMouseButtons);
@@ -2687,8 +2688,16 @@ export default class RFB extends EventTargetMixin {
             case 0:  // FramebufferUpdate
                 ret = this._framebufferUpdate();
                 if (ret && !this._enabledContinuousUpdates) {
-                    RFB.messages.fbUpdateRequest(this._sock, true, 0, 0,
-                                                 this._fbWidth, this._fbHeight);
+                    // Let the server merge changes while we decode the current
+                    // frame. Incremental updates already received must all be
+                    // drawn in order, so their queue is too late to shed work.
+                    if (this._cagePacedUpdates && this._display.pending()) {
+                        this._display.flush().then(() => {
+                            if (this._rfbConnectionState === 'connected') this._requestNextFrame();
+                        });
+                    } else {
+                        this._requestNextFrame();
+                    }
                 }
                 return ret;
 
@@ -2730,6 +2739,10 @@ export default class RFB extends EventTargetMixin {
                 Log.Debug("sock.rQpeekBytes(30): " + this._sock.rQpeekBytes(30));
                 return true;
         }
+    }
+
+    _requestNextFrame() {
+        RFB.messages.fbUpdateRequest(this._sock, true, 0, 0, this._fbWidth, this._fbHeight);
     }
 
     _framebufferUpdate() {
