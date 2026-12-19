@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 import { startDisplay } from "./rfb-wire-fixture.mjs";
 
-let updateTab, onReload;
+let updateTab, onReload, showTabs;
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", {
   onTabs(id, send) {
     const item = instances.find(entry => entry.id === id);
+    showTabs = active => send(Buffer.from(JSON.stringify({
+      tabs: [id, "second", "third"].map(key => ({ id: key, kind: "web", url: item.url, title: key })), active,
+    }) + "\n"));
     updateTab = props => send(Buffer.from(JSON.stringify({
       tabs: [{ id, kind: "web", url: item.url, ...props }], active: id,
     }) + "\n"));
@@ -90,6 +93,23 @@ try {
   assert.deepEqual(await reload, { instance: instances[0].id, id: instances[0].id, action: "reload" });
   updateTab({ title: "恢复成功" });
   await notice.waitFor({ state: "hidden" });
+  showTabs(instances[0].id);
+  const second = pane.getByRole("tab", { name: "second" });
+  await second.hover();
+  await page.mouse.down();
+  await assertCommand("second");
+  await page.mouse.up();
+  // Hold back Firefox's reply until both shortcuts have been pressed.
+  await page.keyboard.press("Control+Tab");
+  await page.keyboard.press("Control+Tab");
+  await assertCommand(instances[0].id);
+  assert.deepEqual(commands.splice(0).map(c => c.id), ["second", "third", instances[0].id]);
+  updateTab({ title: "恢复成功" });
+  async function assertCommand(id) {
+    const deadline = Date.now() + 2000;
+    while (commands.at(-1)?.id !== id && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.deepEqual(commands.at(-1), { instance: instances[0].id, action: "select", id });
+  }
   await page.locator(".account-desktop-screen textarea").focus();
   await page.keyboard.down("ArrowLeft");
   await select(1);

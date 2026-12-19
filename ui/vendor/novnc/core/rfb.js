@@ -196,6 +196,8 @@ export default class RFB extends EventTargetMixin {
         this._viewportHasMoved = false;
         this._accumulatedWheelDeltaX = 0;
         this._accumulatedWheelDeltaY = 0;
+        this._cageWheelDivisor = options.cageWheelDivisor;
+        this._fineX = this._fineY = 0;
         // Offered to Cage's own display server, which confirms it in a fence.
         this._cageBrowserDisplay = !!options.cageBrowserDisplay;
         this._cagePixelWheel = false;
@@ -1295,8 +1297,49 @@ export default class RFB extends EventTargetMixin {
             dY *= this._canvas.clientHeight || 100;
         }
 
+        const divisor = this._cageWheelDivisor?.();
+        if (Number.isInteger(divisor) && divisor > 1 && divisor <= 100 &&
+            !bmask && !ev.ctrlKey && !ev.metaKey && !ev.altKey &&
+            !ev.shiftKey && !this._cageModifiers?.size) {
+            // X11 has button steps only. Firefox normally scrolls three lines
+            // per notch; macOS has already converted notches to distances.
+            const notched = ev.deltaMode === 0 && !isMac() && cageWheelNotched(ev);
+            this._cageFineWheel(pos.x, pos.y, dX, dY, divisor, notched);
+            return;
+        }
+        this._fineX = this._fineY = 0;
         const notched = ev.deltaMode === 2 || (ev.deltaMode === 0 && cageWheelNotched(ev));
         this._cageStepWheel(pos.x, pos.y, bmask, dX, dY, notched);
+    }
+
+    _cageFineWheel(x, y, dx, dy, divisor, notched) {
+        const step = (notched ? 100 : 3 * WHEEL_LINE_HEIGHT) / divisor;
+        // Round to the nearest step and carry the signed fraction. Keep
+        // fractional motion out of other windows and modifier gestures.
+        // Leave a half-step remainder alone on an axis that didn't move.
+        const moveX = cageStepWheelCount(this._fineX + dx / step, 1, 8 * divisor, dx !== 0);
+        const moveY = cageStepWheelCount(this._fineY + dy / step, 1, 8 * divisor, dy !== 0);
+        this._fineX = moveX.remainder;
+        this._fineY = moveY.remainder;
+        if (!moveX.steps && !moveY.steps) return;
+        this._flushMouseMoveTimer(x, y);
+        const send = () => {
+            if (this._rfbConnectionState !== 'connected' || this._viewOnly) return;
+            const ax = this._display.absX(x), ay = this._display.absY(y);
+            // Send all presses and releases in one WebSocket write, in order
+            // behind any pending composition or paste.
+            const emit = (steps, mask) => {
+                for (let i = 0; i < steps; i++) {
+                    RFB.messages.pointerEvent(this._sock, ax, ay, mask, false);
+                    RFB.messages.pointerEvent(this._sock, ax, ay, 0, false);
+                }
+            };
+            emit(moveX.steps, moveX.direction < 0 ? 32 : 64);
+            emit(moveY.steps, moveY.direction < 0 ? 8 : 16);
+            this._sock.flush();
+        };
+        if (this._cageInputChain) this._cageQueueInput(send);
+        else send();
     }
 
     // Cage: framebuffer pixels per pixel of the canvas as it is shown.
@@ -3239,7 +3282,7 @@ RFB.messages = {
         sock.flush();
     },
 
-    pointerEvent(sock, x, y, mask) {
+    pointerEvent(sock, x, y, mask, flush = true) {
         sock.sQpush8(5); // msg-type
 
         // Marker bit must be set to 0, otherwise the server might
@@ -3251,7 +3294,7 @@ RFB.messages = {
         sock.sQpush16(x);
         sock.sQpush16(y);
 
-        sock.flush();
+        if (flush) sock.flush();
     },
 
     extendedPointerEvent(sock, x, y, mask) {

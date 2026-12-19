@@ -514,6 +514,11 @@ export function DesktopPane({
   current.current = { visible: screenVisible && focused, keyboard, systemClipboard, onStatus, onFallback };
   const [message, setMessage] = useState("");
   const [tabControls, setTabControls] = useState(false);
+  const browserFocused = useRef(false);
+  const reportBrowser = useCallback((id, shown) => {
+    browserFocused.current = shown;
+    reportWindow(id, shown);
+  }, [reportWindow]);
   const [sizeError, setSizeError] = useState(false);
   const [connected, setConnected] = useState(false);
   const streamWanted = screenVisible || (background && connected);
@@ -612,11 +617,12 @@ export function DesktopPane({
     };
     const credentials = new AbortController();
     api(path + "/vnc-credentials", undefined, "GET", {}, { signal: credentials.signal })
-      .then(({ password, native_input, display_scale, dynamic_scale, browser_tabs }) => {
+      .then(({ password, native_input, display_scale, dynamic_scale, browser_tabs, browser_wheel_divisor }) => {
         if (!live) return;
         setTabControls(Boolean(browser_tabs));
         client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
           credentials: { password },
+          cageWheelDivisor: () => browserFocused.current ? browser_wheel_divisor : 0,
         });
         clearHandshake = limitDisplayHandshake(client);
         rfb.current = client;
@@ -762,7 +768,7 @@ export function DesktopPane({
       onFocusCapture={onFocus}
     >
       {tabControls && account.browser_profile && <AccountBrowserHeader key={account.generation}
-        id={account.id} browserHome={browserHome} desktopRequest={desktopRequest} finishRequest={finishRequest} reportWindow={reportWindow}
+        id={account.id} browserHome={browserHome} desktopRequest={desktopRequest} finishRequest={finishRequest} reportWindow={reportBrowser}
         path={instancePath} visible={streamWanted} focused={focused && screenVisible} onStatus={onStatus}
         onClose={account.browser_only ? close : undefined} />}
       {showHeader && !collapsed && (

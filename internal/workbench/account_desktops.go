@@ -112,7 +112,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		// A session with a settings manager renders at the density its viewer
 		// names. One started by an earlier version keeps 96 DPI: its viewer
 		// sizes the display in CSS pixels.
-		b, err := s.guestQuick(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' %s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi; if test -S `+run+`/tabs.sock; then printf " tabs"; fi`)
+		b, err := s.guestQuick(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' %s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi; if test -S `+run+`/tabs.sock; then printf " tabs"; if test -f `+run+`/fine-wheel; then printf " fine"; fi; fi`)
 		reply, ok := accountDesktopCredentials(b)
 		if err != nil || !ok {
 			http.Error(w, "此 Desktop 尚未启动", 409)
@@ -203,6 +203,11 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 // available and, for a session that follows its viewer, a space and the
 // configured density.
 func accountDesktopCredentials(b []byte) (map[string]any, bool) {
+	divisor := 0
+	if bytes.HasSuffix(b, []byte(" tabs fine")) {
+		divisor = cage.BrowserWheelDivisor
+		b = bytes.TrimSuffix(b, []byte(" fine"))
+	}
 	hasTabs := bytes.HasSuffix(b, []byte(" tabs"))
 	b = bytes.TrimSuffix(b, []byte(" tabs"))
 	if len(b) < 9 || (b[8] != '0' && b[8] != '1') || len(b) > 9 && b[9] != ' ' {
@@ -215,7 +220,7 @@ func accountDesktopCredentials(b []byte) (map[string]any, bool) {
 			density = 1.5
 		}
 	}
-	return map[string]any{"browser_tabs": hasTabs, "password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
+	return map[string]any{"browser_tabs": hasTabs, "browser_wheel_divisor": divisor, "password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
 }
 
 // The instance's X display is in its private /tmp and, with a dedicated
