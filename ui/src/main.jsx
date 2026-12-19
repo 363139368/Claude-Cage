@@ -60,7 +60,7 @@ import { TERMINAL_LIMIT, endedTerminalTargets, liveTerminalCount, runningTermina
 import { InitializationGate } from "./initialization";
 import { EnvironmentStorage } from "./environment-storage";
 import { ProjectRecovery } from "./project-recovery";
-import { DesktopPanes, browserDisplayKey, useAccountDesktops, usePreviousBrowser } from "./account-desktops";
+import { DesktopPanes, browserDisplayKey, useAccountDesktops, useRecentBrowsers } from "./account-desktops";
 import {
   CLAUDE_DESKTOP_UPDATE_CONFIRM,
   activeDesktopPaneID,
@@ -2125,10 +2125,10 @@ function App() {
   const displayKey = desktopOpen
     ? reusable(single) && browserDisplayKey(single)
     : browserVisible && ordinaryBrowser && "web";
-  const previous = usePreviousBrowser(canRetain && !settingsOpen && displayKey);
-  const retainedBrowser = previous && accountDesktops.catalog?.instances?.find(item =>
-    reusable(item) && browserDisplayKey(item) === previous && (desktopOpen ? item.id !== single.id : item.id === single.id));
-  const retainBrowser = canRetain && ordinaryBrowser && (!desktopOpen || previous === "web");
+  const recent = useRecentBrowsers(canRetain && !settingsOpen && displayKey);
+  const retainedBrowsers = (accountDesktops.catalog?.instances || []).filter(item =>
+    reusable(item) && recent.includes(browserDisplayKey(item)) && (desktopOpen ? item.id !== single.id : item.id === single.id));
+  const retainBrowser = canRetain && ordinaryBrowser && (!desktopOpen || recent.includes("web"));
   const enrollmentWindow = loginWindows.find(entry => entry.account_id === enrollmentAccountID);
   const browserHeader = tab => <BrowserHeader vault={passwordVault} onManageVault={() => openSettings("vault")} tab={tab} tabs={paneTabs(tab)} metadata={metadata}
     loginReturn={<LoginReturn key={tab.id + ":" + tab.document} tab={tab} windows={loginWindows}
@@ -2500,8 +2500,8 @@ function App() {
                 ? { left: tr("向左拆分"), right: tr("向右拆分"), top: tr("向上拆分"), bottom: tr("向下拆分") }[dropTarget.side]
                 : dropTarget.side === "left" ? tr("放到左侧") : tr("放到右侧")}
             </div>}
-            {!storageRecovery && (desktopOpen || retainedBrowser) && <DesktopPanes
-              retainedBrowser={retainedBrowser}
+            {!storageRecovery && (desktopOpen || retainedBrowsers.length > 0) && <DesktopPanes
+              retainedBrowsers={retainedBrowsers}
               background={!desktopOpen}
               ref={accountDesktopControl}
               defaultControl={remote}
