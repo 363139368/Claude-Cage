@@ -32,6 +32,7 @@ var linuxAccountDesktop = "stop_default_desktop() {\n" + stopDefaultDesktop + "\
 
 type desktopEntry struct {
 	DefaultBrowser    bool   `json:"default_browser,omitempty"`
+	ImportedSessions  int    `json:"imported_sessions,omitempty"`
 	Generation        int    `json:"generation,omitempty"`
 	AccountID         string `json:"account_id,omitempty"`
 	ID                string `json:"id"`

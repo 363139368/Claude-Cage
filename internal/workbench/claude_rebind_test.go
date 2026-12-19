@@ -76,6 +76,9 @@ func TestRebindClaudeAccountInPlace(t *testing.T) {
 	if len(current.Accounts) != 2 || got == nil || got.Name != a.Name || got.Label != a.Label || got.Number != a.Number || got.ProfileID != a.ProfileID || got.DesktopInstanceID != "default" || got.BrowserInstanceID != a.ID || got.Enabled || got.HandoffGroup != "team" {
 		t.Fatalf("lost instance settings: %+v", got)
 	}
+	if got.Rebind == nil || got.Rebind.Desktop != nil {
+		t.Fatal("unchecked import scheduled across accounts")
+	}
 	if got.Status != "ready" || got.subject() != next.subject() || got.Plan != "max" || got.Quota != nil || got.UsageCheckedAt != 0 || got.UsageStatus != "" || got.DesktopStatus == "ready" {
 		t.Fatalf("mixed identity: %+v", got)
 	}
