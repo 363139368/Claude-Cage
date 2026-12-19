@@ -149,6 +149,8 @@ func Locations(platform, home, dataHome, configHome string) []Location {
 		// Windows and Linux builds keep this client's files elsewhere and are
 		// not registered.
 		out = append(out, Location{"飞鸟加速", filepath.Join(dataHome, "com.fnjs.clash", "clash"), Plain, ""})
+		// The macOS client stores exported profiles separately from app state.
+		out = append(out, Location{"FlclashCClient", filepath.Join(dataHome, "com.cordc.client.cclient", "profiles"), Plain, ""})
 		out = append(out, Location{"Vortex (蓝天云 / SakuraCat)", filepath.Join(home, ".config", "com.vortex.helper"), VortexCache, ""})
 		out = append(out, surgeProfileDirectories(home)...)
 	}

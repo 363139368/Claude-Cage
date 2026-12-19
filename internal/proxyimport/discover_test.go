@@ -1167,3 +1167,19 @@ proxy-providers:
 		t.Fatal("alias change must invalidate the preview without duplicating the source")
 	}
 }
+
+func TestMacFlclashCClientProfiles(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "Library", "Application Support", "com.cordc.client.cclient")
+	writeConfig(t, dir, "profiles/compatible.yaml", testNode)
+	writeConfig(t, dir, "profiles/unknown.yaml", "cHJpdmF0ZS10b2tlbg==")
+	writeConfig(t, dir, "settings.yaml", testNode)
+	entries := Scan(Locations("darwin", home, "", ""), []byte("test"))
+	if len(entries) != 2 || entries[0].Client != "FlclashCClient" || entries[0].Nodes != 1 || entries[0].Error != "" ||
+		entries[1].Client != "FlclashCClient" || entries[1].Nodes != 0 || !strings.Contains(entries[1].Error, "Clash/Mihomo") {
+		t.Fatalf("unexpected profile preview: %s", mustJSON(t, entries))
+	}
+	if preview := mustJSON(t, entries); strings.Contains(preview, "cHJpdmF0ZS10b2tlbg==") || strings.Contains(preview, "private-node-password") {
+		t.Fatal("profile contents leaked in preview")
+	}
+}
