@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import { Firefox, prepareFirefox } from "./firefox.mjs";
+import { Firefox, prepareFirefox, watchActiveWindow } from "./firefox.mjs";
 import { rename, lstat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -153,7 +153,7 @@ function updateTargetInfo(t) {
   if (ready && fresh && t.openerId)
     void activate(t.targetId, true).catch(() => {});
   else if (ready && fresh && !openingTargets)
-    void visibility.sync().catch(() => {});
+    void visibility.sync().then(syncWindowFocus).catch(() => {});
 }
 
 function restoreHomepage(id) {
@@ -307,7 +307,26 @@ async function session(id) {
   }
   return id;
 }
+let focusRevision = 0;
+async function syncWindowFocus() {
+  const revision = ++focusRevision;
+  const current = targets.get(activeId);
+  if (!ready || !visibility.visible || !current || openingTargets ||
+      ![...targets.values()].some(tab => tab.windowId !== current.windowId)) return;
+  const id = await firefox.focusedTab(targets, activeId);
+  // Do not raise a window in response to a focus notification. A newer
+  // click or a closing window can supersede the asynchronous observation.
+  if (id && revision === focusRevision && targets.has(id) && visibility.visible) selectTab(id);
+}
+function selectTab(id, focus = false) {
+  focusRevision++;
+  activeId = id;
+  void refreshNavigation();
+  rememberSelection();
+  broadcastState(focus);
+}
 async function activate(id, focus = false) {
+  focusRevision++;
   if (!targets.has(id)) throw new Error("Tab no longer exists");
   // Restored background tabs may have no live renderer until activated.
   try {
@@ -324,10 +343,7 @@ async function activate(id, focus = false) {
   // A download popup can close during session attachment. Its opener is
   // still active, or targetDestroyed has already selected a live tab.
   if (!targets.has(id)) throw new Error("Tab no longer exists");
-  activeId = id;
-  void refreshNavigation();
-  rememberSelection();
-  broadcastState(focus);
+  selectTab(id, focus);
 }
 function checkedURL(value) {
   if (value === "about:blank") return value;
@@ -938,6 +954,8 @@ server.listen(18500, "127.0.0.1");
     if (isNativeNewTab(t.url) || t.url === homeURL || (t.targetId === activeId && t.url === "about:blank"))
       startupHomes.add(t.targetId);
   }
+  const watch = watchActiveWindow(syncWindowFocus);
+  process.on("exit", () => watch.kill());
   ready = true;
   broadcastState();
 })().catch(error => {
