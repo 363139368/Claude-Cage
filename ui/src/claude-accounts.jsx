@@ -447,6 +447,7 @@ function ProfileCard({ accountBrowsers, profile, index, total, reorderable, drag
     </div>}
     {profile.status === "duplicate" && <p className="field-help">{tr("同一订阅只参与一次分配。请在此位置登录另一个账号。")}</p>}
     {profile.desktop_status === "identity_conflict" && <p className="field-help">{desktopStatusTitle}。{tr("请在 Desktop 中登录当前绑定的账号。")}</p>}
+    {profile.desktop_import_failed && <p className="field-help">{tr("未能导入 Desktop 会话。原会话已保留。")}</p>}
     <ProfileNotices notices={profile.notices} redact={redact} />
     <div className="claude-profile-actions">
       {accountBrowsers && <button className="quiet-button" disabled={busy || !!environment}
@@ -489,6 +490,7 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [replacement, setReplacement] = useState(null);
+  const [desktopGuide, setDesktopGuide] = useState(null);
   const [openLoginTerminal, setOpenLoginTerminal] = useState("");
   const [schedulingOpen, setSchedulingOpen] = useState(false);
   const [accountLabel, setAccountLabel] = useState("");
@@ -646,10 +648,16 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
     setReplacement(next);
   };
   const previous = accounts?.find(a => a.id === replacement?.id && a.status === "changed");
+  const guideDesktop = accountBrowsers && previous?.desktop_instance_id;
+  const importSessions = Boolean(guideDesktop && previous.organization && replacement.importSessions !== false);
+  const destination = desktopGuide && accounts?.find(a => a.id === desktopGuide.id &&
+    a.desktop_instance_id === desktopGuide.desktop_instance_id && a.email === desktopGuide.email &&
+    a.organization === desktopGuide.organization && a.desktop_status !== "ready");
   useEffect(() => {
     const next = store.replacement;
     if (store.hideNames) {
       setReplacement(null);
+      setDesktopGuide(null);
     } else if (next && !environment && !enrollmentID && !busy && !replacement && next.identity !== store.promptedReplacement.current) {
       store.promptedReplacement.current = next.identity;
       setActionError("");
@@ -663,7 +671,11 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
   const confirmReplacement = async () => {
     const { id, identity } = replacement;
     try {
-      await load({ action: "rebind", id, identity });
+      const updated = await load({ action: "rebind", id, identity, import_desktop_history: importSessions });
+      const target = updated.find(a => a.id === id);
+      if (guideDesktop && target?.desktop_instance_id === guideDesktop && target.desktop_status !== "ready") {
+        setDesktopGuide(target);
+      }
     } catch (e) {
       closeReplacement();
       await load();
@@ -680,6 +692,22 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
     }
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
+    {destination && !store.hideNames && <Modal title={tr("登录原 Desktop")} onClose={() => setDesktopGuide(null)}
+      footer={<>
+        <button onClick={() => setDesktopGuide(null)}>{tr("稍后")}</button>
+        <button className="primary" disabled={busy || !!environment || environmentBusy}
+          onClick={() => perform(async () => {
+            setDesktopGuide(null);
+            await openAccountDesktop(destination, true);
+          })}>{tr("打开 Desktop")}</button>
+      </>}>
+      <div className="modal-body claude-rebind">
+        <strong>{accountCaption(destination, false, tr)}</strong>
+        <p>{tr("Code 已换号。若 Desktop 仍登录着原账号，请先退出，再登录以下账号。")}</p>
+        <bdi>{destination.email}</bdi>
+        <small>{destination.organization}</small>
+      </div>
+    </Modal>}
     {previous && !store.hideNames && <Modal title={tr("更换绑定账号")} onClose={busy ? undefined : closeReplacement}
       footer={<>
         <button disabled={busy} onClick={closeReplacement}>{tr("取消")}</button>
@@ -696,6 +724,11 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
             {replacement.organization && <small>{replacement.organization}</small>}</dd>
         </dl>
         <p>{tr("保留实例、终端命令和设置。继续旧会话时，对话历史会发送给新账号。Desktop 需单独登录。")}</p>
+        {guideDesktop && previous.organization && <label className="check-line">
+          <input type="checkbox" checked={importSessions} disabled={busy}
+            onChange={event => setReplacement({ ...replacement, importSessions: event.target.checked })} />
+          {tr("带入原 Desktop 的本地 Code 会话")}
+        </label>}
       </div>
     </Modal>}
     <div className="claude-toolbar">
