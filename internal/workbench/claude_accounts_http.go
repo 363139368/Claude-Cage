@@ -236,7 +236,7 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 		}
 		if !stopped {
 			if a.BrowserProfile {
-				return list, errors.New("请先关闭账号浏览器和 Desktop。")
+				return list, errors.New("请先关闭浏览器和 Desktop。")
 			}
 			return list, errors.New("请先关闭该账号的 Desktop，再撤销添加")
 		}
@@ -359,7 +359,7 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
 		}
 		if !stopped {
 			if a.BrowserProfile {
-				return list, errors.New("请先关闭账号浏览器和 Desktop。")
+				return list, errors.New("请先关闭浏览器和 Desktop。")
 			}
 			return list, errors.New("请先关闭该账号的 Desktop，再删除账号")
 		}

@@ -597,5 +597,5 @@ if __name__ == "__main__":
         sys.exit(main(args[0]) if len(args) == 1 else 2)
     except (OSError, ValueError):
         if len(sys.argv) > 1 and sys.argv[1] == "--account-id":
-            print("账号浏览器未能打开页面，请检查 Firefox 后重试。", file=sys.stderr)
+            print("浏览器未能打开页面，请检查 Firefox 后重试。", file=sys.stderr)
         sys.exit(1)

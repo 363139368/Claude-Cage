@@ -31,7 +31,6 @@ var linuxAccountDesktop = "stop_default_desktop() {\n" + stopDefaultDesktop + "\
 	strings.Replace(linuxAccountDesktopBody, "@desktop_start_seconds@", fmt.Sprint(int(cage.ClaudeDesktopStartTimeout/time.Second)), 1)
 
 type desktopEntry struct {
-	DefaultBrowser    bool   `json:"default_browser,omitempty"`
 	ImportedSessions  int    `json:"imported_sessions,omitempty"`
 	Generation        int    `json:"generation,omitempty"`
 	AccountID         string `json:"account_id,omitempty"`
@@ -41,6 +40,7 @@ type desktopEntry struct {
 	Running           bool   `json:"running"`
 	Dedicated         bool   `json:"dedicated"`
 	BrowserLabel      string `json:"browser_label,omitempty"`
+	BrowserRemoved    bool   `json:"browser_removed,omitempty"`
 	BrowserProfile    bool   `json:"browser_profile,omitempty"`
 	AccountBound      bool   `json:"account_bound,omitempty"`
 	ProxyNodeID       string `json:"proxy_node_id,omitempty"`
@@ -90,6 +90,10 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 	s.claudeAccounts.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
+		return
+	}
+	if action == "start" && id == list.UnboundBrowser {
+		http.NotFound(w, r)
 		return
 	}
 	if list.displayOwner(id) == nil && list.PendingDesktop != id && (list.find(id) == nil || list.DesktopRedirects[id] != "") {
@@ -167,6 +171,10 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		selected := current.displayOwner(id)
 		// Older callers can launch by account ID only when it still
 		// identifies the account's display.
+		if action == "start" && selected != nil && selected.ID == "" {
+			s.claudeAccounts.mu.Unlock()
+			return errors.New("浏览器尚未绑定账号")
+		}
 		if action == "start" && selected == nil && current.PendingDesktop != id && current.DesktopRedirects[id] == "" {
 			if a := current.find(id); a != nil && a.DesktopInstanceID == "" && !a.BrowserProfile {
 				selected = a
@@ -318,10 +326,10 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 		}
 		msg := "Desktop 操作失败，请确认已安装 Claude Desktop 并检查客机服务"
 		if action == "browser" {
-			msg = "账号浏览器未能打开，请检查 Firefox 和环境网络。"
+			msg = "浏览器未能打开，请检查 Firefox 和环境网络。"
 		}
 		if bytes.Contains(output, []byte("请先关闭该账号的 Desktop")) {
-			return errors.New("请先关闭该账号的 Desktop，再启用账号浏览器")
+			return errors.New("请先关闭该账号的 Desktop，再启用浏览器")
 		}
 		if bytes.Contains(output, []byte("专属网络尚未就绪")) {
 			msg = "此账号的专属网络尚未就绪"

@@ -74,7 +74,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 	}
 	dest := list.bySubject(subject)
 	if dest != nil && dest.BrowserProfile && dest.CodeUnlinked && guest != dest.guestID() {
-		return empty, errors.New("请在此账号浏览器中授权 Code，以保留独立登录资料")
+		return empty, errors.New("请在此浏览器中授权 Code，以保留独立登录资料")
 	}
 	if guest == "default" {
 		if err := s.archiveDefaultIfAvailable(ctx, list, reading, now, true); err != nil {
@@ -124,7 +124,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 			dest = &list.Accounts[len(list.Accounts)-1]
 		}
 		if dest.Email == "" || dest.CodeUnlinked || dest.Source == "default" {
-			dest.Source, dest.ProfileID, dest.CodeUnlinked = "managed", guest, false
+			dest.Source, dest.ProfileID, dest.CodeUnlinked, dest.ArchivedCode = "managed", guest, false, false
 		}
 		if dest.guestID() != guest && dest.Status != "ready" {
 			recovered, err := s.recoverClaudeLogin(ctx, dest.ID, dest.guestID(), guest, subject)

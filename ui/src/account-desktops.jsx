@@ -194,7 +194,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         !(await confirm({
           title: translate("关闭 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
           privateTitle: translate("关闭 {0}？", title(anonymousDesktop(account, translate))),
-          body: translate(account.browser_profile ? "关闭前请先保存该账号浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。"),
+          body: translate(account.browser_profile ? "关闭前请先保存该浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。"),
           confirm: translate("关闭实例"),
           anchor,
         }))
@@ -202,7 +202,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         return;
       setPending(account.id);
       if (unassigned) {
-        const registered = await api("/claude-account-browsers", { account_id: account.id });
+        const registered = await api("/claude-account-browsers", account.id ? { account_id: account.id } : {});
         account = accountInstance(registered, catalogRef.current?.accounts);
         setPending(account.id);
       }
