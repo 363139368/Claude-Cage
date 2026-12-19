@@ -2895,10 +2895,6 @@ function App() {
           onClose={() => setSettingsOpen(false)}
           onSaved={refreshSettings}
           onBrowserHome={next => setSettings(previous => ({ ...previous, ...next }))}
-          onBrowserRestored={item => {
-            setSettingsOpen(false);
-            void accountDesktops.selectBrowser(item);
-          }}
           onConfirm={confirm}
         />
       )}

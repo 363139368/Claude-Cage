@@ -85,7 +85,6 @@ type restoredDefaultDesktop struct {
 }
 
 type claudeAccountList struct {
-	RecoveredBrowser      string                  `json:"recovered_browser,omitempty"`
 	UnboundBrowser        string                  `json:"unbound_browser,omitempty"`
 	RestoredDefault       *restoredDefaultDesktop `json:"restored_default,omitempty"`
 	DefaultDesktopRemoved bool                    `json:"default_desktop_removed,omitempty"`

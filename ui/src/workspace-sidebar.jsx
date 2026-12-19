@@ -393,7 +393,7 @@ export function WorkspaceSidebar({
     return claude ? onClaudeWeb() : onBrowser();
   };
   const browserRow = item => <BrowserRow key={item.id} item={item} flat={browsers.length === 1}
-    name={item.account_id ? desktopTitle(item) : item.label === "已恢复的浏览器" ? tr("已恢复的浏览器") : tr("浏览器")}
+    name={item.account_id ? desktopTitle(item) : tr("浏览器")}
     selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && accountDesktops.isBrowser(p))}
     disabled={blockedBrowser} model={accountDesktops} actions={browserActions}
     onOpen={() => accountDesktops.selectBrowser(item)} onStatus={onAccountStatus} />;

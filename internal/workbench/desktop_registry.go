@@ -28,11 +28,8 @@ func validDesktopInstance(id string) bool { return id == "default" || validClaud
 
 func (list claudeAccountList) validateDesktopBindings() error {
 	used := map[string]bool{}
-	for _, id := range []string{list.UnboundBrowser, list.RecoveredBrowser} {
-		if id == "" {
-			continue
-		}
-		if !validClaudeID(id) || used[id] || list.find(id) != nil || id == list.PendingDesktop || id == list.PendingLogin {
+	if id := list.UnboundBrowser; id != "" {
+		if !validClaudeID(id) || list.find(id) != nil || id == list.PendingDesktop || id == list.PendingLogin {
 			return errors.New("未绑定的浏览器记录无效")
 		}
 		used[id] = true
@@ -127,9 +124,6 @@ func (list *claudeAccountList) desktopOwner(id string) *claudeAccount {
 // Browser and Desktop may use the same display, but have independent registrations.
 func (list *claudeAccountList) displayOwner(id string) *claudeAccount {
 	// There is no Claude identity to schedule or show in account management.
-	if id != "" && id == list.RecoveredBrowser {
-		return &claudeAccount{BrowserProfile: true, BrowserInstanceID: id, Label: "已恢复的浏览器"}
-	}
 	if id != "" && id == list.UnboundBrowser {
 		return &claudeAccount{BrowserProfile: true, BrowserInstanceID: id, Label: "浏览器"}
 	}
@@ -850,9 +844,6 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	if list.UnboundBrowser != "" {
 		add(list.UnboundBrowser)
-	}
-	if list.RecoveredBrowser != "" {
-		add(list.RecoveredBrowser)
 	}
 	if list.PendingDesktop != "" {
 		add(list.PendingDesktop)

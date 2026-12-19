@@ -17,6 +17,9 @@ func TestAccountBrowserCanBeCreatedBeforeLogin(t *testing.T) {
 	if response := request(s, "POST", endpoint, "https://example.org", `{"label":"待核验"}`, true); response.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin browser profile creation: %d", response.Code)
 	}
+	if response := request(s, "POST", endpoint, s.origin, `{"restore":true}`, true); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "restore") {
+		t.Fatalf("expected unsupported restore field, got %d: %s", response.Code, response.Body.String())
+	}
 	var profiles []desktopEntry
 	for _, label := range []string{"工作", "个人"} {
 		response := request(s, "POST", endpoint, s.origin, `{"label":"`+label+`"}`, true)

@@ -92,7 +92,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	if action == "start" && (id == list.UnboundBrowser || id == list.RecoveredBrowser) {
+	if action == "start" && id == list.UnboundBrowser {
 		http.NotFound(w, r)
 		return
 	}

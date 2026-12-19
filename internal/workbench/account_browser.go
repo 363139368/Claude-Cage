@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -33,9 +32,6 @@ func (s *Server) firstBrowser(list *claudeAccountList) (id string, changed bool,
 	}
 	if list.UnboundBrowser != "" {
 		return list.UnboundBrowser, false, nil
-	}
-	if list.RecoveredBrowser != "" {
-		return list.RecoveredBrowser, false, nil
 	}
 	list.UnboundBrowser = randomToken()[:24]
 	return list.UnboundBrowser, true, nil
@@ -90,7 +86,6 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 		AccountID string `json:"account_id"`
 		Label     string `json:"label"`
 		Node      string `json:"proxy_node_id"`
-		Restore   bool   `json:"restore"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -108,15 +103,6 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.op.Unlock()
-	if input.Restore {
-		entry, err := s.restoreBrowser(r.Context())
-		if err != nil {
-			requestError(w, err)
-			return
-		}
-		jsonReply(w, entry)
-		return
-	}
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -329,37 +315,4 @@ func (s *Server) removeAccountBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonReply(w, map[string]bool{"ok": true})
-}
-
-//go:embed recover-browser.sh
-var recoverBrowserScript string
-
-// An explicit restore is independent of the Claude account roster. Only
-// publish a complete copy. A failed import leaves the source available.
-func (s *Server) restoreBrowser(ctx context.Context) (desktopEntry, error) {
-	m := &s.claudeAccounts
-	m.mu.Lock()
-	list, err := s.loadClaudeAccounts()
-	m.mu.Unlock()
-	if err != nil {
-		return desktopEntry{}, err
-	}
-	if list.RecoveredBrowser != "" {
-		return list.desktopEntry(list.RecoveredBrowser), nil
-	}
-	id := randomToken()[:24]
-	if _, err = s.guest(ctx, "id="+id+"\n"+recoverBrowserScript); err != nil {
-		return desktopEntry{}, errors.New("浏览器资料恢复失败，原文件已保留")
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	list, err = s.loadClaudeAccounts()
-	if err != nil {
-		return desktopEntry{}, err
-	}
-	list.RecoveredBrowser = id
-	if err = s.saveClaudeAccounts(list); err != nil {
-		return desktopEntry{}, err
-	}
-	return list.desktopEntry(id), nil
 }

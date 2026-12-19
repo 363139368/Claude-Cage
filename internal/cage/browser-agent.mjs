@@ -38,7 +38,6 @@ const homepageFile = "/home/cage-browser/homepage.json";
 const downloadPath = "/home/cage-browser/Downloads";
 mkdirSync(downloadPath, { recursive: true });
 // This service renders the local editor and performs network checks only.
-// Never open, restore or write a user's legacy Firefox directory here.
 const profile = "/home/cage-browser/.mozilla/firefox/editor";
 const startup = new AbortController();
 const isEditor = t => t?.url?.startsWith("http://127.0.0.1:18080/");
@@ -576,10 +575,6 @@ const server = http.createServer(async (req, res) => {
       res.on("close", () => stream.destroy());
       stream.on("error", () => res.destroy());
       stream.pipe(res);
-      return;
-    }
-    if (req.method === "GET" && req.url === "/legacy-profile") {
-      res.end(JSON.stringify(existsSync("/home/cage-browser/.mozilla/firefox/default/places.sqlite")));
       return;
     }
     if (req.method === "GET" && req.url === "/health") {
