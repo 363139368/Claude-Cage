@@ -22,6 +22,7 @@ var linuxAccountDesktop = "stop_default_desktop() {\n" + stopDefaultDesktop + "\
 	strings.Replace(linuxAccountDesktopBody, "@desktop_start_seconds@", fmt.Sprint(int(cage.ClaudeDesktopStartTimeout/time.Second)), 1)
 
 type desktopEntry struct {
+	ImportedSessions  int    `json:"imported_sessions,omitempty"`
 	Generation        int    `json:"generation,omitempty"`
 	AccountID         string `json:"account_id,omitempty"`
 	ID                string `json:"id"`

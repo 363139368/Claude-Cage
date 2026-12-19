@@ -1,4 +1,11 @@
 {
+  "已导入 {0} 条本地 Code 会话": "Se importaron {0} sesiones locales de Code",
+  "重新打开 Desktop": "Volver a abrir Desktop",
+  "带入原 Desktop 的本地 Code 会话": "Importar las sesiones locales de Code del Desktop original",
+  "登录原 Desktop": "Iniciar sesión en el mismo Desktop",
+  "稍后": "Más tarde",
+  "Code 已换号。若 Desktop 仍登录着原账号，请先退出，再登录以下账号。": "La cuenta de Code ha cambiado. Si la anterior sigue abierta en Desktop, cierra la sesión e inicia sesión con esta cuenta.",
+  "未能导入 Desktop 会话。原会话已保留。": "No se pudieron importar las sesiones de Desktop. Se conservan las originales.",
   "更换绑定账号": "Cambiar cuenta vinculada",
   "确认更换": "Confirmar cambio",
   "保留实例、终端命令和设置。继续旧会话时，对话历史会发送给新账号。Desktop 需单独登录。": "Se conservan las instancias, los comandos de terminal y los ajustes. Al retomar una conversación, su historial se enviará a la nueva cuenta. Inicia sesión en Desktop por separado.",
