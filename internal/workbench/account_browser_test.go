@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -381,11 +382,44 @@ func captureBrowserLinks(t *testing.T, s *Server) <-chan browserDelivery {
 		}
 		return nil
 	}
-	s.browserDelivery = func(_ context.Context, a claudeAccount, url string) error {
-		links <- browserDelivery{a.ID, a.BrowserInstanceID, url}
+	s.browserDelivery = func(_ context.Context, a claudeAccount, link browserLink) error {
+		links <- browserDelivery{a.ID, a.BrowserInstanceID, link.URL}
 		return nil
 	}
 	return links
+}
+
+func TestDesktopLoginLinkKeepsSourceAndUsesBoundBrowser(t *testing.T) {
+	s := testServer(t)
+	s.ready, s.credentials.Token = true, "fixture"
+	a := claudeAccount{ID: strings.Repeat("a", 24), Email: "one@example.com", BrowserProfile: true, BrowserInstanceID: strings.Repeat("b", 24), DesktopInstanceID: "default"}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}}); err != nil {
+		t.Fatal(err)
+	}
+	captureBrowserLinks(t, s)
+	const address = "https://claude.ai/login/popup-google-auth?state=private-test-value"
+	s.browserControl = browserClientForTest(t, s, browserTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/take-link" {
+			t.Fatalf("unexpected request %s", r.URL.Path)
+		}
+		body := `{"url":"` + address + `","account":"` + a.ID + `","desktopPID":1234}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	}))
+	var delivered browserLink
+	s.browserDelivery = func(_ context.Context, owner claudeAccount, link browserLink) error {
+		if owner.BrowserInstanceID != a.BrowserInstanceID {
+			t.Fatal("wrong login browser")
+		}
+		delivered = link
+		return nil
+	}
+	w := request(s, "POST", "/api/browser/open-link", s.origin, `{"id":"test-link"}`, true)
+	if w.Code != 200 || delivered != (browserLink{URL: address, Account: a.ID, DesktopPID: 1234}) {
+		t.Fatalf("login origin lost: %d", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "private-test-value") || strings.Contains(w.Body.String(), "1234") {
+		t.Fatal("workbench received private login data")
+	}
 }
 
 func TestPublicLinksUseFirstDisplayAndDoNotClaimOldLogins(t *testing.T) {

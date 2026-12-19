@@ -346,6 +346,12 @@ def account_opener(args):
         return 2
     account, *args = args
     login_id = ""
+    desktop_pid = ""
+    if args[0] == "--desktop-pid":
+        if len(args) != 3 or not re.fullmatch(r"[1-9][0-9]*", args[1]) or args[2] != "--stdin":
+            return 2
+        desktop_pid = args[1]
+        args = args[2:]
     if args[0] == "--login-id":
         if len(args) < 3 or not re.fullmatch(r"[a-f0-9]{24}", args[1]):
             return 2
@@ -378,6 +384,20 @@ def account_opener(args):
                 if failure is not None and failure != previous_failure:
                     return 1
                 time.sleep(0.1)
+    if desktop_pid and path.with_name("browser-only").is_file() and sign_in(urlsplit(data)):
+        # Only this display may hand the login back. The service's runtime
+        # directory disappears when Firefox stops. Never persist the URL.
+        marker = path.with_name("login-desktop")
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:
+            out.write(desktop_pid)
+        os.replace(out.name, marker)
+        result = 1
+        try:
+            result = send_account_address(path, data, login_id)
+            return result
+        finally:
+            if result:
+                marker.unlink(missing_ok=True)
     return send_account_address(path, data, login_id)
 
 

@@ -224,7 +224,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			} else if action == "browser-new" {
 				page = "about:newtab"
 			}
-			return s.openAccountBrowserPage(ctx, owner, page)
+			return s.openAccountBrowserPage(ctx, owner, browserLink{URL: page})
 		}
 		return s.changeAccountDesktop(ctx, id, owner, action)
 	})

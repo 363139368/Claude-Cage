@@ -57,7 +57,7 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := s.openBrowserLink(r.Context(), terminal.accountID(), input.URL)
+	data, err := s.openBrowserLink(r.Context(), browserLink{Account: terminal.accountID(), URL: input.URL})
 	if err != nil {
 		requestError(w, err)
 		return

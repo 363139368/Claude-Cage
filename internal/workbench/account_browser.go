@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -63,19 +64,26 @@ func (s *Server) browserForLink(accountID string) (claudeAccount, error) {
 	return *list.displayOwner(id), nil
 }
 
-func (s *Server) openBrowserLink(ctx context.Context, accountID, address string) ([]byte, error) {
-	if _, err := validateBrowserHome(address); err != nil && address != "about:blank" {
+// DesktopPID is supplied only by the internal one-shot link, never by the
+// workbench request. The guest checks it against the original live session.
+type browserLink struct {
+	URL, Account string
+	DesktopPID   uint32
+}
+
+func (s *Server) openBrowserLink(ctx context.Context, link browserLink) ([]byte, error) {
+	if _, err := validateBrowserHome(link.URL); err != nil && link.URL != "about:blank" {
 		return nil, browserInputError{errors.New("浏览器网址无效")}
 	}
 	if !s.op.TryLock() {
 		return nil, errBrowserBusy
 	}
 	defer s.op.Unlock()
-	a, err := s.browserForLink(accountID)
+	a, err := s.browserForLink(link.Account)
 	if err != nil {
 		return nil, err
 	}
-	if err = s.openAccountBrowserPage(ctx, a, address); err != nil {
+	if err = s.openAccountBrowserPage(ctx, a, link); err != nil {
 		return nil, err
 	}
 	return json.Marshal(map[string]string{"desktop_instance_id": a.BrowserInstanceID, "account_id": a.ID})
@@ -230,7 +238,7 @@ func (s *Server) prepareAccountBrowser(id, guest string) (claudeAccount, error) 
 
 // Start the registered profile and send the address under the same operation
 // lock used to remove the instance.
-func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, address string) error {
+func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, link browserLink) error {
 	if !a.hasBrowser() {
 		return errors.New("此账号没有独立浏览器配置")
 	}
@@ -238,14 +246,14 @@ func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, ad
 		return err
 	}
 	if s.browserDelivery != nil {
-		return s.browserDelivery(ctx, a, address)
+		return s.browserDelivery(ctx, a, link)
 	}
-	return s.sendAccountBrowser(ctx, a, address)
+	return s.sendAccountBrowser(ctx, a, link)
 }
 
 // Send the URL on stdin so SSH command arguments and sudo logs do not carry
 // official authorization links. The guest opens it in the account display.
-func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, address string) error {
+func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, link browserLink) error {
 	if !a.BrowserProfile || !validClaudeID(a.BrowserInstanceID) {
 		return errors.New("浏览器配置无效")
 	}
@@ -253,9 +261,13 @@ func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, add
 	// Allow the opener's 20s controller deadline plus the SSH round trip.
 	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
-	command := "exec " + accountBrowserOpener + " --account-id " + a.BrowserInstanceID + " --stdin"
+	command := "exec " + accountBrowserOpener + " --account-id " + a.BrowserInstanceID
+	if link.DesktopPID != 0 {
+		command += " --desktop-pid " + strconv.FormatUint(uint64(link.DesktopPID), 10)
+	}
+	command += " --stdin"
 	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
-	cmd.Stdin = strings.NewReader(address)
+	cmd.Stdin = strings.NewReader(link.URL)
 	if err := cmd.Run(); err != nil {
 		return errors.New("浏览器未能打开页面，请确认配置已打开。")
 	}

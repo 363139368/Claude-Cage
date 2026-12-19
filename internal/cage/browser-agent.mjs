@@ -537,7 +537,7 @@ function forwardLink(input) {
   const id = randomUUID();
   const url = checkedURL(input.url);
   const timer = setTimeout(() => links.delete(id), 30000);
-  links.set(id, { url, account: input.account, timer });
+  links.set(id, { url, account: input.account, desktopPID: input.desktopPID, timer });
   stream.write("event: browser-link\ndata: " + JSON.stringify({ id }) + "\n\n");
 }
 let phoneBrowser;
@@ -708,7 +708,7 @@ const server = http.createServer(async (req, res) => {
         if (!link) throw new Error("Expired link");
         links.delete(input.id);
         clearTimeout(link.timer);
-        return { url: link.url, account: link.account };
+        return { url: link.url, account: link.account, desktopPID: link.desktopPID };
       }
       if (req.url === "/login-finish") return { ok: true };
       if (req.url === "/homepage") {
