@@ -662,6 +662,9 @@ export function DesktopPane({
         client.compressionLevel = paceFrames ? 1 : 2;
         client.addEventListener("firstframe", () => {
           if (!live) return;
+          // A recovery stream only needs to cover this interruption.
+          // The next connection should try frame reuse again.
+          frameFallback.current = null;
           failures.current = 0;
           setConnected(true);
           setMessage("");

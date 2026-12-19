@@ -199,6 +199,15 @@ try {
   assert.ok(starts[0].endsWith("/" + instances[0].id + "/browser"));
   assert.equal(display.stats.connections, 4);
   assert.deepEqual(errors, []);
+  // A transient transport failure can use the standard encoder for recovery.
+  // Once that connection has drawn, the next session must be eligible again.
+  const path = "/api/desktop-instances/" + instances[0].id + "/vnc";
+  for (const expected of [null, "copy"]) {
+    const next = page.waitForEvent("websocket", ws => new URL(ws.url()).pathname === path);
+    display.disconnectViewer(path);
+    assert.equal(new URL((await next).url()).searchParams.get("frames"), expected);
+    await page.locator("#desktop-pane-" + instances[0].id + " .account-desktop-message").waitFor({ state: "hidden" });
+  }
 } finally {
   await browser.close();
   await display.close();
