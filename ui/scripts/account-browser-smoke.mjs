@@ -277,7 +277,9 @@ try {
   assert.equal(await help.getByRole("button", { name: "取消授权" }).count(), 0);
   await help.getByRole("button", { name: "#02 个人" }).click({ timeout: 8000 });
   await checkBrowserArea(otherPane);
-  await trigger("#02 个人").press("Shift+F10");
+  // The pane can render while the catalog is still refreshing. A disabled
+  // button cannot take focus, so pressing Shift+F10 then targets the page.
+  await trigger("#02 个人").and(page.locator(":enabled")).press("Shift+F10");
   const secondMenu = page.getByRole("menu", { name: "#02 个人 的操作" });
   await secondMenu.waitFor();
   assert.equal(await secondMenu.getByRole("menuitem", { name: "取消授权" }).count(), 0,
