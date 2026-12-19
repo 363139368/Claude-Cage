@@ -9,6 +9,7 @@ import { activeInterfaceLanguage, translate, useTranslation } from "./interface-
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { AccountPrivacyToggle, accountCaption, useAccountPrivacy } from "./account-privacy";
 import { accountRedactor, showText } from "./account-privacy-state.mjs";
+import { isWindowVisible, subscribeWindowVisibility, useWindowVisibility } from "./window-visibility";
 
 // Ordinary reads never start an upstream usage query.
 export function useClaudeAccounts() {
@@ -86,7 +87,7 @@ function QuotaClock({ accounts, children }) {
     let timer;
     const update = () => {
       clearTimeout(timer);
-      if (document.hidden) return;
+      if (!isWindowVisible()) return;
       const millis = Date.now();
       const seconds = Math.floor(millis / 1000);
       setNow(seconds);
@@ -108,8 +109,8 @@ function QuotaClock({ accounts, children }) {
       if (Number.isFinite(delay)) timer = setTimeout(update, delay * 1000 - millis % 1000);
     };
     update();
-    document.addEventListener("visibilitychange", update);
-    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", update); };
+    const unsubscribe = subscribeWindowVisibility(update);
+    return () => { clearTimeout(timer); unsubscribe(); };
   }, [accounts]);
   return <QuotaTime.Provider value={now}>{children}</QuotaTime.Provider>;
 }
@@ -498,6 +499,7 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
   const nameHidden = namedLogin && store.hideNames;
   const [requestingUsage, setRequestingUsage] = useState(false);
   const manualUsageOnly = Boolean(store.scheduling.manual_usage_only);
+  const windowVisible = useWindowVisibility();
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
   const redact = useMemo(() => store.hideNames ? accountRedactor({ accounts, detected,
@@ -565,7 +567,7 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
   useEffect(() => {
     let requested = false, mounted = true;
     const openPanel = () => {
-      if (requested || document.hidden) return;
+      if (requested || !isWindowVisible()) return;
       requested = true;
       const queryUsage = running && !manualUsageOnly;
       setRequestingUsage(queryUsage);
@@ -576,14 +578,14 @@ export function ClaudeAccountsPanel({ loginInBrowser, openDefaultDesktop, restor
       } else load();
     };
     openPanel();
-    document.addEventListener("visibilitychange", openPanel);
-    return () => { mounted = false; document.removeEventListener("visibilitychange", openPanel); };
+    const unsubscribe = subscribeWindowVisibility(openPanel);
+    return () => { mounted = false; unsubscribe(); };
   }, [load, running, manualUsageOnly]);
   useEffect(() => {
-    if (manualUsageOnly && !checking && !enrollmentID) return;
-    const timer = setInterval(() => { if (!document.hidden) load(undefined, true); }, checking ? 2000 : 12000);
+    if (!windowVisible || (manualUsageOnly && !checking && !enrollmentID)) return;
+    const timer = setInterval(() => load(undefined, true), checking ? 2000 : 12000);
     return () => clearInterval(timer);
-  }, [load, checking, enrollmentID, manualUsageOnly]);
+  }, [load, checking, enrollmentID, manualUsageOnly, windowVisible]);
   const perform = async (operation) => {
     if (busy) return;
     setBusy(true);

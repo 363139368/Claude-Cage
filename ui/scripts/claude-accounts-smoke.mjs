@@ -134,10 +134,20 @@ async function checkLocalCountdown() {
   assert.equal(scheduleUpdates().length, updatesBefore, "discovering a new default identity during polling cannot enroll it");
   assert.equal(usageRequests.filter((r) => r.action === "usage_panel").length, wavesBefore, "12-second panel polling cannot start another usage query");
   assert.ok(usageRequests.some((r) => !r.action && r.visible), "a visible panel keeps the existing queue alive via GET");
+  const visible = value => page.evaluate(value => {
+    window.cageWindowVisible = value;
+    window.dispatchEvent(new Event("cage-window-visibility"));
+  }, value);
+  await visible(false);
+  const hiddenAt = usageRequests.length;
   await page.clock.runFor(47_000);
+  assert.ok(!usageRequests.slice(hiddenAt).some(r => r.visible), "an occluded window must not keep the usage queue running");
+  await visible(true);
   await row.getByText("1 分钟前", { exact: true }).waitFor();
   await page.clock.runFor(240_000);
   await row.getByText("5 分钟前", { exact: true }).waitFor();
+  assert.ok(usageRequests.slice(hiddenAt).some(r => r.visible), "resume polling the visible panel");
+  assert.equal(usageRequests.filter(r => r.action === "usage_panel").length, wavesBefore, "resuming must not start another upstream query");
 }
 
 async function checkManualUsage() {
