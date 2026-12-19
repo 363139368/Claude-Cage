@@ -524,6 +524,7 @@ export function DesktopPane({
   const streamWanted = screenVisible || (background && connected);
   const [attempt, retry] = useState(0);
   const failures = useRef(0);
+  const frameFallback = useRef(null);
   const sizingRef = useRef(null);
   const canCollapse = Boolean(showHeader && toolbarCollapsible);
   const [toolbarCollapsed, setToolbarCollapsed] = useState(() => readDesktopToolbarCollapsed(toolbarKey(account.id)));
@@ -623,7 +624,9 @@ export function DesktopPane({
         // The local link can request a fresh frame without a WAN round trip.
         // Keep continuous updates and stronger compression for remote links.
         const paceFrames = browser_tabs && !isRemoteClient();
-        client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
+        const reuse = paceFrames && (frameFallback.current?.path !== path ||
+          frameFallback.current.generation !== account.generation);
+        client = new RFB(container, runtimeSocketURL(path + (reuse ? "/vnc?frames=copy" : "/vnc")), {
           credentials: { password },
           cagePacedUpdates: paceFrames,
           cageWheelDivisor: () => browserFocused.current ? browser_wheel_divisor : 0,
@@ -732,6 +735,9 @@ export function DesktopPane({
         });
         client.addEventListener("disconnect", () => {
           if (!live) return;
+          // Older displays may lack shared memory or damage notifications.
+          // Reuse the normal reconnect path with Xvnc's own encoder.
+          if (reuse) frameFallback.current = { path, generation: account.generation };
           keys?.stop();
           stopSizing();
           input.current?.dispose();

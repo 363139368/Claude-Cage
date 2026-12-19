@@ -18,6 +18,15 @@ import (
 //go:embed linux-account-desktop.sh
 var linuxAccountDesktopBody string
 
+//go:embed browser_frames.py
+var browserFrames string
+
+// Keep stdin for RFB and scope the helper to this one SSH connection. Existing
+// displays can use it without restarting Firefox or installing a service.
+func browserFrameCommand(run string) string {
+	return "cd " + shellescape.Quote(run) + " && exec /usr/bin/python3 -I /dev/fd/3 3<<'PY'\n" + browserFrames + "\nPY\n"
+}
+
 var linuxAccountDesktop = "stop_default_desktop() {\n" + stopDefaultDesktop + "\n}\n" +
 	strings.Replace(linuxAccountDesktopBody, "@desktop_start_seconds@", fmt.Sprint(int(cage.ClaudeDesktopStartTimeout/time.Second)), 1)
 
@@ -104,6 +113,12 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		s.sharedDesktopClipboard(w, r, id)
 		return
 	case "vnc":
+		if r.URL.Query().Get("frames") == "copy" {
+			if owner := list.displayOwner(id); owner != nil && owner.hasBrowser() && owner.BrowserInstanceID == id {
+				s.streamDesktopCommand(w, r, browserFrameCommand(run))
+				return
+			}
+		}
 		s.streamDesktopSocket(w, r, run+"/vnc.sock")
 		return
 	case "vnc-credentials":
