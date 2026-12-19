@@ -814,6 +814,9 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 			e.ImportedSessions = owner.Rebind.Imported
 		}
 		e.BrowserOnly = observed[id].BrowserOnly
+		if e.Running && e.BrowserOnly && validClaudeID(id) {
+			s.observeAccountBrowser(id, e.Generation)
+		}
 		instances = append(instances, e)
 	}
 	if list.hasDefaultDesktop() {

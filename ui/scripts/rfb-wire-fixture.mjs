@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 // A bounded RFB display over real browser WebSockets. Playwright's WebSocket
 // replacement lacks the prototype properties checked by the shipped noVNC.
 export async function startDisplay(upstream, { frameInterval = 50, sharedClipboard = false, stallFirstHandshake = false, onCredentials, onUpload, onTabs, onFrameRequest } = {}) {
-  const stats = { connections: 0, closed: 0, frames: 0, clipboardConnections: 0, clipboardUpdates: [], keys: [] };
+  const stats = { connections: 0, closed: 0, frames: 0, wheelPresses: 0, clipboardConnections: 0, clipboardUpdates: [], keys: [] };
   const sockets = new Set();
   const viewerSockets = new Map();
   const displays = new Set();
@@ -140,6 +140,7 @@ export async function startDisplay(upstream, { frameInterval = 50, sharedClipboa
           onFrameRequest?.(url.pathname);
         }
         if (type === 5) {
+          if (rfb[1] & 0x18) stats.wheelPresses++;
           stats.pointer = { x: rfb.readUInt16BE(2), y: rfb.readUInt16BE(4) };
           if (rfb[1] & 1) stats.lastLeftPress = stats.pointer;
         }

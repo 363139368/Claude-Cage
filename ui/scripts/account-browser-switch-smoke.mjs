@@ -90,6 +90,33 @@ try {
     return pane.locator("canvas").elementHandle();
   }
   const original = await select(0);
+  // The isolated server changes the pixel value on every update. Measure
+  // presented frames, not just received packets, through a sustained scroll.
+  const scroll = await original.evaluate(async canvas => {
+    const ctx = canvas.getContext("2d");
+    const { x, y } = canvas.getBoundingClientRect();
+    const start = performance.now();
+    let last = start, color;
+    const gaps = [];
+    while (performance.now() - start < 1500) {
+      await new Promise(requestAnimationFrame);
+      canvas.dispatchEvent(new WheelEvent("wheel", {
+        clientX: x + 50, clientY: y + 50, deltaY: 60, bubbles: true, cancelable: true,
+      }));
+      const next = ctx.getImageData(0, 0, 1, 1).data[0];
+      if (next === color) continue;
+      const now = performance.now();
+      gaps.push(now - last);
+      color = next;
+      last = now;
+    }
+    gaps.push(performance.now() - last);
+    gaps.sort((a, b) => a - b);
+    return { changes: gaps.length - 2, p95GapMs: Math.round(gaps[Math.floor(gaps.length * .95)]), maxGapMs: Math.round(gaps.at(-1)) };
+  });
+  console.log({ scroll, wheelPresses: display.stats.wheelPresses });
+  assert.ok(display.stats.wheelPresses > 1, "continuous wheel input did not reach the display");
+  assert.ok(scroll.changes >= 10 && scroll.maxGapMs < 500, "display stalled during sustained wheel input");
   const pane = page.locator(".account-desktop-pane:visible");
   const size = await pane.locator("canvas").boundingBox();
   updateTab({ loading: true });
@@ -198,13 +225,20 @@ try {
   const deadline = Date.now() + 2000;
   while (requests.get(secondPath) === backgroundRequests && Date.now() < deadline) await page.waitForTimeout(20);
   assert.ok(requests.get(secondPath) > backgroundRequests, "a restored account did not resume drawing");
-  await select(2);
+  const stale = await select(2);
   await select(0);
   console.log({ threeAccounts: display.stats.connections });
   assert.equal(display.stats.connections, 3, "returning to an open account repeated the display handshake");
   assert.ok(await original.isVisible());
   await select(1);
   assert.ok(await original.evaluate(canvas => canvas.isConnected));
+  // Each idle display must release its canvas independently. Switching
+  // between the other accounts must not extend its lifetime.
+  await page.waitForTimeout(8000);
+  await select(0);
+  await select(1);
+  await page.waitForFunction(canvas => !canvas.isConnected && (!canvas.width || !canvas.height), stale, { timeout: 10000 });
+  assert.ok(await original.evaluate(canvas => canvas.isConnected), "a recent display was evicted with the idle one");
   // A guest lifecycle event invalidates the hidden display. Selecting a
   // stopped instance must still invoke the normal startup job.
   instances[0].running = false;
