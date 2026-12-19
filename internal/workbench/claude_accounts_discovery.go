@@ -30,6 +30,7 @@ type claudePanelAccount struct {
 }
 
 type claudePanel struct {
+	Replacement            *claudeReplacement   `json:"replacement,omitempty"`
 	Scheduling             claudeScheduling     `json:"scheduling"`
 	UsagePanelRunning      bool                 `json:"usage_panel_running"`
 	UsageUnavailableReason string               `json:"usage_unavailable_reason,omitempty"`
@@ -208,6 +209,10 @@ func (s *Server) claudePanelView(ctx context.Context) (claudePanel, claudeAccoun
 	for i := range view.Accounts {
 		view.Accounts[i].claudeAccount = list.Accounts[i]
 		a := &view.Accounts[i]
+		a.Rebind = nil
+		if a.Status == "changed" && m.replacement != nil && m.replacement.ID == a.ID {
+			view.Replacement = m.replacement
+		}
 		// Keep legacy routes on disk only. Older clients must not show them as active.
 		a.ProxyNodeID, a.DesktopDedicatedNetwork = "", false
 		a.UsageChecking = !a.CodeUnlinked && m.usageActive[claudeIdentityHash(a.Email, a.Organization)] != nil
