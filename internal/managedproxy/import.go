@@ -62,6 +62,7 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 		Payload   []map[string]any `yaml:"payload"`
 		Groups    []map[string]any `yaml:"proxy-groups"`
 		Providers yaml.Node        `yaml:"proxy-providers"`
+		Outbounds yaml.Node        `yaml:"outbounds"`
 	}
 	yamlErr := UnmarshalClashConfig(data, &input)
 	var proxies []map[string]any
@@ -77,6 +78,9 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 		presetReasons = append(presetReasons, inlineReasons...)
 	}
 	if len(proxies) == 0 {
+		if yamlErr == nil && input.Outbounds.Kind == yaml.SequenceNode {
+			return nil, nil, errors.New("暂不支持直接导入含 outbounds 的原生 JSON。粘贴 v2rayN 导出的节点分享链接（每行一个），或导入 Clash/Mihomo YAML。")
+		}
 		// Share-link lists, plain or Base64, are a YAML scalar or an error.
 		if links, reasons, ok := shareLinkNodes(data); ok {
 			proxies, presetReasons, input.Groups = links, reasons, nil

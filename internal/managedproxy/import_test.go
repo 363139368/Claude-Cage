@@ -760,3 +760,16 @@ func TestImportCloudflareSubscriptionNotices(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeOutboundImportGuidance(t *testing.T) {
+	const out = `"outbounds":[{"protocol":"hysteria","settings":{"auth":"private-value"}}]`
+	var s Store
+	err := s.Import("sample", "", []byte("{"+out+"}"), "", 0, "")
+	if err == nil || !strings.Contains(err.Error(), "outbounds") || !strings.Contains(err.Error(), "分享链接") || strings.Contains(err.Error(), "private-value") {
+		t.Fatalf("missing safe migration advice: %v", err)
+	}
+	// Existing Clash JSON is still importable even with unrelated metadata.
+	if err := s.Import("sample", "", []byte(`{"proxies":[{"name":"ok","type":"http","server":"edge.example","port":80}],`+out+"}"), "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -184,6 +184,7 @@ export const backendMessageKeys = [
   // Proxy import, validation & skipped-node reasons
   "配置为空或超过 8 MiB",
   "无法读取订阅内容：需要 Clash/Mihomo YAML、分享链接列表或其 Base64 编码",
+  "暂不支持直接导入含 outbounds 的原生 JSON。粘贴 v2rayN 导出的节点分享链接（每行一个），或导入 Clash/Mihomo YAML。",
   "配置需要包含 1–3000 个 proxies 节点；仅含远程 provider 的配置请改为导入节点订阅链接",
   "节点名称为空或过长",
   "节点名称重复，无法确定代理链引用",
