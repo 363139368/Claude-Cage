@@ -41,7 +41,7 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
   assert.ok(process.env.DISPLAY, "Run this headed test under xvfb-run");
   assert.deepEqual(Object.keys(os.networkInterfaces()), ["lo"], "requires a loopback-only network namespace");
   const wm = spawn("openbox", ["--sm-disable"], { stdio: "ignore" });
-  t.after(() => wm.kill());
+  t.after(() => stopFailedBrowser(wm));
   let visits = 0;
   const fixture = http.createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
@@ -106,7 +106,9 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
   ].join("\n"));
   const signal = AbortSignal.timeout(30000);
   const popup = once(fixture, "popup", { signal });
-  const browser = spawn(defaultBrowserExecutable, ["--no-remote", "--profile", profile, "--kiosk", link.url]);
+  // The fixture observes HTTP requests, not the receiver's output. A helper
+  // inheriting an unused pipe can keep the test alive after Firefox exits.
+  const browser = spawn(defaultBrowserExecutable, ["--no-remote", "--profile", profile, "--kiosk", link.url], { stdio: "ignore" });
   t.after(() => stopFailedBrowser(browser));
   const [close] = await popup;
   assert.deepEqual((await call("tabs")).tabs, []);
