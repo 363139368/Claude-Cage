@@ -13,6 +13,15 @@ import (
 	"testing"
 )
 
+func TestStandaloneBrowserDesktopCallback(t *testing.T) {
+	skipGuestScriptOnWindows(t)
+	cmd := exec.CommandContext(t.Context(), findPythonForTest(t), "-I", "desktop-files.test.py",
+		"FileBrokerTests.test_standalone_browser_returns_login_to_the_original_desktop")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("desktop callback: %v\n%s", err, out)
+	}
+}
+
 func TestDesktopCallbackFocusAfterHandoff(t *testing.T) {
 	skipGuestScriptOnWindows(t)
 	node, err := exec.LookPath("node")
@@ -52,7 +61,7 @@ func TestDesktopCallbackFocusAfterHandoff(t *testing.T) {
 				}
 				// Preserve the production shell flow; sudo only substitutes the two
 				// guest identities and the app. Node performs the real HTTP request.
-				sudo := "#!/bin/sh\nshift\nuser=$1\nshift\nif [ \"$user\" = cage ]; then exit \"$CALLBACK_EXIT\"; fi\nif [ \"$TEST_IDENTITY\" = cage-browser ]; then echo 'sudo denied' >&2; exit 1; fi\nshift\nexec \"$TEST_NODE\" \"$@\"\n"
+				sudo := "#!/bin/sh\nshift\nuser=$1\nshift\nif [ \"$user\" = cage ]; then [ \"$#\" = 2 ] && [ \"$2\" = --stdin ] && [ \"$(cat)\" = 'claude://login?code=private-test-value' ] || exit 2; exit \"$CALLBACK_EXIT\"; fi\nif [ \"$TEST_IDENTITY\" = cage-browser ]; then echo 'sudo denied' >&2; exit 1; fi\nshift\nexec \"$TEST_NODE\" \"$@\"\n"
 				if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte(sudo), 0755); err != nil {
 					t.Fatal(err)
 				}
@@ -411,13 +420,24 @@ func TestGuestOpenRoutesClaudeDesktopUpdateLink(t *testing.T) {
 			case "/tmp/shell-session":
 				activeRuntime = filepath.Join(dir, "shell-session")
 			}
+			if err := os.WriteFile(filepath.Join(runtimeDir, "app-pid"), []byte("1234\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			type request struct{ Path, Auth, URL string }
 			var got []request
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var body struct {
-					URL string `json:"url"`
+					URL        string `json:"url"`
+					DesktopPID uint32 `json:"desktopPID"`
 				}
 				_ = json.NewDecoder(r.Body).Decode(&body)
+				var wantPID uint32
+				if r.URL.Path == "/new" && tc.runtimeDir != "/tmp/shell-session" {
+					wantPID = 1234
+				}
+				if body.DesktopPID != wantPID {
+					t.Errorf("desktop PID = %d, want %d", body.DesktopPID, wantPID)
+				}
 				got = append(got, request{r.URL.Path, r.Header.Get("Authorization"), body.URL})
 				if r.URL.Path == "/desktop-update" && tc.updateCode != http.StatusOK {
 					w.WriteHeader(tc.updateCode)

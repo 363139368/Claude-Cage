@@ -98,7 +98,7 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 			if err != nil {
 				return err
 			}
-			if err = s.openAccountBrowserPage(ctx, a, accountBrowserClaudePage); err != nil {
+			if err = s.openAccountBrowserPage(ctx, a, browserLink{URL: accountBrowserClaudePage}); err != nil {
 				return err
 			}
 			s.requestCLIBrowser(hostCLIFocus{Desktop: a.BrowserInstanceID})

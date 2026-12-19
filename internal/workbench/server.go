@@ -35,7 +35,7 @@ type Server struct {
 	shellLoginWatch         shellLoginWatchState
 	desktopCatalogRevision  atomic.Uint64
 	desktopLoginWatch       desktopWatchState
-	browserDelivery         func(context.Context, claudeAccount, string) error
+	browserDelivery         func(context.Context, claudeAccount, browserLink) error
 	desktopAction           func(context.Context, string, claudeAccount, string) error
 	claudeDesktopHooks      *claudeDesktopTestHooks
 	desktopViews            displayViewDemand

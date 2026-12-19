@@ -194,9 +194,9 @@ unset RUNTIME_DIRECTORY INVOCATION_ID JOURNAL_STREAM SYSTEMD_EXEC_PID
 rm -f "$XDG_RUNTIME_DIR/stopping"
 export PATH=/usr/bin:/bin XDG_CURRENT_DESKTOP=Openbox
 mkdir -p "$HOME" "$base/data" "$HOME/.local/share/applications" "$HOME/.config"
-# Give the login browser the same profile, network namespace and callback
-# handler as its originating Desktop. gio reads these defaults in this HOME.
-python3 - "$base" <<'PY'
+# A standalone Firefox has no Electron instance in its private /tmp.
+# Its callback must run in the session that opened the login page.
+python3 - "$base" "$action" <<'MIME_ENTRIES'
 from pathlib import Path
 import sys
 from configparser import ConfigParser
@@ -219,7 +219,8 @@ cache.read(apps/'mimeinfo.cache')
 if 'MIME Cache' not in cache:
     cache.add_section('MIME Cache')
 for name,mimes,line in [
- ('com.anthropic.Claude',['claude'],'/usr/bin/claude-desktop '+arg('--user-data-dir='+str(base/'data'))+' %u'),
+ ('com.anthropic.Claude',['claude'], '/usr/local/libexec/desktop-files --desktop-callback %u' if sys.argv[2] == 'browser'
+     else '/usr/bin/claude-desktop '+arg('--user-data-dir='+str(base/'data'))+' %u'),
  ('web',['http','https'],'/usr/bin/python3 -I /usr/local/lib/desktop-auth-browser.py %u')]:
     (apps/(name+'.desktop')).write_text('[Desktop Entry]\nType=Application\nName='+name+'\nExec='+line+'\nMimeType='+''.join('x-scheme-handler/'+m+';' for m in mimes)+'\n')
     for mime in mimes:
@@ -227,7 +228,7 @@ for name,mimes,line in [
 with (apps/'mimeinfo.cache').open('w') as output:
     cache.write(output,space_around_delimiters=False)
 (Path.home()/'.config/mimeapps.list').write_text('[Default Applications]\nx-scheme-handler/claude=com.anthropic.Claude.desktop;\nx-scheme-handler/http=web.desktop;\nx-scheme-handler/https=web.desktop;\n')
-PY
+MIME_ENTRIES
 # Use the desktop-entry parser for quoted arguments when the browser opens a
 # custom URI. Route local files and folders to this instance's file broker.
 # /run is mounted noexec, so the opener lives in the private profile. A

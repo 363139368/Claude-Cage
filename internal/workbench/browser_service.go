@@ -156,11 +156,11 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			if err != nil {
 				return nil, err
 			}
-			var link struct{ URL, Account string }
+			var link browserLink
 			if json.Unmarshal(data, &link) != nil || link.Account != "" && !validClaudeID(link.Account) {
 				return nil, errors.New("无法读取浏览器链接")
 			}
-			return s.openBrowserLink(ctx, link.Account, link.URL)
+			return s.openBrowserLink(ctx, link)
 		}
 		if action == "new" && input.URL == "" {
 			s.mu.Lock()
@@ -171,7 +171,7 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			if input.Incognito {
 				return nil, browserInputError{errors.New("Firefox 仅支持持久浏览器窗口")}
 			}
-			return s.openBrowserLink(ctx, "", input.URL)
+			return s.openBrowserLink(ctx, browserLink{URL: input.URL})
 		}
 		if action == "editor" || action == "editor-restart" {
 			if !s.op.TryLock() {

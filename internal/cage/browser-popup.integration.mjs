@@ -73,7 +73,7 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
   assert.equal(JSON.parse(await readFile("/home/cage-browser/homepage.json", "utf8")).url, url);
   assert.deepEqual((await call("tabs")).tabs, []);
   const stream = await fetch(base + "events", { headers, signal: AbortSignal.timeout(15000) });
-  await call("new", { url });
+  await call("new", { url, desktopPID: 1234 });
   let handle, pending = "";
   for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
     const events = (pending + chunk).split("\n\n");
@@ -88,6 +88,7 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
   assert.deepEqual(Object.keys(handle), ["id"]);
   const link = await call("take-link", handle);
   assert.equal(link.url, url);
+  assert.equal(link.desktopPID, 1234);
   await assert.rejects(call("take-link", handle), /Expired link/);
   assert.equal(visits, 0, "the editor must not open the homepage or consume the link");
 
