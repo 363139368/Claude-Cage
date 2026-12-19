@@ -28,6 +28,12 @@ func validDesktopInstance(id string) bool { return id == "default" || validClaud
 
 func (list claudeAccountList) validateDesktopBindings() error {
 	used := map[string]bool{}
+	if id := list.UnboundBrowser; id != "" {
+		if !validClaudeID(id) || list.find(id) != nil || id == list.PendingDesktop || id == list.PendingLogin {
+			return errors.New("未绑定的浏览器记录无效")
+		}
+		used[id] = true
+	}
 	if list.PendingDesktop != "" {
 		if !validClaudeID(list.PendingDesktop) {
 			return errors.New("待登录 Desktop 记录无效")
@@ -117,6 +123,10 @@ func (list *claudeAccountList) desktopOwner(id string) *claudeAccount {
 
 // Browser and Desktop may use the same display, but have independent registrations.
 func (list *claudeAccountList) displayOwner(id string) *claudeAccount {
+	// There is no Claude identity to schedule or show in account management.
+	if id != "" && id == list.UnboundBrowser {
+		return &claudeAccount{BrowserProfile: true, BrowserInstanceID: id, Label: "浏览器"}
+	}
 	if owner := list.desktopOwner(id); owner != nil {
 		return owner
 	}
@@ -365,13 +375,13 @@ func (s *Server) updateAccountDesktopMetadata(w http.ResponseWriter, r *http.Req
 	var entry desktopEntry
 	if input.Browser {
 		owner := list.displayOwner(id)
-		if owner == nil || owner.BrowserInstanceID != id || owner.BrowserRemoved {
+		if owner == nil || owner.ID == "" || owner.BrowserInstanceID != id || owner.BrowserRemoved {
 			http.NotFound(w, r)
 			return
 		}
 		label := strings.TrimSpace(*input.Label)
 		if !validClaudeLabel(label) {
-			http.Error(w, "请填写账号浏览器名称，最多 64 个字符，不能含控制字符", http.StatusBadRequest)
+			http.Error(w, "请填写浏览器名称，最多 64 个字符，不能含控制字符", http.StatusBadRequest)
 			return
 		}
 		owner.BrowserLabel = label
@@ -823,7 +833,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		add("default")
 	}
 	for _, a := range list.Accounts {
-		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Running: observed[a.DesktopInstanceID].Running, DefaultBrowser: list.useDefaultBrowser(a)}
+		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Running: observed[a.DesktopInstanceID].Running, BrowserRemoved: a.BrowserRemoved}
 		accounts = append(accounts, e)
 		if a.hasBrowser() && a.BrowserInstanceID != a.DesktopInstanceID {
 			add(a.BrowserInstanceID)
@@ -831,6 +841,9 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		if a.DesktopInstanceID != "" && a.DesktopInstanceID != "default" {
 			add(a.DesktopInstanceID)
 		}
+	}
+	if list.UnboundBrowser != "" {
+		add(list.UnboundBrowser)
 	}
 	if list.PendingDesktop != "" {
 		add(list.PendingDesktop)

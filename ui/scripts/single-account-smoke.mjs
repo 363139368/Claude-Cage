@@ -6,8 +6,11 @@ const other = { id: "b".repeat(24), number: 2, label: "工作" };
 const display = { ...other, id: "c".repeat(24), account_id: other.id,
   browser_profile: true, browser_only: true, running: true, generation: 1 };
 const original = { id: "default", label: "默认 Desktop" };
+const initial = { id: "d".repeat(24), browser_profile: true, browser_standalone: true,
+  browser_only: true, label: "浏览器", running: true, generation: 1 };
+const personal = { ...initial, ...owner, id: initial.id, account_id: owner.id };
 let catalog = { accounts: [], instances: [original] };
-const writes = [];
+const writes = [], links = [];
 let gate;
 let unavailable = false;
 let registryReads = 0;
@@ -32,7 +35,17 @@ const { page, browser, state, errors } = await createWorkbench({
     });
     await page.route("**/api/claude-account-browsers", route => {
       writes.push(route.request().postDataJSON());
-      return route.fulfill({ status: 409, body: "unexpected registration" });
+      return route.fulfill({ json: { ...initial, running: false } });
+    });
+    await page.route("**/api/desktop-instances/" + initial.id + "/browser", route => {
+      catalog = { accounts: [], instances: [original, initial] };
+      return route.fulfill({ json: { running: false } });
+    });
+    await page.route("**/api/desktop-instances/" + initial.id + "/browser-claude",
+      route => route.fulfill({ json: { running: false } }));
+    await page.route("**/api/browser/new", route => {
+      links.push(route.request().postDataJSON());
+      return route.fulfill({ json: { desktop_instance_id: initial.id } });
     });
     await page.route("**/api/claude-desktop", route => route.fulfill({ json: { installed: false, running: false } }));
     await page.route("**/api/desktop-instances/*/vnc-credentials", route => route.fulfill({ json: { display_scale: 1 } }));
@@ -44,8 +57,7 @@ try {
   const button = name => nav.getByRole("button", { name, exact: true });
   const open = button("打开浏览器");
   const desktop = button("Claude Desktop");
-  const address = page.locator(".address-bar input:visible").first();
-  const newTabs = () => state.requests.filter(r => r.path === "/browser/new").length;
+  const first = page.locator("#desktop-pane-" + initial.id);
   const install = page.getByRole("button", { name: "下载并安装", exact: true });
   const change = async next => {
     const loaded = page.waitForResponse(r => r.url().endsWith("/api/desktop-instances"));
@@ -56,44 +68,41 @@ try {
 
   if (registryReads < 2) await page.waitForResponse(r => r.url().endsWith("/api/claude-accounts") && registryReads >= 2);
   await open.click();
-  await address.waitFor();
-  assert.equal(newTabs(), 1);
+  await first.waitFor();
+  assert.deepEqual(writes, [{}]);
   assert.equal(registryReads, 2, "check the saved Code login once the environment is ready");
-  const first = state.active;
   await desktop.click();
   await install.waitFor();
-  const personal = { ...owner, default_browser: true };
   const signedIn = { ...original, ...owner, id: "default", account_id: owner.id };
-  await change({ accounts: [personal], instances: [signedIn] });
+  await change({ accounts: [owner], instances: [signedIn, personal] });
   await page.locator('button[title*="Claude Desktop · #01"]').waitFor();
   await open.click();
-  await address.waitFor();
-  assert.equal(newTabs(), 1, "Desktop login keeps the original tab");
-  assert.equal(state.active, first);
+  await first.waitFor();
+  assert.deepEqual(writes, [{}], "Desktop login keeps the original profile");
   await desktop.click();
   await install.waitFor();
   await page.evaluate(() => window.cageWorkbenchAction("newTab"));
-  await address.waitFor();
-  assert.equal(newTabs(), 2, "new tab outside the browser uses the same profile");
+  await first.waitFor();
+  assert.equal(links.length, 1, "new tab outside the browser uses the same profile");
 
-  await change({ accounts: [owner, other], instances: [signedIn, display] });
+  await change({ accounts: [owner, other], instances: [signedIn, personal, display] });
   await button("浏览器").click();
   await button("#02 工作").first().click();
   const work = page.locator("#desktop-pane-" + display.id);
   await work.waitFor();
-  await change({ accounts: [personal], instances: [signedIn] });
+  await change({ accounts: [owner], instances: [signedIn, personal] });
   await open.click();
-  await address.waitFor();
-  assert.equal(newTabs(), 2, "returning to one account reuses the previous session");
+  await first.waitFor();
+  assert.equal(links.length, 1, "returning to one account reuses the previous session");
 
-  const shortcut = button("打开 claude.ai");
+  const shortcut = button("打开 claude.ai · #01 个人");
   await shortcut.hover();
-  await page.getByRole("tooltip", { name: "打开 claude.ai" }).waitFor();
+  await page.getByRole("tooltip", { name: "打开 claude.ai · #01 个人" }).waitFor();
   await shortcut.focus();
-  const opened = page.waitForResponse("**/api/browser/new");
+  const opened = page.waitForResponse("**/api/desktop-instances/" + initial.id + "/browser-claude");
   await shortcut.press("Enter");
   await opened;
-  assert.equal(state.tabs.at(-1).url, "https://claude.ai/");
+  await first.waitFor();
 
   // A click during startup must wait for the real owner, even when old web tabs exist.
   catalog = { accounts: [other], instances: [original, display] };
@@ -107,26 +116,26 @@ try {
   };
   await clickDuringLoad(open);
   await work.waitFor();
-  assert.equal(newTabs(), 3);
+  assert.equal(links.length, 1);
   await clickDuringLoad(desktop);
   await work.waitFor();
   assert.deepEqual(starts, [display.id]);
 
-  catalog = { accounts: [owner, other], instances: [signedIn, display] };
+  catalog = { accounts: [owner, other], instances: [signedIn, personal, display] };
   await clickDuringLoad(open);
   await button("#02 工作").waitFor();
   assert.equal(await work.isVisible(), false);
-  assert.equal(newTabs(), 3);
+  assert.equal(links.length, 1);
 
   // An unreadable catalog is not proof that there are no registered profiles.
   unavailable = true;
   await clickDuringLoad(open);
   await page.getByText(/暂时无法读取实例记录/).first().waitFor();
-  assert.equal(newTabs(), 3);
+  assert.equal(links.length, 1);
   unavailable = false;
   await open.click();
   await button("#02 工作").waitFor();
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, [{}]);
   assert.deepEqual(errors, []);
   console.log("Single-account browser, Desktop discovery and delayed startup passed");
 } finally {
