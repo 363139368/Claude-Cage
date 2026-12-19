@@ -152,7 +152,9 @@ func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, add
 	if !a.BrowserProfile || !validClaudeID(a.BrowserInstanceID) {
 		return errors.New("账号浏览器配置无效")
 	}
-	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	// An already running Desktop can still need a cold Firefox start.
+	// Allow the opener's 20s controller deadline plus the SSH round trip.
+	ctx, cancel := context.WithTimeout(parent, 25*time.Second)
 	defer cancel()
 	command := "exec " + accountBrowserOpener + " --account-id " + a.BrowserInstanceID + " --stdin"
 	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)

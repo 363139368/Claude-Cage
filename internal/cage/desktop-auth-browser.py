@@ -300,6 +300,7 @@ def sign_in(url):
 
 
 MAX_ADDRESS = 8192
+CONTROLLER_OPEN_TIMEOUT = 20
 
 
 def browser_address(address):
@@ -322,7 +323,22 @@ def send_account_address(path, address, login_id="", action="open"):
             data = (login_id + "\0" + action + "\0").encode("ascii") + data
         connection.sendall(data)
         connection.shutdown(socket.SHUT_WR)
+        # Desktop starts Firefox on the first link. Let the controller report
+        # startup failure or success before the caller times out. Live tab
+        # commands still have their own five-second deadline.
+        if action != "--finish-login" and not path.with_name("browser-only").is_file():
+            connection.settimeout(CONTROLLER_OPEN_TIMEOUT + 1)
         return 0 if connection.recv(1) == b"1" else 1
+
+
+def browser_failure_time(account):
+    # A failed unit loses its runtime directory. Only a new failure
+    # of this display counts, even if it happened during request_workbench.
+    marker = Path.home() / ".local/share/desktop-profiles" / account / "browser-start.failed"
+    try:
+        return marker.stat().st_mtime_ns
+    except FileNotFoundError:
+        return None
 
 
 def account_opener(args):
@@ -353,10 +369,14 @@ def account_opener(args):
     # opens. An interactive /login can outlive that browser by hours.
     if args[0] != "--stdin" and (not path.exists() or not login_id and sign_in(urlsplit(data))):
         browser_address(data)
+        previous_failure = browser_failure_time(account)
         requested = request_workbench("--account-id", account, "--account-browser")
         if requested and not path.exists():
             deadline = time.monotonic() + 45
             while not path.exists() and time.monotonic() < deadline:
+                failure = browser_failure_time(account)
+                if failure is not None and failure != previous_failure:
+                    return 1
                 time.sleep(0.1)
     return send_account_address(path, data, login_id)
 
@@ -426,7 +446,7 @@ def serve_account_browser(browser_only, tabs=False):
             import select
             controller.stdin.write((json.dumps(address) + "\n").encode())
             controller.stdin.flush()
-            if not select.select([controller.stdout], [], [], 20)[0] or controller.stdout.readline() != b"1\n":
+            if not select.select([controller.stdout], [], [], CONTROLLER_OPEN_TIMEOUT)[0] or controller.stdout.readline() != b"1\n":
                 raise OSError("browser could not open the page")
             return
         children = [child for child in children if child.poll() is None]
@@ -482,14 +502,19 @@ def serve_account_browser(browser_only, tabs=False):
 
     path = runtime / "account-browser.sock"
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
-        server.bind(str(path))
+        bound = False
         try:
+            signal.signal(signal.SIGTERM, stop)
+            # The socket signals readiness to both systemd's launcher and
+            # interactive logins. Don't start a page request's 5s timeout
+            # while Firefox is still loading its tab extension.
+            if browser_only:
+                open_address("")
+            server.bind(str(path))
+            bound = True
             path.chmod(0o600)
             server.listen(8)
             server.settimeout(0.5)
-            signal.signal(signal.SIGTERM, stop)
-            if browser_only:
-                open_address("")
             while (not tabs and not browser_only) or any(child.poll() is None for child in children):
                 for key, (_, deadline) in list(pending.items()):
                     if deadline <= time.monotonic():
@@ -509,7 +534,8 @@ def serve_account_browser(browser_only, tabs=False):
                         pass
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
-            path.unlink(missing_ok=True)
+            if bound:
+                path.unlink(missing_ok=True)
             running = [child for child in children if child.poll() is None]
             if running:
                 try:
@@ -566,10 +592,10 @@ if __name__ == "__main__":
         if args and args[0] == "--account-id":
             result = account_opener(args[1:])
             if result == 1:
-                print("账号浏览器未能打开页面，请先打开此配置。", file=sys.stderr)
+                raise OSError("browser unavailable")
             sys.exit(result)
         sys.exit(main(args[0]) if len(args) == 1 else 2)
     except (OSError, ValueError):
         if len(sys.argv) > 1 and sys.argv[1] == "--account-id":
-            print("账号浏览器未能打开页面，请先打开此配置。", file=sys.stderr)
+            print("账号浏览器未能打开页面，请检查 Firefox 后重试。", file=sys.stderr)
         sys.exit(1)
