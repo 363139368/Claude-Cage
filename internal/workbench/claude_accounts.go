@@ -238,6 +238,8 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 	if err := list.validateDesktopBindings(); err != nil {
 		return list, err
 	}
+	// Older registries could discover the first identity before opening its browser.
+	list.claimFirstBrowser()
 	// Assign legacy records in their saved order before a caller can reorder them.
 	err = list.prepareCLIAccounts()
 	return list, err

@@ -126,6 +126,35 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 	requestError(w, err)
 }
 
+// All first registrations, including passive Code and Desktop discovery,
+// inherit the unbound display before the new catalog is published.
+func (list *claudeAccountList) addAccount(account claudeAccount) *claudeAccount {
+	list.Accounts = append(list.Accounts, account)
+	list.claimFirstBrowser()
+	return &list.Accounts[len(list.Accounts)-1]
+}
+
+func (list *claudeAccountList) claimFirstBrowser() {
+	if list.UnboundBrowser == "" || len(list.Accounts) != 1 {
+		return
+	}
+	a := &list.Accounts[0]
+	// An existing Firefox or numbered Desktop already owns a private HOME.
+	if a.BrowserProfile || validClaudeID(a.DesktopInstanceID) {
+		return
+	}
+	a.bindBrowser(list.UnboundBrowser)
+	list.UnboundBrowser = ""
+}
+
+func (a *claudeAccount) bindBrowser(id string) {
+	// Earlier Code archives still use the original settings directory.
+	if a.Source == "managed" && a.ProfileID != "" && a.ProfileID != a.ID {
+		a.ArchivedCode = true
+	}
+	a.BrowserProfile, a.BrowserInstanceID = true, id
+}
+
 func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, label string) (string, error) {
 	if accountID == "" {
 		label = strings.TrimSpace(label)
@@ -136,38 +165,26 @@ func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, lab
 		if list.find(accountID) != nil || list.PendingLogin == accountID {
 			return "", errors.New("浏览器标识冲突，请重试")
 		}
-		list.Accounts = append(list.Accounts, claudeAccount{ID: accountID, Source: "managed", Status: "signed_out", Label: label})
+		list.addAccount(claudeAccount{ID: accountID, Source: "managed", Status: "signed_out", Label: label})
 	}
 	a := list.find(accountID)
 	if a == nil {
 		return "", errors.New("未找到 Claude 账号，请刷新面板")
 	}
-	if a.BrowserProfile {
-		a.BrowserRemoved = false
-		return a.BrowserInstanceID, nil
-	}
-	if s.claudeLoginActive(a.ID) {
-		return "", errors.New("请先结束该账号的登录，再启用浏览器")
-	}
-	id := a.DesktopInstanceID
-	// Only an explicit first enrollment can claim a live, unbound
-	// browser. Discovery of an existing Code or Desktop identity cannot.
-	if len(list.Accounts) == 1 && a.Email == "" && id == "" && list.UnboundBrowser != "" {
-		id, list.UnboundBrowser = list.UnboundBrowser, ""
-	}
-	if !validClaudeID(id) {
-		id = a.ID
-		if list.displayOwner(id) != nil || list.DesktopRedirects[id] != "" || id == list.PendingDesktop {
-			id = randomToken()[:24]
+	if !a.BrowserProfile {
+		if s.claudeLoginActive(a.ID) {
+			return "", errors.New("请先结束该账号的登录，再启用浏览器")
 		}
+		id := a.DesktopInstanceID
+		if !validClaudeID(id) {
+			id = a.ID
+			if list.displayOwner(id) != nil || list.DesktopRedirects[id] != "" || id == list.PendingDesktop {
+				id = randomToken()[:24]
+			}
+		}
+		a.bindBrowser(id)
 	}
-	// Older Code archives still read settings from the original directory
-	// after identity verification. Registering Firefox must not change that.
-	if a.Source == "managed" && a.ProfileID != "" && a.ProfileID != a.ID {
-		a.ArchivedCode = true
-	}
-	a.BrowserProfile = true
-	a.BrowserInstanceID = id
+	a.BrowserRemoved = false
 	// A direct terminal login gets a browser first. Reserve Desktop once
 	// the CLI confirms the identity, so abandoned links don't add Desktops.
 	if label != "" {
@@ -175,7 +192,7 @@ func (s *Server) configureAccountBrowser(list *claudeAccountList, accountID, lab
 			return "", err
 		}
 	}
-	return id, nil
+	return a.BrowserInstanceID, nil
 }
 
 // First login reserves a distinct account before the CLI opens its URL.
@@ -194,15 +211,12 @@ func (s *Server) prepareAccountBrowser(id, guest string) (claudeAccount, error) 
 		if !validClaudeID(guest) || list.find(guest) != nil || (id != "" && (id != list.PendingLogin || id != guest)) {
 			return empty, errors.New("账号记录已变化，请重新选择账号")
 		}
-		a = &claudeAccount{ID: guest, Source: "managed", Status: "signed_out", Label: pendingBrowserLabel}
+		a = list.addAccount(claudeAccount{ID: guest, Source: "managed", Status: "signed_out", Label: pendingBrowserLabel})
 		if id != "" {
 			a.ProxyNodeID = list.PendingProxyNode
 			list.PendingLogin, list.PendingProxyNode = "", ""
 		}
-		list.Accounts = append(list.Accounts, *a)
-		a = &list.Accounts[len(list.Accounts)-1]
-	}
-	if a.hasBrowser() {
+	} else if a.hasBrowser() {
 		return *a, nil
 	}
 	if _, err = s.configureAccountBrowser(&list, a.ID, ""); err != nil {

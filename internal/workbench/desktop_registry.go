@@ -596,8 +596,7 @@ func (list *claudeAccountList) bindDesktop(id string, observation claudeGuestSna
 
 func (list *claudeAccountList) accountForDesktopLogin(target *claudeAccount, observation claudeGuestSnapshot) *claudeAccount {
 	if target == nil {
-		list.Accounts = append(list.Accounts, claudeAccount{ID: randomToken()[:24], Source: "managed", Status: "signed_out", CodeUnlinked: true, Label: observation.email(), Email: observation.email(), Organization: observation.Organization})
-		target = &list.Accounts[len(list.Accounts)-1]
+		target = list.addAccount(claudeAccount{ID: randomToken()[:24], Source: "managed", Status: "signed_out", CodeUnlinked: true, Label: observation.email(), Email: observation.email(), Organization: observation.Organization})
 	}
 	list.undismissDefault(observation.subject())
 	return target
