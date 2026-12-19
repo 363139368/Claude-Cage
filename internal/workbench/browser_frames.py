@@ -15,7 +15,6 @@ import zlib
 from collections import Counter
 from struct import pack, unpack
 
-libc = c.CDLL(None, use_errno=True)
 # Avoid dropping and reacquiring the GIL for every short row comparison.
 memcmp = c.PyDLL('msvcrt' if os.name == 'nt' else None).memcmp
 memcmp.argtypes = (c.c_void_p, c.c_void_p, c.c_size_t)
@@ -200,10 +199,13 @@ class Screen:
         self.segment = None
         self.size = None
         self.previous = None
-        libc.shmat.restype = c.c_void_p
-        libc.shmdt.argtypes = (c.c_void_p,)
+        # Only the Debian capture process needs System V shared memory.
+        self.libc = c.CDLL(None, use_errno=True)
+        self.libc.shmat.restype = c.c_void_p
+        self.libc.shmdt.argtypes = (c.c_void_p,)
 
     def resize(self, width, height):
+        libc = self.libc
         if self.segment is not None:
             self.detach(**self.extension, segment=self.segment)
             self.display.display.free_resource_id(self.segment)
