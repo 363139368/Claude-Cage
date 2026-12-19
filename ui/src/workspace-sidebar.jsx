@@ -381,6 +381,18 @@ export function WorkspaceSidebar({
   const browsers = accountBrowsers(accountDesktops?.catalog);
   const browserSelected = !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal");
   const blockedBrowser = !ready || busy || Boolean(accountDesktops?.pending);
+  const openBrowser = async (claude = false) => {
+    if (accountDesktops && !accountDesktops.catalog) {
+      const next = await accountDesktops.getCatalog();
+      if (!next) return;
+      const choices = accountBrowsers(next);
+      if (choices.length > 1) return setBrowsersOpen(true);
+      if (choices.length === 1) return claude
+        ? accountDesktops.act(choices[0], "browser-claude")
+        : accountDesktops.selectBrowser(choices[0]);
+    }
+    return claude ? onClaudeWeb() : onBrowser();
+  };
   const browserRow = item => <BrowserRow key={item.id} item={item} flat={browsers.length === 1}
     name={desktopTitle(item)}
     selected={desktopOpen && accountDesktops.panes.some(p => p.id === item.id && accountDesktops.isBrowser(p))}
@@ -481,7 +493,7 @@ export function WorkspaceSidebar({
         {ssh && <button className="sidebar-link ssh-navigation" onClick={ssh.open} aria-label={tr("SSH 主机")}><Server size={17} />SSH</button>}
         <div className="account-desktop-nav browser-nav">
           {!browsers.length ? <BrowserRow name={tr("浏览器")} selected={browserSelected} disabled={blockedBrowser}
-            actions={browserActions} onDefault={onDefaultBrowser} onOpen={onBrowser} onClaudeWeb={onClaudeWeb} /> :
+            actions={browserActions} onDefault={onDefaultBrowser} onOpen={() => openBrowser()} onClaudeWeb={() => openBrowser(true)} /> :
             browsers.length === 1 ? browserRow(browsers[0]) : <>
             <InstanceGroupHeader icon={Globe2} label={tr("浏览器")} accessibleLabel={tr("浏览器")}
               expanded={browsersOpen} active={!browsersOpen && desktopOpen && accountDesktops.panes.some(accountDesktops.isBrowser)}

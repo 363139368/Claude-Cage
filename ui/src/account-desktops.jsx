@@ -108,6 +108,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   const [pending, setPending] = useState("");
   const lock = useRef(false);
   const generation = useRef(0);
+  const loading = useRef(null);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
   const panesRef = useRef(panes);
@@ -123,8 +124,10 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   onDefaultRemovedRef.current = onDefaultRemoved;
   const refresh = useCallback(async (background = false, silent = false) => {
     const g = ++generation.current;
+    const request = api("/desktop-instances");
+    loading.current = request;
     try {
-      const next = await api("/desktop-instances");
+      const next = await request;
       if (next.instances) next.instances = next.instances.map(item => accountInstance(item, next.accounts));
       // A newer request owns the rendered list, but the caller may still
       // need this response to focus a specific authorized instance.
@@ -146,8 +149,21 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       return next;
     } catch (e) {
       if (g === generation.current && !silent && !(background && e.status === 409)) notifyRef.current(e.message);
+    } finally {
+      if (loading.current === request) loading.current = null;
     }
   }, []);
+  // A click during startup can join the preload. Mutations always refresh
+  // from the server, even when the first read hasn't finished.
+  const getCatalog = async () => {
+    if (catalogRef.current) return catalogRef.current;
+    if (!loading.current) return refresh();
+    try {
+      return await loading.current;
+    } catch (error) {
+      notifyRef.current(error.message);
+    }
+  };
   // Guest login and window lifecycle events advance the revision in the
   // normal workbench status response. Idle panes need no extra SSH polling.
   useEffect(() => {
@@ -289,6 +305,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     selectBrowser,
     act,
     restoreDefault,
+    getCatalog,
     refresh,
     hidePane: (id) => setPanes((old) => removeDesktopPane(old, id)),
     clear: () => setPanes([]),

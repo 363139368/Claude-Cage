@@ -16,6 +16,17 @@ const (
 
 var errAccountBrowserIdentity = errors.New("登录身份与账号浏览器不匹配，请使用对应账号重新授权。")
 
+// Observing the default Desktop or Code login does not establish ownership
+// of Firefox cookies. Keep the ordinary browser reachable without registering
+// it to that identity. Even a removed profile reserves its separate directory.
+func (list *claudeAccountList) useDefaultBrowser(a claudeAccount) bool {
+	if len(list.Accounts) != 1 || a.BrowserProfile || validClaudeID(a.DesktopInstanceID) {
+		return false
+	}
+	// Archiving the default Code login gives it a separate CLI directory.
+	return a.DesktopInstanceID == "default" || a.Source == "default" || (a.ProfileID != "" && a.ProfileID != a.ID)
+}
+
 func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		AccountID string `json:"account_id"`
