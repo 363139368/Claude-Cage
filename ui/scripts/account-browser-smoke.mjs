@@ -123,8 +123,12 @@ try {
   await history.getByText("升级前访问的网页").waitFor({ timeout: 4000 });
   await history.getByRole("button", { name: "关闭浏览历史" }).click();
   assert.deepEqual(created, []);
-  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).click();
+  await accounts.click();
   await accountPage.waitFor({timeout: 4000});
+  await navigation.getByRole("button", { name: "打开浏览器", exact: true }).click();
+  await page.getByRole("button", { name: "浏览器菜单" }).waitFor({ timeout: 4000 });
+  assert.equal(await accountPage.isVisible(), false);
+  assert.equal(state.requests.filter(r => r.path === "/browser/new").length, 0, "resume the existing tab");
   assert.deepEqual(created, []);
   await addAccount(browserInstance.label);
 

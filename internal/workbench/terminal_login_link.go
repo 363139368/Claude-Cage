@@ -64,12 +64,12 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.op.Unlock()
-	a, err := s.accountForRoute(terminal.accountID())
+	a, useDefault, err := s.accountBrowserRoute(terminal.accountID())
 	if err != nil {
 		requestError(w, err)
 		return
 	}
-	if a.ID != "" && !a.hasBrowser() && s.accountDesktopsSupported() {
+	if !useDefault && a.ID != "" && !a.hasBrowser() && s.accountDesktopsSupported() {
 		a, err = s.prepareAccountBrowser(a.ID, a.guestID())
 		if err != nil {
 			requestError(w, err)

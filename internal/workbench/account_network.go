@@ -207,32 +207,37 @@ func sanitizeAccountNetworkStderr(raw string) string {
 }
 
 func (s *Server) accountForRoute(id string) (claudeAccount, error) {
+	a, _, err := s.accountBrowserRoute(id)
+	return a, err
+}
+
+func (s *Server) accountBrowserRoute(id string) (claudeAccount, bool, error) {
 	if id == "" {
-		return claudeAccount{}, nil
+		return claudeAccount{}, false, nil
 	}
 	s.claudeAccounts.mu.Lock()
 	defer s.claudeAccounts.mu.Unlock()
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
-		return claudeAccount{}, err
+		return claudeAccount{}, false, err
 	}
 	a := list.find(id)
 	if a == nil {
 		if list.PendingLogin != id {
-			return claudeAccount{}, errors.New("账号记录已变化，请重新选择账号")
+			return claudeAccount{}, false, errors.New("账号记录已变化，请重新选择账号")
 		}
-		return claudeAccount{ID: id}, nil
+		return claudeAccount{ID: id}, false, nil
 	}
-	return *a, nil
+	return *a, list.useDefaultBrowser(*a), nil
 }
 
 // Bind login URLs to the account browser without changing the environment network.
 func (s *Server) routeAccountCommand(ctx context.Context, id, command string) (string, error) {
-	a, err := s.accountForRoute(id)
+	a, useDefault, err := s.accountBrowserRoute(id)
 	if err != nil {
 		return "", err
 	}
-	if !a.BrowserProfile && a.Source == "managed" && s.accountDesktopsSupported() {
+	if !useDefault && !a.BrowserProfile && a.Source == "managed" && s.accountDesktopsSupported() {
 		a, err = s.prepareAccountBrowser(a.ID, a.guestID())
 		if err != nil {
 			return "", err
