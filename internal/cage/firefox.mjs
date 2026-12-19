@@ -250,8 +250,16 @@ export class Firefox {
     };
   }
   async focusedTab(tabs, activeId) {
-    const { clientWindows } = await this.request("browser.getClientWindows", {});
-    const windowId = clientWindows.find(w => w.active)?.clientWindow;
+    // X11 can announce the new window before Firefox has focused it.
+    // Only recheck the brief gap with no active window. The caller drops
+    // observations superseded by another focus event or a tab selection.
+    let windowId;
+    for (const delay of [0, 50, 100]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      const { clientWindows } = await this.request("browser.getClientWindows", {});
+      windowId = clientWindows.find(w => w.active)?.clientWindow;
+      if (windowId) break;
+    }
     if (!windowId || tabs.get(activeId)?.windowId === windowId) return;
     const candidates = [...tabs.values()].filter(t => t.windowId === windowId);
     if (candidates.length === 1) return candidates[0].targetId;
