@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { defaultBrowserExecutable, stopFailedBrowser } from "./browser-launch.mjs";
-import { hideFirefoxBars } from "./firefox.mjs";
+import { hideFirefoxBars, watchActiveWindow } from "./firefox.mjs";
 import { isAccountLogin } from "./browser-login.mjs";
 import { accountHistory } from "./browser-history.mjs";
 import { createActivitySignal } from "./browser-wheel.mjs";
@@ -238,10 +238,7 @@ for (const [listener, path] of [[native, bridge], [server, socket]]) {
   await new Promise(resolve => listener.listen(path, resolve));
   await chmod(path, 0o600);
 }
-if (!only) {
-  watch = spawn("xprop", ["-root", "-spy", "_NET_ACTIVE_WINDOW"], { stdio: ["ignore","pipe","ignore"] });
-  watch.stdout.on("data", () => updateFocus().catch(() => {}));
-}
+if (!only) watch = watchActiveWindow(updateFocus);
 process.on("SIGTERM", shutdown);
 const input = createInterface({ input: process.stdin });
 input.on("line", line => schedule(async () => {
