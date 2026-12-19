@@ -24,7 +24,7 @@ import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
 import { followDisplaySize, limitDisplayHandshake } from "./remote-display.mjs";
-import { clientStorageKey, runtimeSocketURL } from "./client-context.mjs";
+import { clientStorageKey, isRemoteClient, runtimeSocketURL } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import {
@@ -620,8 +620,12 @@ export function DesktopPane({
       .then(({ password, native_input, display_scale, dynamic_scale, browser_tabs, browser_wheel_divisor }) => {
         if (!live) return;
         setTabControls(Boolean(browser_tabs));
+        // The local link can request a fresh frame without a WAN round trip.
+        // Keep continuous updates and stronger compression for remote links.
+        const paceFrames = browser_tabs && !isRemoteClient();
         client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
           credentials: { password },
+          cagePacedUpdates: paceFrames,
           cageWheelDivisor: () => browserFocused.current ? browser_wheel_divisor : 0,
         });
         clearHandshake = limitDisplayHandshake(client);
@@ -635,7 +639,7 @@ export function DesktopPane({
         client.resizeSession = false;
         client.focusOnClick = true;
         client.qualityLevel = 8;
-        client.compressionLevel = 2;
+        client.compressionLevel = paceFrames ? 1 : 2;
         client.addEventListener("firstframe", () => {
           if (!live) return;
           failures.current = 0;
