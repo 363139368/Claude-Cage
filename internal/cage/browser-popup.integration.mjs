@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -122,6 +122,41 @@ async function inner() {
       console.log(`PASS Firefox ${phase}: page fills all ${display} pixels of the guest display`);
     }
     await checkViewport("startup");
+    // Native shortcuts create separate Firefox windows, each shown as a
+    // single tab in the same workbench strip. Read the real X11 focus too.
+    const x = (...args) => execFileSync("xdotool", args, { encoding: "utf8" }).trim();
+    const original = x("getactivewindow");
+    x("key", "ctrl+shift+p");
+    const privateTab = await until(async () => (await state()).tabs.find(t => t.url === "about:privatebrowsing"));
+    await until(async () => (await state()).active === privateTab.id && x("getactivewindow") !== original);
+    const privateWindow = x("getactivewindow");
+    x("key", "ctrl+n");
+    const home = await until(async () => (await state()).tabs.find(t => t.title === "/home"));
+    await until(() => x("getactivewindow", "getwindowname").includes("/home"));
+    await until(async () => (await state()).active === home.id);
+    await call("close", { id: home.id });
+    const afterClose = await until(async () => {
+      const s = await state();
+      return !s.tabs.some(t => t.id === home.id) && s;
+    });
+    assert.deepEqual(afterClose.tabs.map(t => t.id), [first, privateTab.id], "closing a window must not create a replacement tab");
+    await until(async () => x("getactivewindow") === original && (await state()).active === first);
+    await call("activate", { id: privateTab.id });
+    await until(() => x("getactivewindow") === privateWindow);
+    await call("activate", { id: first });
+    await until(() => x("getactivewindow") === original);
+    const sibling = await call("new", { url: origin + "/sibling" });
+    await until(() => x("getactivewindow", "getwindowname").includes("/sibling"));
+    x("windowactivate", "--sync", privateWindow);
+    await until(async () => (await state()).active === privateTab.id);
+    x("windowactivate", "--sync", original);
+    await until(async () => (await state()).active === sibling.id);
+    await call("close", { id: sibling.id });
+    await call("close", { id: privateTab.id });
+    await until(async () => (await state()).tabs.length === 1);
+    assert.equal((await state()).active, first);
+    assert.equal(homeRequests, 2);
+    console.log("PASS native Firefox windows follow focus and close without replacing the homepage");
     await call("homepage", { url: offline });
     assert.equal((await state()).tabs.find(tab => tab.id === first).url, origin + "/viewport?startup");
     for (const mode of ["opener", "missing", "background"]) {
@@ -148,6 +183,11 @@ async function inner() {
     }
     await call("activate", { id: first });
     await checkViewport("reactivated");
+    await call("homepage", { url: origin + "/home" });
+    for (const tab of (await state()).tabs) await call("close", { id: tab.id });
+    const last = await until(async () => (await state()).tabs.find(t => t.title === "/home"));
+    assert.deepEqual((await state()).tabs.map(t => t.id), [last.id]);
+    assert.equal((await state()).active, last.id);
   } catch (error) {
     console.error(log);
     throw error;

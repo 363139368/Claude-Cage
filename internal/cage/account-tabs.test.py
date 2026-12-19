@@ -171,6 +171,13 @@ class BrowserControls(unittest.TestCase):
                     self.command("select", first)
                     self.wait(lambda _, tab: tab.get("id") == first and tab.get("title") == "Sample one")
                     self.check_viewport()
+                    # A native window also appears in the single workbench tab strip.
+                    subprocess.run(["xdotool", "key", "ctrl+n"], check=True)
+                    extra = self.wait(lambda state, tab: len(state["tabs"]) == len(initial["tabs"]) + 2
+                                      and tab.get("id") not in (None, first, second))["active"]
+                    self.command("close", extra)
+                    self.wait(lambda state, tab: len(state["tabs"]) == len(initial["tabs"]) + 1
+                              and tab.get("id") == first)
                     # A native messaging worker can die independently of the
                     # browser. The same tabs must remain controllable.
                     if mode == "browser":

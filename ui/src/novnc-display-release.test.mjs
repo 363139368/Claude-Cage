@@ -163,6 +163,24 @@ test("a paced viewer requests fresh pixels only after presenting the last update
   assert.equal(requests().length, 2, "teardown cannot request more work");
 });
 
+test("a background viewer pauses after its outstanding frame and resumes exactly once", async () => {
+  const { channel, client } = connect(new FakeElement(), { cagePacedUpdates: true });
+  const requests = () => channel.sent.filter(bytes => bytes[0] === 3).length;
+  const image = sendJpeg(channel);
+  client.cagePaused = true;
+  image.decoded(WIDTH, HEIGHT);
+  await settle();
+  assert.equal(requests(), 1);
+  client.cagePaused = false;
+  client.cagePaused = true;
+  client.cagePaused = false;
+  assert.equal(requests(), 2);
+  sendJpeg(channel).decoded(WIDTH, HEIGHT);
+  await settle();
+  assert.equal(requests(), 3);
+  client.disconnect();
+});
+
 test("a disconnected viewer releases its framebuffer canvases and ignores a JPEG still decoding (#1727)", async () => {
   for (const cageBrowserDisplay of [false, true]) {
     for (const cause of ["hidden pane", "server close"]) {
