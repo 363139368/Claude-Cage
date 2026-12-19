@@ -1183,3 +1183,34 @@ func TestMacFlclashCClientProfiles(t *testing.T) {
 		t.Fatal("profile contents leaked in preview")
 	}
 }
+
+func TestMacVortexExplicitDetection(t *testing.T) {
+	home := t.TempDir()
+	locs := Locations("darwin", home, "", "")
+	key := []byte("test")
+	dir := filepath.Join(home, ".config", "com.vortex.helper")
+	writeConfig(t, dir, "config.yaml", testNode+"secret: private-controller-secret\n")
+	got := Scan(locs, key)
+	if len(got) != 1 || !got[0].CheckRequired || got[0].Nodes != 0 {
+		t.Fatal("initial discovery must wait for a user check")
+	}
+	got = scan(locs, key, true)
+	if len(got) != 1 || got[0].Error != "" || got[0].Nodes != 1 || !IsSharedConfig(got[0].ID) || got[0].CheckRequired {
+		t.Fatalf("missing shared config: %s", mustJSON(t, got))
+	}
+	if strings.Contains(mustJSON(t, got), "private-node-password") || strings.Contains(string(got[0].Data), "private-controller-secret") {
+		t.Fatal("preview leaked secrets or imported client settings")
+	}
+	original := got[0].ID
+	writeConfig(t, dir, "config.yaml", strings.ReplaceAll(testNode, "private-node-password", "changed"))
+	if updated := scan(locs, key, true); len(updated) != 1 || updated[0].ID == original {
+		t.Fatal("a stale node preview can still be imported")
+	}
+	for _, data := range []string{"fixture-private-token", "age-encryption.org/v1\n-> X25519 fixture-private-token", "mixed-port: 7890"} {
+		writeConfig(t, dir, "config.yaml", data)
+		got = scan(locs, key, true)
+		if len(got) != 1 || got[0].CheckRequired || !got[0].MigrationGuide || got[0].Error == "" || len(got[0].Data) != 0 || strings.Contains(mustJSON(t, got), "fixture-private-token") {
+			t.Fatalf("unexpected private cache preview: %s", mustJSON(t, got))
+		}
+	}
+}
