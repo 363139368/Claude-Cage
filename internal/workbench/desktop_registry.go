@@ -505,7 +505,12 @@ func (list *claudeAccountList) bindDesktop(id string, observation claudeGuestSna
 	if subject == "" || observation.Organization == "" {
 		return false, id, false
 	}
+	// A confirmed Code replacement pins even legacy/default displays. A
+	// delayed Desktop observation must not move the display to the old login.
 	if id == "default" && list.RestoredDefault != nil {
+		if a := list.find(list.RestoredDefault.AccountID); a != nil && a.Rebind != nil && a.subject() != subject {
+			return false, id, false
+		}
 		target := list.accountForDesktopLogin(list.bySubject(subject), observation)
 		if list.RestoredDefault.AccountID == target.ID {
 			return false, id, false
@@ -522,7 +527,7 @@ func (list *claudeAccountList) bindDesktop(id string, observation claudeGuestSna
 		}
 		return false, id, false
 	}
-	if owner != nil && owner.BrowserProfile && id != "default" {
+	if owner != nil && (owner.BrowserProfile && id != "default" || owner.Rebind != nil) {
 		if owner.Email == "" && list.bySubject(subject) == nil {
 			owner.Email, owner.Organization = observation.email(), strings.TrimSpace(observation.Organization)
 			owner.DesktopStatus, owner.CodeUnlinked = "ready", true

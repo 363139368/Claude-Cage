@@ -58,6 +58,13 @@ func (s *Server) mutateClaudeAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	switch input.Action {
+	case "preview_rebind", "rebind":
+		var preview *claudeReplacement
+		preview, err = s.rebindClaudeAccount(r.Context(), input)
+		if err == nil && input.Action == "preview_rebind" {
+			jsonReply(w, preview)
+			return
+		}
 	case "join":
 		err = s.joinClaudeDefault(r.Context(), input.Identity)
 	case "cancel":
@@ -629,6 +636,7 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	m := &s.claudeAccounts
 	var err error
 	var notice, recoveredOwner string
+	var replacement *claudeReplacement
 	defer func() { m.finish(id, call, err) }()
 	epoch, unlocked := s.account.access()
 	if !unlocked {
@@ -737,17 +745,27 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 					return
 				}
 			}
-		} else if a := list.find(id); a != nil && a.BrowserProfile {
+		} else if a := list.find(id); a != nil && (a.BrowserProfile || a.Source == "managed" && a.Email != "" && (finished || a.Status == "changed" || a.Rebind != nil)) {
 			err = list.observe(id, reading, time.Now())
 			switch a.Status {
 			case "ready":
 				a.CodeUnlinked = false
 				list.undismissDefault(reading.subject())
-				if finished {
+				if finished && a.BrowserProfile {
 					notice = "已将此浏览器配置绑定到 Claude 账号"
 				}
-			case "duplicate", "changed":
-				notice = errAccountBrowserIdentity.Error()
+			case "duplicate":
+				notice = errRebindDuplicate.Error()
+			case "changed":
+				// A verified Code login exists, but it is not eligible until confirmed.
+				a.CodeUnlinked = false
+				if finished {
+					var previewErr error
+					replacement, previewErr = list.replacement(a, reading)
+					if previewErr != nil {
+						notice = previewErr.Error()
+					}
+				}
 			}
 		} else if a := list.find(id); a != nil && reading.subject() != "" && (a.CodeUnlinked || a.Email != "" && claudeIdentityHash(a.Email, a.Organization) != reading.subject()) {
 			_, err = s.archiveCodeReading(ctx, &list, guestID, reading)
@@ -768,6 +786,9 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		err = s.saveClaudeAccounts(list)
 		if err == nil && recoveredOwner != "" {
 			m.recoveredDraft, m.recoveredOwner = id, recoveredOwner
+		}
+		if err == nil && finished && (m.loginAccount == "" || m.loginAccount == id) {
+			m.replacement = replacement
 		}
 		if err == nil && notice != "" && (m.loginAccount == "" || m.loginAccount == id || (m.loginAccount == m.recoveredDraft && m.recoveredOwner == id)) {
 			m.loginNotice = notice

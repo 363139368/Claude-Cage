@@ -24,6 +24,8 @@ var errClaudeNeedsLogin = errors.New("所选 Claude 账号需要重新登录")
 // A profile ID selects a guest CLI configuration directory. Only public status
 // fields enter this registry; the official CLI owns authentication in the VM.
 type claudeAccount struct {
+	Rebind *claudeRebindHistory `json:"rebind,omitempty"`
+
 	BrowserInstanceID string `json:"browser_instance_id,omitempty"`
 	BrowserRemoved    bool   `json:"browser_removed,omitempty"`
 	BrowserLabel      string `json:"browser_label,omitempty"`
@@ -123,12 +125,14 @@ type claudeAccountManager struct {
 	defaultGate     chan struct{}
 	loginNotice     string
 	loginAccount    string
+	replacement     *claudeReplacement
 	recoveredDraft  string
 	recoveredOwner  string
 	defaultChecked  time.Time
 	defaultReading  claudeGuestSnapshot
 	defaultError    error
 	probe           func(context.Context, string) (claudeGuestSnapshot, error)
+	rebindLogin     func(context.Context, string, string) (claudeGuestSnapshot, error)
 	recoverLogin    func(context.Context, string, string, string) (claudeGuestSnapshot, error)
 	discardProfile  func(context.Context, string) error
 	mu              sync.Mutex
@@ -517,6 +521,7 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 		if err == nil {
 			m.loginNotice = ""
 			m.loginAccount = requestedID
+			m.replacement = nil
 		}
 	}
 	m.mu.Unlock()
