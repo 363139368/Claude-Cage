@@ -881,12 +881,29 @@ export function useRecentBrowsers(key) {
   const local = key !== "web" && !isRemoteClient();
   useEffect(() => {
     if (!key) { setRecent([]); return; }
-    setRecent(old => [key, ...old.filter(item => item !== key).slice(0, local ? 2 : 1)]);
-    const short = setTimeout(() => setRecent(old => local ? old.filter(item => item !== "web") : [key]), 5000);
-    const idle = local && setTimeout(() => setRecent([key]), 60000);
-    return () => { clearTimeout(short); clearTimeout(idle); };
+    // Each hidden display owns two canvases and, for local copy frames,
+    // two full-resolution capture buffers. Age it from its own last use.
+    const now = performance.now();
+    setRecent(old => [
+      { key, expires: Infinity },
+      ...old.filter(item => item.key !== key && item.expires > now)
+        .slice(0, local ? 2 : 1)
+        .map(item => ({
+          key: item.key,
+          expires: Math.min(item.expires, now + (local && item.key !== "web" ? 15000 : 5000)),
+        })),
+    ]);
   }, [key, local]);
-  return key ? recent.filter(item => item !== key).slice(0, local ? 2 : 1) : [];
+  useEffect(() => {
+    if (recent.length < 2) return;
+    const next = Math.min(...recent.map(item => item.expires));
+    const timer = setTimeout(() => {
+      const now = performance.now();
+      setRecent(old => old.filter(item => item.expires > now));
+    }, Math.ceil(next - performance.now()));
+    return () => clearTimeout(timer);
+  }, [recent]);
+  return key ? recent.map(item => item.key).filter(id => id !== key).slice(0, local ? 2 : 1) : [];
 }
 
 export const DesktopPanes = forwardRef(function DesktopPanes(

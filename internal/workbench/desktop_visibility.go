@@ -116,3 +116,52 @@ func (s *Server) changeBrowserVisibility(show bool) error {
 	_, err := s.guestAPI(ctx, token, "POST", "/visibility", []byte(`{"visible":`+strconv.FormatBool(show)+`}`))
 	return err
 }
+
+// Independent Firefox displays can outlive the controller. Rediscover them
+// from the catalog and use the same last-viewer rule as the main display.
+type accountBrowserView struct {
+	displayViewDemand
+	generation int // guarded by mu
+}
+
+func (s *Server) accountBrowserView(id string) *accountBrowserView {
+	value, _ := s.accountBrowserViews.LoadOrStore(id, &accountBrowserView{})
+	return value.(*accountBrowserView)
+}
+
+func (s *Server) observeAccountBrowser(id string, generation int) {
+	v := s.accountBrowserView(id)
+	v.mu.Lock()
+	changed := v.generation != generation
+	v.generation = generation
+	v.mu.Unlock()
+	if changed {
+		v.reset()
+		v.background(func(show bool) error { return s.changeAccountBrowserVisibility(id, show) })
+	}
+}
+
+func (s *Server) acquireAccountBrowser(id string) (func(), error) {
+	return s.accountBrowserView(id).acquire(func(show bool) error { return s.changeAccountBrowserVisibility(id, show) })
+}
+
+func (s *Server) changeAccountBrowserVisibility(id string, show bool) error {
+	if s.accountBrowserUpdate != nil {
+		return s.accountBrowserUpdate(id, show)
+	}
+	ctx, cancel := context.WithTimeout(s.lifetimeContext(), 5*time.Second)
+	defer cancel()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// This directory exists only for the lifetime of the systemd unit.
+	// Firefox embedded in Desktop shares its display and is not eligible.
+	run := "/run/desktop-" + id
+	script := "test -f " + run + "/browser-only || exit 0\n"
+	if show {
+		script += "test -f " + run + "/hidden-windows.json || exit 0\n"
+	}
+	script += "exec /usr/bin/python3 -I - " + strconv.FormatBool(show) + " " + run + " <<'PY'\n" + linuxDesktopVisibility + "\nPY\n"
+	_, err := s.guestQuick(ctx, script)
+	return err
+}

@@ -115,8 +115,14 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		s.sharedDesktopClipboard(w, r, id)
 		return
 	case "vnc":
-		if r.URL.Query().Get("frames") == "copy" {
-			if owner := list.displayOwner(id); owner != nil && owner.hasBrowser() && owner.BrowserInstanceID == id {
+		if owner := list.displayOwner(id); owner != nil && owner.hasBrowser() && owner.BrowserInstanceID == id {
+			release, err := s.acquireAccountBrowser(id)
+			if err != nil {
+				http.Error(w, "未能恢复浏览器画面", http.StatusServiceUnavailable)
+				return
+			}
+			defer release()
+			if r.URL.Query().Get("frames") == "copy" {
 				s.streamDesktopCommand(w, r, browserFrameCommand(run))
 				return
 			}
@@ -324,6 +330,9 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 	}
 	if action == "start" {
 		s.watchDesktopLogins()
+	}
+	if action == "delete" {
+		s.accountBrowserViews.Delete(instance)
 	}
 	return nil
 }

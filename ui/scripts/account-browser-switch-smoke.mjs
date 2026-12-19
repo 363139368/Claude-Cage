@@ -198,13 +198,20 @@ try {
   const deadline = Date.now() + 2000;
   while (requests.get(secondPath) === backgroundRequests && Date.now() < deadline) await page.waitForTimeout(20);
   assert.ok(requests.get(secondPath) > backgroundRequests, "a restored account did not resume drawing");
-  await select(2);
+  const stale = await select(2);
   await select(0);
   console.log({ threeAccounts: display.stats.connections });
   assert.equal(display.stats.connections, 3, "returning to an open account repeated the display handshake");
   assert.ok(await original.isVisible());
   await select(1);
   assert.ok(await original.evaluate(canvas => canvas.isConnected));
+  // Each idle display must release its canvas independently. Switching
+  // between the other accounts must not extend its lifetime.
+  await page.waitForTimeout(8000);
+  await select(0);
+  await select(1);
+  await page.waitForFunction(canvas => !canvas.isConnected && (!canvas.width || !canvas.height), stale, { timeout: 10000 });
+  assert.ok(await original.evaluate(canvas => canvas.isConnected), "a recent display was evicted with the idle one");
   // A guest lifecycle event invalidates the hidden display. Selecting a
   // stopped instance must still invoke the normal startup job.
   instances[0].running = false;
