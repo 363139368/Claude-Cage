@@ -2482,6 +2482,17 @@ svg {
   background: var(--paper);
 }
 .terminal-create-form > label:first-child, .terminal-create-form > .terminal-worktree-name {display:grid;gap:4px;}
+.terminal-create-form > .check-line {
+  min-block-size: 32px;
+  margin: 0;
+  padding-block: 4px;
+  gap: 8px;
+  font-size: 0.8571rem;
+}
+.terminal-create-form > .check-line > input[type="checkbox"]:not([role="switch"]) {
+  inline-size: 16px;
+  block-size: 16px;
+}
 .terminal-create-form > small {color:var(--muted);}
 .terminal-create-form > small[role="alert"] {color:var(--danger);}
 .sidebar-project > .terminal-create-menu,

@@ -300,8 +300,17 @@ try {
     await page.getByRole("menuitem", { name: /Claude 终端$/ }).press("Enter");
     const picker = page.getByRole("combobox", {name:"启动账号"});
     const worktree = page.getByRole("checkbox", {name:"在独立 Git 工作树中启动"});
+    const checkbox = page.getByRole("checkbox", {name:"额度用尽后自动接续"});
+    const create = page.getByRole("button", {name:"创建 Claude Code 终端"});
+    const [handoffBox, worktreeBox, submitBox] = await Promise.all(
+      [checkbox, worktree, create].map(control => control.boundingBox()),
+    );
+    const rowSpacing = worktreeBox.y - handoffBox.y;
+    const submitGap = submitBox.y - worktreeBox.y - worktreeBox.height;
+    assert.ok(rowSpacing >= handoffBox.height && rowSpacing <= 44, "keep terminal options one control row apart");
+    assert.ok(submitGap > 0 && submitGap <= 20, "keep submit close to the worktree option");
     if (expectedDefault) {
-      const before = await worktree.boundingBox();
+      const before = worktreeBox;
       await picker.press("ArrowDown");
       await page.getByRole("option", { selected: true }).and(page.locator(`[data-value="${expectedDefault}"]`)).waitFor();
       assert.deepEqual(await worktree.boundingBox(), before);
@@ -311,13 +320,11 @@ try {
       assert.deepEqual(await worktree.boundingBox(), before);
     }
     if (account) await chooseInline(picker, account);
-    const checkbox = page.getByRole("checkbox", {name:"额度用尽后自动接续"});
     assert.equal(await checkbox.isChecked(), false);
     if (handoff) {
       await checkbox.check();
       await page.getByText(/目前没有同组备用账号/).waitFor();
     }
-    const create = page.getByRole("button", {name:"创建 Claude Code 终端"});
     assert.equal(await worktree.isChecked(), false);
     if (worktreeName !== undefined) {
       await worktree.check();
