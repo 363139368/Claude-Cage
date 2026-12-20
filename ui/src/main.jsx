@@ -1,3 +1,4 @@
+import { menuAnchor } from "./anchored-menu.mjs";
 import { TerminalSplitView } from "./terminal-split-view";
 import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
 import { adjacentTerminal, containsPane, resizeTerminalSplit, splitTerminal } from "./terminal-splits.mjs";
@@ -872,15 +873,15 @@ function App() {
     });
   };
   const openBrowser = () => accountDesktops.selectBrowser({ unassigned: true, id: "" });
-  const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
+  const newTerminal = (path, origin) => {
     if (!path) { setProjectDialog({}); return; }
     setTerminalChoice((previous) =>
-      previous?.anchor === anchor ? null : { path, anchor },
+      previous?.anchor === origin.anchor ? null : { path, ...origin },
     );
   };
-  const newSplit = (tab, side, anchor) => {
-    setTerminalChoice(previous => previous?.anchor === anchor ? null
-      : { path: tab.workspace, anchor, split: { target: tab.id, side } });
+  const newSplit = (tab, side, origin) => {
+    setTerminalChoice(previous => previous?.anchor === origin.anchor ? null
+      : { path: tab.workspace, ...origin, split: { target: tab.id, side } });
   };
   const createTerminal = async (path, kind, accountId, autoHandoff, split, worktree) => {
     setTerminalChoice(null);
@@ -1033,7 +1034,7 @@ function App() {
   };
   const newTerminalHere = (event) =>
     newTerminal(contentWorkspace, event?.currentTarget?.tagName === "BUTTON"
-      ? event.currentTarget : terminalTrigger.current);
+      ? menuAnchor(event) : { anchor: terminalTrigger.current });
   const terminalMenuAt = (location) => terminalChoice?.anchor?.dataset.terminalLocation === location && (
     <TerminalMenu choice={terminalChoice} busy={busy} profiles={claudeProfiles}
       atLimit={liveTerminalCount(tabs) + (enrollmentID ? 1 : 0) >= TERMINAL_LIMIT}
@@ -2083,7 +2084,7 @@ function App() {
         ? "此终端按启动时的普通终端登录标记。若普通终端已换号，请重新打开工作会话确认身份。" : detail}
       accountControl={accountControl}
       busy={busy} onHome={() => setHome(true)} canSplit={running && tab && !tab.closed}
-      onSplit={(side, anchor) => newSplit(tab, side, anchor)}
+      onSplit={(side, origin) => newSplit(tab, side, origin)}
       sidebarButton={(!firstSplitPane || tab.id === firstSplitPane) && sidebarButton(paneSide(tab.id))}
       exitButton={expandButton(tab)}
       location={location} triggerRef={!tab || tab.id === active ? terminalTrigger : undefined}
@@ -2697,7 +2698,7 @@ function App() {
                             startEnvironment(!running && guestSystem ? { guest_system: guestSystem.guest_system } : {});
                           else if (!workspace)
                             setProjectDialog({ path: "" });
-                          else newTerminal(workspace, event.currentTarget);
+                          else newTerminal(workspace, menuAnchor(event));
                         }}
                       >
                         {busy ? (
