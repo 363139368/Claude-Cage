@@ -371,6 +371,14 @@ def account_opener(args):
             return 0
         return send_account_address(path, "", login_id, args[0])
     data = sys.stdin.buffer.read(MAX_ADDRESS + 1).decode("utf-8") if args[0] == "--stdin" else args[0]
+    # Interactive Code uses the same one-shot handoff as shell links. The
+    # workbench resolves the live PTY to its account, even if the browser has
+    # a different display ID. Never put the authorization URL in sudo argv.
+    if (args[0] != "--stdin" and not login_id and re.fullmatch("[a-f0-9]{32}", os.getenv("TERM_SESSION_ID", ""))
+            and urlsplit(data).path.rstrip("/") in ("/oauth/authorize", "/cai/oauth/authorize") and sign_in(urlsplit(data))):
+        browser_address(data)
+        return subprocess.run([DESKTOP_UPDATE_OPENER, "--account-id", account, "--stdin"],
+                              input=data.encode()).returncode
     # The host has already started a browser for explicit logins and stdin
     # opens. An interactive /login can outlive that browser by hours.
     if args[0] != "--stdin" and (not path.exists() or not login_id and sign_in(urlsplit(data))):

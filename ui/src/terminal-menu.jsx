@@ -22,7 +22,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
   const accounts = useMemo(() => profiles.accounts?.filter(profile => !profile.browser_profile || profile.email) ?? null, [profiles.accounts]);
   const menu = useRef(null);
   const [configuring, setConfiguring] = useState(false);
-  const [account, setAccount] = useState("auto");
+  const [account, setAccount] = useState("");
   const [handoff, setHandoff] = useState(false);
   const [worktree, setWorktree] = useState(false);
   const [worktreeName, setWorktreeName] = useState("");
@@ -106,14 +106,15 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       account,
       accounts,
       manual: manualAccount.current,
+      defaultAccount: profiles.defaultAccount,
     });
     if (next !== account) applyAccount(next);
-  }, [configuring, account, accounts, profiles.scheduling?.switch_policy]);
+  }, [configuring, account, accounts, profiles.defaultAccount, profiles.scheduling?.switch_policy]);
   const configureCode = () => {
     if (!usesOfficialCLI) { onSelect("claude"); return; }
     manualAccount.current = false;
     manualHandoff.current = false;
-    applyAccount(defaultTerminalAccount(accounts));
+    applyAccount(defaultTerminalAccount(accounts, profiles.defaultAccount));
     setWorktree(false);
     setWorktreeName("");
     setConfiguring(true);
@@ -133,6 +134,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
         <InlineSelect aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
+          {!account && <option value="" disabled>{tr("选择账号")}</option>}
           <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>
           {(accounts || []).map(a => <option key={a.id} value={a.id}>
             {accountCaption(a, profiles.hideNames, tr)}{a.status === "ready" ? "" : " · " + tr("需要登录")}
@@ -154,7 +156,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
         {worktreeError && <small role="alert">{tr("名称只能包含字母、数字、- 和 _，以字母或数字开头，最多 64 个字符，且不能全为数字")}</small>}
         <small id="terminal-worktree-note">{tr("工作树位于项目的 .claude/worktrees/<名称>，分支为 worktree-<名称>。项目需是 Git 仓库根目录；项目组的附加文件夹仍使用原目录。归档或删除会话不会删除工作树文件或分支。")}</small>
       </>}
-      <button className="primary" disabled={busy || (autoDisabled && account === "auto") || worktreeError}
+      <button className="primary" disabled={busy || !account || (autoDisabled && account === "auto") || worktreeError}
         onClick={() => onSelect("claude", account, handoff, terminalWorktreeRequest(worktree, worktreeName))}>{tr("创建 Claude Code 终端")}</button>
     </div>, document.body);
   }

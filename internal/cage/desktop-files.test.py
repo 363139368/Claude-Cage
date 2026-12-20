@@ -90,12 +90,11 @@ class FileBrokerTests(unittest.TestCase):
             else:
                 self.assertFalse(received.exists())
 
-        def login(accepted=True):
+        def login(accepted=True, url=b"https://claude.ai/login/popup-google-auth"):
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(str(runtime / "account-browser.sock"))
                 listener.listen()
                 listener.settimeout(4)
-                url = b"https://claude.ai/login/popup-google-auth"
                 with subprocess.Popen([sys.executable, str(browser), "--account-id", instance, "--desktop-pid", "1234", "--stdin"], stdin=subprocess.PIPE, stderr=subprocess.PIPE) as child:
                     child.stdin.write(url)
                     child.stdin.close()
@@ -112,6 +111,9 @@ class FileBrokerTests(unittest.TestCase):
             respond(False, root / ("desktop-" + "c" * 24))
             respond(True)
             respond(False)
+            # Desktop rewrites the Code reauthorization page before xdg-open.
+            login(url=b"https://claude.com/cai/login/app-google-auth")
+            respond(True)
             login(accepted=False)
             respond(False)
             login()
