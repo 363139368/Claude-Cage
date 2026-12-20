@@ -1,4 +1,8 @@
 {
+  "账号浏览器": "Biraawsarka koontada",
+  "启动主页": "Bogga bilowga",
+  "关闭对应账号的浏览器和 Desktop 后生效。两种浏览器分别保留登录状态。": "Xir biraawsarka iyo Desktop ee koontadan si isbeddelku u dhaqan galo. Biraawsar walba wuxuu hayaa gelitaankiisa.",
+  "启用 Google Chrome 插件并安装应用后可切换。": "Si aad u beddesho, daar kaabaha Google Chrome oo rakib abka.",
   "已导入 {0} 条本地 Code 会话": "Waxaa la soo geliyay {0} kulan oo Code ah oo maxalli ah",
   "重新打开 Desktop": "Mar kale fur Desktop",
   "带入原 Desktop 的本地 Code 会话": "Soo geli kulammada Code ee maxalliga ah ee Desktop hore",
