@@ -1863,6 +1863,8 @@
   "自动更新间隔": "Intervalle de mise à jour automatique",
   "自动查找这台电脑里已保存的代理配置。导入后由 Cage 独立连接，原软件的配置会保留。": "Recherche automatiquement les configurations de proxy enregistrées sur cet ordinateur. Après l'import, Cage se connecte de façon indépendante ; la configuration du logiciel d'origine est conservée.",
   "自动记录应用故障并脱敏，保留 14 天。每个后台日志上限 40 MiB，环境服务预算 10 MiB。诊断包会同时收集桌面连接与当前环境的记录，最大 96 MiB。采集范围限于故障日志与运行状态。": "Les erreurs de l'application sont enregistrées automatiquement, anonymisées et conservées 14 jours. Chaque journal en arrière-plan est limité à 40 Mio, ceux des services de l'environnement à 10 Mio. Le paquet de diagnostic regroupe les journaux de la connexion de bureau et de l'environnement actuel, 96 Mio au maximum. La collecte se limite aux journaux d'erreurs et à l'état d'exécution.",
+  "默认账号": "Compte par défaut",
+  "选择账号": "Choisir un compte",
   "自动选择账号": "Choisir le compte automatiquement",
   "自备代理订阅、YAML 配置或节点": "Utilisez votre propre abonnement de proxy, configuration YAML ou nœud",
   "自定义": "Personnaliser",

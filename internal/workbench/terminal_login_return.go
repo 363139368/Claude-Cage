@@ -54,7 +54,7 @@ const terminalLoginLifetime = 15 * time.Minute
 
 // Capture the credential baseline while the browser is starting. Manual
 // return still works for printed codes or an unavailable observer.
-func (s *Server) trackTerminalLogin(t *terminalSession, raw string) (string, context.CancelFunc) {
+func (s *Server) trackTerminalLogin(t *terminalSession, raw, guest, account string) (string, context.CancelFunc) {
 	request := randomToken()[:16]
 	epoch, ok := s.account.access()
 	if !ok {
@@ -67,7 +67,7 @@ func (s *Server) trackTerminalLogin(t *terminalSession, raw string) (string, con
 	}
 	t.stopLoginWatch = cancel
 	t.loginReturn = ""
-	guest, account, closed := t.physicalProfile, t.claudeAccountID, t.closed || t.conversationEnded
+	closed := t.closed || t.conversationEnded
 	t.mu.Unlock()
 	if closed {
 		cancel()
@@ -105,6 +105,12 @@ func (s *Server) trackTerminalLogin(t *terminalSession, raw string) (string, con
 		status, err := s.probeCodeLogin(check, guest, account)
 		if err != nil || status.subject() == "" {
 			return
+		}
+		if account != "" {
+			current, err := s.accountForRoute(account)
+			if err != nil || current.subject() != "" && current.subject() != status.subject() {
+				return
+			}
 		}
 		t.mu.Lock()
 		defer t.mu.Unlock()

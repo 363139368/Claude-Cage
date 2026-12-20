@@ -412,9 +412,16 @@ func (m *terminalManager) existingClaudeLogin(id string, login bool) (*terminalS
 	return m.existingProfileLogin(claudeSelection{ID: id}, login)
 }
 func (m *terminalManager) existingProfileLogin(selection claudeSelection, login bool) (*terminalSession, error) {
+	return m.profileLoginExcept(selection, login, nil)
+}
+
+func (m *terminalManager) profileLoginExcept(selection claudeSelection, login bool, origin *terminalSession) (*terminalSession, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, session := range m.sessions {
+		if origin != nil && (session == origin || (session.kind == "shell" || session.kind == "") && selection.ID == "") {
+			continue
+		}
 		sameAccount := session.accountID() == selection.ID
 		if !sameAccount && (selection.GuestID == "" || selection.GuestID != session.physicalProfile) {
 			continue
@@ -760,6 +767,9 @@ func (s *Server) selectTerminalClaudeAccount(command, requested string, login bo
 		}
 		return claudeSelection{}, nil
 	}
+	if !login && requested == "" {
+		return s.cliDefaultAccount(s.lifetimeContext(), workspace)
+	}
 	return s.selectClaudeAccount(requested, login, workspace)
 }
 
@@ -968,6 +978,10 @@ func terminalEnvironment(workspace, terminalID string) string {
 func terminalScript(workspace, kind, command, terminalID string) string {
 	prefix := terminalEnvironment(workspace, terminalID)
 	if kind != "claude" {
+		if terminalID != "" && (kind == "" || kind == "shell") {
+			const profile = "/usr/local/libexec/terminal-tools/profile"
+			return prefix + "bash -c " + shellescape.Quote("if [ -r "+profile+" ]; then exec bash --rcfile "+profile+" -i; fi; exec bash -l")
+		}
 		return prefix + "bash -l"
 	}
 	return prefix + "TERMINAL_COMMAND=" + shellescape.Quote(command) + " bash -lic " + shellescape.Quote("eval \"$TERMINAL_COMMAND\"; unset TERMINAL_COMMAND; exec bash -il")

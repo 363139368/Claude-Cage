@@ -18,11 +18,12 @@ const (
 
 var errAccountBrowserIdentity = errors.New("登录身份与浏览器不匹配，请使用对应账号重新授权。")
 
-// Registry order is the same order the sidebar shows. Closing a window
-// does not change the destination of public links.
+// Untargeted links follow the global account when its browser is available.
+// With no fixed account keep the sidebar order, without invoking scheduling.
 func (s *Server) firstBrowser(list *claudeAccountList) (id string, changed bool, err error) {
+	preferred := list.find(list.DefaultAccount)
 	for _, a := range list.Accounts {
-		if a.BrowserRemoved {
+		if a.BrowserRemoved || preferred != nil && !preferred.BrowserRemoved && a.ID != preferred.ID {
 			continue
 		}
 		if a.hasBrowser() {
@@ -93,6 +94,7 @@ func (s *Server) openBrowserLink(ctx context.Context, link browserLink) ([]byte,
 		link.origin = s.terminals.loginSource(link.Terminal)
 	}
 	account := link.Account
+	var profile string
 	if fromTerminal {
 		s.mu.Lock()
 		ready := s.ready && !s.closing
@@ -103,7 +105,11 @@ func (s *Server) openBrowserLink(ctx context.Context, link browserLink) ([]byte,
 		if link.origin == nil || !link.origin.ownsConversation() {
 			return nil, errors.New("登录终端已关闭，请重新发起登录")
 		}
-		account = link.origin.accountID()
+		var err error
+		account, profile, err = s.terminalLoginOwner(link.origin, link.Account)
+		if err != nil {
+			return nil, err
+		}
 	}
 	a, err := s.browserForLink(account)
 	if err != nil {
@@ -116,7 +122,7 @@ func (s *Server) openBrowserLink(ctx context.Context, link browserLink) ([]byte,
 	var cancel context.CancelFunc
 	if t := link.origin; t != nil && t.kind != "claude-login" {
 		result["terminal_id"] = t.id
-		result["login_request"], cancel = s.trackTerminalLogin(t, link.URL)
+		result["login_request"], cancel = s.trackTerminalLogin(t, link.URL, profile, account)
 	}
 	if err = s.openAccountBrowserPage(ctx, a, link); err != nil {
 		if cancel != nil {
