@@ -45,9 +45,8 @@ type Preferences struct {
 	// default; a stop, disconnect or lock keeps the ended tab listed.
 	AutoDismissHostTerminals bool `json:"auto_dismiss_host_terminals,omitempty"`
 	// EgressInterface is the host NIC the proxy core binds to. Empty means
-	// automatic selection, which remains the default. A name is used exactly:
-	// if that NIC is missing, down, or has no routable IPv4, egress stays
-	// closed instead of switching to another NIC.
+	// automatic selection. Save the picker's selection, which is the
+	// interface name plus a local identity check for tunnels only.
 	EgressInterface string `json:"egress_interface"`
 }
 
