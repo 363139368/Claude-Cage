@@ -798,6 +798,8 @@ button.large {
 .resource-input { position: relative; display: flex; align-items: center; }
 .settings-content .resource-input input { padding-right: 86px; font-variant-numeric: tabular-nums; font-size: 1.1429rem; height: 44px; }
 .resource-input > span { position: absolute; right: 30px; color: var(--muted); font-size: 0.8571rem; pointer-events: none; }
+.resource-settings .resource-warning { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; }
+.resource-warning svg { flex: none; margin-top: 2px; color: var(--warning); }
 .resource-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 20px; }
 .resource-mode { margin-right: auto; color: var(--muted); font-size: 0.8571rem; }
 .resource-actions .text-button { margin: 0; }

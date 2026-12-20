@@ -2261,6 +2261,7 @@
   "默认使用 24 小时制。保存后更新工作台底部时钟，无需重启环境；12 小时制使用 AM/PM 区分上午和下午。": "Se usa el formato de 24 horas de forma predeterminada. Al guardar se actualiza el reloj de la parte inferior del área de trabajo sin reiniciar el entorno; el formato de 12 horas distingue mañana y tarde con AM/PM.",
   "默认使用 cage，也可填写云端程序的绝对路径。": "De forma predeterminada se usa cage; también puede indicar la ruta absoluta del programa en la nube.",
   "环境启动时确定自动内存上限，Windows 会为主机预留可用内存。CPU 按实际任务使用。": "El límite automático de memoria se calcula al iniciar el entorno. En Windows se reserva parte de la memoria disponible para el sistema anfitrión. La CPU se usa según las tareas reales.",
+  "CPU 或内存上限超过主机总量的一半，可能导致主机卡顿或环境启动失败。": "El límite de CPU o memoria supera la mitad de la capacidad del equipo anfitrión. Esto puede ralentizar el equipo o impedir que se inicie el entorno.",
   "默认使用云端账户的 ~/.claude-cage/config.json": "De forma predeterminada se usa ~/.claude-cage/config.json de la cuenta en la nube",
   "默认文件夹用于关联会话历史，需保留": "La carpeta predeterminada se usa para asociar el historial de sesiones y debe conservarse",
   "默认文件夹用于关联会话历史，需保留。解绑前请关闭项目的终端、运行中会话和编辑器。": "La carpeta predeterminada se usa para asociar el historial de sesiones y debe conservarse. Antes de desvincular, cierre las terminales, sesiones en ejecución y editores del proyecto.",
