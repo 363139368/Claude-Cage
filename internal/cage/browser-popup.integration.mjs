@@ -78,6 +78,7 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
     { url: "https://claude.com/cai/oauth/authorize?state=fixture", terminal: "b".repeat(32) },
   ];
   for (const request of requests) await call("new", request);
+  const received = [];
   let pending = "";
   for await (const chunk of stream.body.pipeThrough(new TextDecoderStream())) {
     const events = (pending + chunk).split("\n\n");
@@ -86,12 +87,13 @@ test("Linux forwards web links once and keeps the popup and its opener out of th
       if (!event.startsWith("event: browser-link\ndata: ")) continue;
       const handle = JSON.parse(event.split("data: ")[1]);
       assert.deepEqual(Object.keys(handle), ["id"]);
-      assert.deepEqual(await call("take-link", handle), requests.shift());
+      received.push(await call("take-link", handle));
       await assert.rejects(call("take-link", handle), /Expired link/);
     }
-    if (!requests.length) break;
+    if (received.length >= requests.length) break;
   }
-  assert.equal(requests.length, 0, "missing browser link");
+  assert.deepEqual(received, requests);
+  const [link] = received;
   assert.equal(visits, 0, "the editor must not open the homepage or consume the link");
 
   // Use a separate, disposable Firefox profile for the receiver. Only the
