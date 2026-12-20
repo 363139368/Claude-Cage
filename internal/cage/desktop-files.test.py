@@ -99,7 +99,10 @@ class FileBrokerTests(unittest.TestCase):
                     child.stdin.write(url)
                     child.stdin.close()
                     with listener.accept()[0] as conn:
-                        self.assertEqual(conn.recv(8192), url)
+                        # Like the browser, wait for the sender's SHUT_WR before replying.
+                        conn.settimeout(4)
+                        with conn.makefile("rb") as incoming:
+                            self.assertEqual(incoming.read(8192), url)
                         conn.sendall(b"1" if accepted else b"0")
                     self.assertEqual(child.wait(timeout=5) == 0, accepted)
             (runtime / "account-browser.sock").unlink()
