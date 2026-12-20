@@ -2,6 +2,7 @@ package managedproxy
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net"
 	"strings"
@@ -47,19 +48,23 @@ func darwinTunnelIdentity(index int) string {
 	if err != nil {
 		return ""
 	}
-	messages, err := syscall.ParseRoutingMessage(data)
-	if err != nil {
+	return darwinTunnelIdentityFromRIB(data, index)
+}
+
+func darwinTunnelIdentityFromRIB(data []byte, index int) string {
+	// An index-specific NET_RT_IFLIST starts with the link header. Decode
+	// just that header. Following address records may only be aligned to
+	// four bytes and cannot safely be cast to Go routing message structs.
+	var link syscall.IfMsghdr
+	n, err := binary.Decode(data, binary.NativeEndian, &link)
+	if err != nil || int(link.Msglen) < n || int(link.Msglen) > len(data) ||
+		link.Version != syscall.RTM_VERSION || link.Type != syscall.RTM_IFINFO ||
+		int(link.Index) != index || link.Flags&syscall.IFF_POINTOPOINT == 0 {
 		return ""
 	}
-	for _, msg := range messages {
-		link, ok := msg.(*syscall.InterfaceMessage)
-		if !ok || int(link.Header.Index) != index || link.Header.Flags&syscall.IFF_POINTOPOINT == 0 {
-			continue
-		}
-		changed := link.Header.Data.Lastchange
-		if changed.Sec > 0 {
-			return fmt.Sprintf("%d-%d-%d", index, changed.Sec, changed.Usec)
-		}
+	changed := link.Data.Lastchange
+	if changed.Sec <= 0 {
+		return ""
 	}
-	return ""
+	return fmt.Sprintf("%d-%d-%d", index, changed.Sec, changed.Usec)
 }
