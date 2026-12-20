@@ -457,6 +457,7 @@ function App() {
   const loginAccount = useRef("");
   const accountBrowserLogin = useRef("");
   const loginReturn = useRef(null);
+  const [terminalReturn, setTerminalReturn] = useState(null);
   const tabsBeforeLogin = useRef("");
   const [backgroundBrowsers, setBackgroundBrowsers] = useState([]);
   const [enrollmentID, setEnrollmentID] = useState("");
@@ -825,11 +826,29 @@ function App() {
   const showBrowserLink = async (path, body) => {
     setTailnetLogin(null);
     const result = await action(path, body);
-    if (!result?.desktop_instance_id) return;
+    if (result?.desktop_instance_id) return focusBrowserLink(result);
+  };
+  const focusBrowserLink = async result => {
     const desktops = notificationViewRef.current.accountDesktops;
     const catalog = await desktops.refresh(true);
     const entry = catalog?.instances?.find(item => item.id === result.desktop_instance_id && item.browser_profile);
-    if (entry && await desktops.act(entry, "focus")) return entry;
+    const view = notificationViewRef.current;
+    const source = result.login_request && view.tabs.find(tab => tab.sessionId === result.terminal_id);
+    // A delayed browser startup must not pull a different session into this login.
+    if (source && view.terminalReturn?.session === source.sessionId && view.terminalReturn.id === entry?.id) {
+      // BROWSER and xdg-open may both deliver the same authorization.
+      setTerminalReturn({ ...view.terminalReturn, request: result.login_request });
+      return entry;
+    }
+    if (result.login_request && (!source || source.closed || source.paused || view.layout.active !== source.id ||
+        view.desktopOpen || view.managementPage || view.showHome || view.settingsOpen || view.dialog || view.safetyOpen)) return;
+    if (entry && await desktops.act(entry, "focus")) {
+      if (source) {
+        setTerminalReturn({ id: entry.id, session: source.sessionId, generation: source.generation,
+          browserGeneration: entry.generation, origin: "terminal", request: result.login_request });
+      }
+      return entry;
+    }
     notify("浏览器未能打开页面，请确认配置已打开。");
   };
   const openBrowserPage = url => showBrowserLink("/browser/new", { url });
@@ -861,12 +880,7 @@ function App() {
     if (result) showBrowserResult(result);
   };
   const showLoginTab = async (result) => {
-    if (result.desktop_instance_id) {
-      const catalog = await accountDesktops.refresh(true);
-      const entry = catalog?.instances?.find(item => item.id === result.desktop_instance_id);
-      if (entry) await accountDesktops.act(entry, "focus");
-      return;
-    }
+    if (result.desktop_instance_id) return focusBrowserLink(result);
     showBrowserResult({
       id: result.id, kind: "web", login: true, incognito: Boolean(result.incognito), title: "账号授权",
     });
@@ -1288,7 +1302,7 @@ function App() {
           setBrowser((previous) => (sameState(previous, b) ? previous : b));
           const view = notificationViewRef.current;
           // Reconnect to an already open authorization after a UI reload.
-          if (!loginReturn.current && view.desktopOpen && view.activeDesktopID) {
+          if (!loginReturn.current && !view.terminalReturn && view.desktopOpen && view.activeDesktopID) {
             const current = t.find(item => item.kind === "claude-login" && !item.closed &&
               item.browser_instance_id === view.activeDesktopID);
             if (current) loginReturn.current = {
@@ -1296,14 +1310,18 @@ function App() {
               origin: current.background_login ? "accounts" : "terminal",
             };
           }
-          if (loginReturn.current) {
-            const destination = loginDestination(loginReturn.current, t, view);
-            if (destination !== null) loginReturn.current = null;
+          const pending = view.terminalReturn || loginReturn.current;
+          if (pending) {
+            const destination = loginDestination(pending, t, view);
+            if (destination !== null) {
+              if (pending.request) setTerminalReturn(null);
+              else loginReturn.current = null;
+            }
             if (destination === "claude-accounts") {
               setDesktopOpen(false);
               setManagementPage(destination);
             } else if (destination) {
-              void view.select(destination);
+              view.returnToTerminal(destination);
             }
           }
           const logins = t.filter(item => item.background_login);
@@ -1442,7 +1460,33 @@ function App() {
   if (!notificationDedupRef.current) notificationDedupRef.current = createNotificationDeduplicator();
   const desktopUpdatePromptingRef = useRef(false);
   const notificationViewRef = useRef({});
+  const returnToTerminal = id => {
+    setTerminalReturn(null);
+    if (!tabs.some(tab => tab.id === id)) return;
+    void select(id);
+    // A toolbar click keeps focus on the browser until React reveals xterm.
+    requestAnimationFrame(() => {
+      if (activeRef.current === id && !notificationViewRef.current.desktopOpen)
+        terminalControls.current.get(id)?.focus();
+    });
+  };
+  const returnPane = accountDesktops.panes.find(pane => pane.id === terminalReturn?.id);
+  const inLoginBrowser = terminalReturn && desktopOpen && !settingsOpen && !managementPage &&
+    tabs.some(tab => tab.sessionId === terminalReturn.session && tab.generation === terminalReturn.generation && !tab.closed && !tab.paused) &&
+    !showHome && !dialog && !safetyOpen && status?.ready && activeDesktopID === terminalReturn.id &&
+    returnPane && returnPane.generation === terminalReturn.browserGeneration;
+  useEffect(() => {
+    if (!terminalReturn) return;
+    if (!inLoginBrowser) {
+      setTerminalReturn(null);
+      return;
+    }
+    const timer = setTimeout(() => setTerminalReturn(null), 15 * 60 * 1000);
+    return () => clearTimeout(timer);
+  }, [terminalReturn, inLoginBrowser]);
   notificationViewRef.current = {
+    terminalReturn: inLoginBrowser ? terminalReturn : null,
+    returnToTerminal,
     activeDesktopID,
     settingsOpen,
     managementPage,
@@ -2116,6 +2160,8 @@ function App() {
     reusable(item) && recent.includes(browserDisplayKey(item)) && (desktopOpen ? item.id !== single.id : item.id === single.id));
   const retainBrowser = canRetain && ordinaryBrowser && (!desktopOpen || recent.includes("web"));
   const enrollmentWindow = loginWindows.find(entry => entry.account_id === enrollmentAccountID);
+  const returnTab = inLoginBrowser ? "terminal:" + terminalReturn.session :
+    tabs.find(tab => tab.terminalKind === "claude-login" && !tab.closed && tab.browser_instance_id === activeDesktopID)?.id;
   const browserHeader = tab => <BrowserHeader vault={passwordVault} onManageVault={() => openSettings("vault")} tab={tab} tabs={paneTabs(tab)} metadata={metadata}
     loginReturn={<LoginReturn key={tab.id + ":" + tab.document} tab={tab} windows={loginWindows}
       tabs={browserTabs} select={select} focus={entry => accountDesktops.act(entry, "focus")} />}
@@ -2492,6 +2538,11 @@ function App() {
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
               model={accountDesktops}
+              terminalReturn={returnTab ? {
+                id: activeDesktopID,
+                onReturn: () => returnToTerminal(returnTab),
+                onLeave: () => setTerminalReturn(null),
+              } : null}
               browserHome={settings?.browser_home_url}
               ready={Boolean(status.ready)}
               visible={desktopOpen && !settingsOpen && !managementPage}

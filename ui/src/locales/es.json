@@ -1467,6 +1467,7 @@
   "正在确认环境已停止…": "Confirmando que el entorno se ha detenido…",
   "正在移除项目…": "Quitando el proyecto…",
   "打开授权终端": "Abrir el terminal de autorización",
+  "返回原终端": "Volver al terminal",
   "返回 Code 授权页": "Volver a la página de autorización de Code",
   "本次登录未完成。": "No se completó el inicio de sesión.",
   "未能确认 Claude 登录状态，请重新检查账号": "No se pudo confirmar el inicio de sesión en Claude. Vuelve a comprobar la cuenta.",
