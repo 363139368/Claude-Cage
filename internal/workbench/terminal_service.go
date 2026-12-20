@@ -34,7 +34,8 @@ var (
 // true the ended session is removed instead of staying listed.
 type terminalRequest struct {
 	browserInstanceID string
-	programStatusID   string
+	sessionEnvID      string
+	observeProgram    bool
 	controlapi.TerminalRequest
 	loginDraft     *claudeSelection
 	afterLogin     *terminalSession
@@ -89,7 +90,10 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 		title = "Claude 账号登录"
 	}
 	session := newTerminalSession(file)
-	session.programStatus.id = input.programStatusID
+	session.envID = input.sessionEnvID
+	if input.observeProgram {
+		session.programStatus.id = session.envID
+	}
 	session.hostInput = input.hostInput
 	session.hostStarted = input.hostInput
 	session.creationOrder = m.sequence
@@ -623,10 +627,11 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			launchCommand += " --add-dir " + shellescape.Quote(directory)
 		}
 	}
-	if input.Kind != "claude-login" && s.supportsAgentAwake() {
-		input.programStatusID = randomToken()[:32]
+	if input.Kind != "claude-login" {
+		input.observeProgram = s.supportsAgentAwake()
+		input.sessionEnvID = randomToken()[:32]
 	}
-	script := terminalScript(guestPath(workspace), input.Kind, launchCommand, input.programStatusID)
+	script := terminalScript(guestPath(workspace), input.Kind, launchCommand, input.sessionEnvID)
 	var selection claudeSelection
 	var finished func(*terminalSession)
 	if managed {
@@ -665,7 +670,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			if !login && selection.Subject == "" {
 				return nil, errors.New("Claude 账号状态已变化，请重试")
 			}
-			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.programStatusID)
+			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, login, input.sessionEnvID)
 			if login {
 				if s.accountDesktopsSupported() {
 					a, err := s.prepareAccountBrowser(selection.ID, selection.GuestID)
@@ -690,7 +695,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	}
 	var conversation *mobileRecord
 	if input.Kind == "claude" && sharedCLILauncher(command) {
-		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.programStatusID, worktree)
+		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.sessionEnvID, worktree)
 		if err != nil {
 			return nil, err
 		}
