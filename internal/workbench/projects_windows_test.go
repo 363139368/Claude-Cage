@@ -36,12 +36,28 @@ func TestWindowsSharedProjectRootCanBeRemovedOrMoved(t *testing.T) {
 				}
 				windows.CloseHandle(h)
 			}
+			note := filepath.Join(project, "note.txt")
+			if err := os.WriteFile(note, []byte("original"), 0600); err != nil {
+				t.Fatal(err)
+			}
 			if operation == "remove" {
-				if err := os.Remove(project); err != nil {
+				// CI supplies a second drive. Keep all writes in our own new folder.
+				dest, err := os.MkdirTemp(os.Getenv("CAGE_TEST_STORAGE_VOLUME"), "project-copy-*")
+				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { os.RemoveAll(dest) })
+				if err := os.CopyFS(dest, os.DirFS(project)); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.RemoveAll(project); err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(filepath.Join(dest, "note.txt")); err != nil || string(data) != "original" {
+					t.Fatalf("unshared copy changed: %q, %v", data, err)
+				}
 			} else {
-				moved := filepath.Join(parent, "renamed")
+				moved := filepath.Join(t.TempDir(), "renamed")
 				if err := os.Rename(project, moved); err != nil {
 					t.Fatal(err)
 				}
@@ -49,14 +65,16 @@ func TestWindowsSharedProjectRootCanBeRemovedOrMoved(t *testing.T) {
 					t.Fatal(err)
 				}
 				// An old grant must not follow a rename or adopt a replacement.
-				for _, dir := range []string{moved, project} {
-					if err := os.WriteFile(filepath.Join(dir, "note.txt"), []byte("new"), 0600); err != nil {
-						t.Fatal(err)
-					}
+				if err := os.WriteFile(note, []byte("replacement"), 0600); err != nil {
+					t.Fatal(err)
 				}
-				if f, err := inner.Open(filepath.Join(project, "note.txt")); err == nil {
+				if f, err := inner.Open(note); err == nil {
 					f.Close()
 					t.Fatal("old share still reads a moved or replaced directory")
+				}
+				if f, err := inner.Create(filepath.Join(project, "unexpected")); err == nil {
+					f.Close()
+					t.Fatal("old share still writes to a moved or replaced directory")
 				}
 			}
 			select {

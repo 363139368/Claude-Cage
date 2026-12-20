@@ -5,7 +5,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"io"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -67,19 +66,29 @@ func TestProjectSelectionKeepsOneVMAndExistingSessionsOffline(t *testing.T) {
 
 func startTestProjectShare(t *testing.T, root string) (*sftp.Client, <-chan struct{}) {
 	t.Helper()
-	server, conn := net.Pipe()
+	output, requests, err := projectOutputPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replies, input, err := os.Pipe()
+	if err != nil {
+		output.Close()
+		requests.Close()
+		t.Fatal(err)
+	}
+	server := projectTransport{output, input}
+	t.Cleanup(func() { requests.Close(); replies.Close() })
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer server.Close()
 		_ = reversesshfs.ServeConfined(server, root, false, nil)
 	}()
-	client, err := sftp.NewClientPipe(conn, conn)
+	client, err := sftp.NewClientPipe(replies, requests)
 	if err != nil {
-		_ = conn.Close()
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = client.Close(); _ = conn.Close(); <-done })
+	t.Cleanup(func() { _ = client.Close(); <-done })
 	return client, done
 }
 
