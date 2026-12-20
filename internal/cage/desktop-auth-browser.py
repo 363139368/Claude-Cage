@@ -65,6 +65,7 @@ def firefox_profile():
 
 
 STYLESHEET = 'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+CRASH_RESTORE = "browser.sessionstore.resume_from_crash"
 
 # Only for upgrading profiles. Firefox copies user.js entries to prefs.js.
 # Match the former values, never erase a preference by name alone.
@@ -74,7 +75,7 @@ OLD_STARTUP = {
     "browser.startup.homepage_override.mstone": "ignore",
     "browser.startup.page": 0,
     "browser.startup.couldRestoreSession.count": -1,
-    "browser.sessionstore.resume_from_crash": False,
+    CRASH_RESTORE: False,
     "network.trr.mode": 5,
     "network.http.http3.enable": False,
     "media.peerconnection.enabled": False,
@@ -110,7 +111,7 @@ OLD_AUTOMATION = {
     "browser.safebrowsing.malware.enabled": False,
     "browser.safebrowsing.phishing.enabled": False,
     "browser.search.update": False,
-    "browser.sessionstore.resume_from_crash": False,
+    CRASH_RESTORE: False,
     "browser.shell.checkDefaultBrowser": False,
     "browser.startup.couldRestoreSession.count": -1,
     "browser.startup.homepage_override.mstone": "ignore",
@@ -258,10 +259,17 @@ def prepare_profile(profile, tabs=False):
                                        if line.strip() not in obsolete])
 
     lines = [line for line in original.splitlines(keepends=True) if line.strip() not in legacy]
-    if needs_style:
+    # Firefox defers interrupted sessions for manual restore instead of
+    # opening a recovery tab alongside the homepage. Keep explicit choices.
+    defer_restore = tabs and not any(
+        line.strip().startswith(f'user_pref("{CRASH_RESTORE}",') for line in lines)
+    if needs_style or defer_restore:
         if lines and not lines[-1].endswith("\n"):
             lines.append("\n")
-        lines.append(STYLESHEET + "\n")
+        if needs_style:
+            lines.append(STYLESHEET + "\n")
+        if defer_restore:
+            lines.append(f'user_pref("{CRASH_RESTORE}", false);\n')
     replace_prefs(startup, original, lines)
 
 
