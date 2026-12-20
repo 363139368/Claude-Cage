@@ -1829,12 +1829,6 @@ svg {
   margin: 5px 8px;
   background: var(--line-subtle);
 }
-.workspace-sidebar:has(.account-menu) .sidebar-navigation {
-  overflow-y: auto;
-}
-.workspace-sidebar:has(.account-menu) .sidebar-scroll {
-  min-height: 4rem;
-}
 .sidebar-link {
   position: relative;
   width: 100%;
@@ -2214,7 +2208,8 @@ svg {
 .sidebar-action-menu {
   position: fixed;
   right: auto;
-  min-width: 176px;
+  min-width: 0;
+  width: min(176px, 100vw - 16px);
   max-height: calc(100vh - 16px);
   overflow-y: auto;
   z-index: 40;
@@ -2405,11 +2400,13 @@ svg {
 }
 .workspace-tab-menu {
   position: fixed;
+  overflow-y: auto;
   left: 24px;
   top: auto;
   margin-top: 0;
   right: auto;
-  min-width: 210px;
+  min-width: 0;
+  width: min(176px, 100vw - 16px);
   background: var(--paper);
   box-shadow: var(--shadow-md);
 }

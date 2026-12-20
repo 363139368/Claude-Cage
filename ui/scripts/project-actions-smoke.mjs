@@ -45,8 +45,8 @@ try {
         await menu.waitFor();
         const box = await menu.boundingBox();
         const anchor = await trigger.boundingBox();
-        assert.ok(box.width <= 168 && Math.abs(box.x + box.width - anchor.x - anchor.width) < 3,
-          "compact menu must align with the right edge of its trigger");
+        assert.ok(box.width <= 168 && Math.abs(box.x - anchor.x - anchor.width / 2) < 3 && box.y >= anchor.y + anchor.height - 1,
+          "compact menu must open below and to the right of the click");
       };
       await checkMenu(actionMenu, more);
       await actionMenu.getByRole("menuitem", { name: "打开文件", exact: true }).click();

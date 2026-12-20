@@ -1,6 +1,7 @@
+import { menuAnchor, placeMenu } from "./anchored-menu.mjs";
 import { shortcut } from "./platform.mjs";
 import { rememberDragRelease, reorderedTap } from "./reordered-tap.mjs";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   FileCode2,
@@ -230,13 +231,12 @@ export function WorkspaceTabs({
       return;
     }
     trigger.current = event.currentTarget;
-    const rect = event.currentTarget.getBoundingClientRect();
-    setMenu({
-      tab,
-      left: Math.max(8, Math.min(rect.left, window.innerWidth - 224)),
-      top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 152)),
-    });
+    setMenu({ tab, ...menuAnchor(event) });
   };
+  const actionMenu = useRef(null);
+  useLayoutEffect(() => {
+    if (menu) placeMenu(actionMenu.current, menu);
+  }, [menu]);
   useEffect(() => {
     if (horizontal) return;
     list.current
@@ -266,7 +266,7 @@ export function WorkspaceTabs({
   }, [menu, allOpen]);
   const actions = menu && (
     <div className="menu workspace-tab-menu"
-      style={{ top: menu.top, left: menu.left }}
+      ref={actionMenu}
       role="menu" aria-label={tr("标签操作")}>
               <button
                 role="menuitem"
