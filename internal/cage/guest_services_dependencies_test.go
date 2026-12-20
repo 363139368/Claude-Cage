@@ -37,8 +37,7 @@ func TestGuestServicesInstallAccountBrowserKeyringTools(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			bin := t.TempDir()
 			tools := map[string]string{
-				// Drops `env NAME=value…` and runs the command.
-				"sudo":    `shift; while case "$1" in *=*) true ;; *) false ;; esac; do shift; done; exec "$@"`,
+				"sudo":    `shift; exec /usr/bin/env "$@"`,
 				"apt-get": `printf '%s\n' "$*" > "$FIXTURE/apt"`,
 			}
 			for _, name := range []string{"ip", "iptables", "Xtigervnc", "openbox", "xrandr", "xprop", "xdotool", "ibus-daemon", "python3", "gnome-keyring-daemon", "gdbus"} {
