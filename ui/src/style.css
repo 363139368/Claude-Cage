@@ -2376,7 +2376,7 @@ svg {
   pointer-events: auto;
   opacity: 1;
 }
-.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) > button > :is(small, .tab-pin, .session-activity) {
+.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) > button > :is(small, .tab-pin, button:not([aria-busy="true"]) > .session-activity) {
   display: none;
 }
 .terminal-row-actions > button {
