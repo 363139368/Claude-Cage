@@ -2282,7 +2282,7 @@ svg {
   transition: background-color var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
 }
 .sidebar-tab > :is(button[role="tab"], .sidebar-session) {
-  min-height: 38px;
+  min-height: 40px;
 }
 .sidebar-tab:hover {
   background: var(--hover);
@@ -2363,28 +2363,26 @@ svg {
   transform: translateY(-50%) translateX(4px);
   transition: opacity 140ms ease, transform 140ms ease;
 }
-/* Keep the focusable ownership hint reachable while row actions are visible. */
-.sidebar-tab.session-occupied > .terminal-row-actions {
-  inset-inline-end: calc(var(--session-owner-size) + 7px);
-}
-.sidebar-tab.active .terminal-row-actions {
-  background: linear-gradient(90deg, transparent, var(--selected) 16px);
-}
 :dir(rtl) .terminal-row-actions {
   background: linear-gradient(270deg, transparent, var(--hover) 16px);
 }
-:dir(rtl) .sidebar-tab.active .terminal-row-actions {
-  background: linear-gradient(270deg, transparent, var(--selected) 16px);
+.sidebar-tab > .terminal-row-actions {
+  display: none;
+  position: static;
+  flex: none;
+  margin-inline-end: 4px;
+  padding: 0;
+  background: none;
+  transform: none;
 }
-.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) .terminal-row-actions {
+.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) > .terminal-row-actions {
+  display: flex;
   visibility: visible;
   pointer-events: auto;
   opacity: 1;
-  transform: translateY(-50%);
 }
-.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) :is(.tab-pin, .session-activity) {
-  opacity: 0;
-  pointer-events: none;
+.sidebar-tab:is(:hover, :focus-within, :has([aria-expanded="true"])) > button > :is(small, .tab-pin, .session-activity) {
+  display: none;
 }
 .terminal-row-actions > button {
   flex: 0 0 auto;
@@ -2466,15 +2464,26 @@ svg {
   cursor: progress;
 }
 .terminal-create-menu {
-  position: static;
-  width: min(100%, 184px);
-  min-width: 0;
-  margin: 3px 0;
-  box-shadow: none;
+  position: fixed;
+  right: auto;
+  overflow-y: auto;
+  z-index: 40;
+  box-shadow: var(--shadow-md);
 }
+#project-action-menu, .menu.terminal-create-menu {
+  min-width: 0;
+  width: min(152px, 100vw - 16px);
+}
+#project-action-menu button, .menu.terminal-create-menu button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  gap: 8px;
+}
+#project-action-menu svg { flex: none; }
 .terminal-create-form {
   display: grid;
-  width: min(100%, 272px);
+  width: min(272px, 100vw - 16px);
   gap: 10px;
   padding: 10px;
   border: 1px solid var(--line);
@@ -2495,14 +2504,8 @@ svg {
 }
 .terminal-create-form > small {color:var(--muted);}
 .terminal-create-form > small[role="alert"] {color:var(--danger);}
-.sidebar-project > .terminal-create-menu,
-.chrome > .terminal-create-menu { margin-inline-start: auto; }
-.terminal-create-menu button {
-  gap: 10px;
-  white-space: nowrap;
-}
-.terminal-create-menu button:hover,
-.terminal-create-menu button:focus-visible {
+.menu.terminal-create-menu button:hover,
+.menu.terminal-create-menu button:focus-visible {
   background: var(--hover);
 }
 .terminal-create-menu svg {

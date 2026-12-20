@@ -1,3 +1,4 @@
+import { placeMenu } from "./anchored-menu.mjs";
 import { accountBrowsers } from "./account-desktop-state.mjs";
 import { desktopTitle } from "./account-desktop-state.mjs";
 import { networkLabel } from "./safety-state.mjs";
@@ -45,12 +46,6 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
   const node = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const [position, setPosition] = useState(() => ({
-    left: menu.point?.x ?? 8,
-    top: menu.point?.y ?? 8,
-    ready: false,
-  }));
-
   useLayoutEffect(() => {
     const element = node.current;
     const anchor = menu.anchor;
@@ -58,30 +53,8 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
       closeRef.current();
       return;
     }
-    const bounds = menu.bounds?.getBoundingClientRect();
-    if (bounds) {
-      element.style.width = Math.min(bounds.width, window.innerWidth - 16) + "px";
-      element.style.minWidth = "0";
-      const row = anchor.closest(".account-desktop-row").getBoundingClientRect();
-      element.style.maxHeight = Math.max(row.top - 12, window.innerHeight - row.bottom - 12) + "px";
-    }
-    const rect = element.getBoundingClientRect();
-    const width = rect.width || 184;
-    const height = rect.height || 210;
-    const clamp = (value, min, max) => Math.max(min, Math.min(value, Math.max(min, max)));
-    let left;
-    let top;
-    if (menu.point) {
-      left = clamp(menu.point.x, 8, window.innerWidth - width - 8);
-      top = clamp(menu.point.y, 8, window.innerHeight - height - 8);
-    } else {
-      const box = (bounds ? anchor.closest(".account-desktop-row") : anchor).getBoundingClientRect();
-      left = clamp(bounds ? bounds.left : box.right - width, 8, window.innerWidth - width - 8);
-      top = box.bottom + 4 + height <= window.innerHeight - 8
-        ? box.bottom + 4
-        : Math.max(8, box.top - height - 4);
-    }
-    setPosition({ left, top, ready: true });
+    placeMenu(element, menu);
+    element.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
     const dismiss = (restoreFocus = false) => {
       if (restoreFocus && anchor.isConnected) anchor.focus();
       closeRef.current();
@@ -125,11 +98,6 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
     };
   }, [menu]);
 
-  // A hidden menu cannot take focus, so wait until the position is applied.
-  useEffect(() => {
-    if (position.ready) node.current?.querySelector("button:not(:disabled)")?.focus();
-  }, [position.ready, menu]);
-
   return createPortal(
     <div
       ref={node}
@@ -138,11 +106,6 @@ function SidebarActionMenu({ id, menu, label, onClose, children }) {
       role="menu"
       aria-label={label}
       onClick={event => { if (event.target.closest('[role="menuitem"]')) onClose(); }}
-      style={{
-        left: position.left,
-        top: position.top,
-        visibility: position.ready ? "visible" : "hidden",
-      }}
     >
       {children}
     </div>,
@@ -707,10 +670,6 @@ export function WorkspaceSidebar({
                   disabled={!running || busy}
                   onClick={(event) => {
                     setProjectMenu(null);
-                    setCollapsed((previous) => ({
-                      ...previous,
-                      [path]: false,
-                    }));
                     onNewTerminal(path, event.currentTarget);
                   }}
                 >

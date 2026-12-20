@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { placeMenu } from "./anchored-menu.mjs";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TerminalSquare } from "lucide-react";
 import { AgentIcon } from "./agent-icon";
@@ -37,7 +39,16 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     }
     anchor.setAttribute("aria-expanded", "true");
     anchor.setAttribute("aria-controls", "terminal-create-menu");
-    node.querySelector("button:not(:disabled)")?.focus();
+    const place = () => placeMenu(node, choice);
+    place();
+    node.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(place);
+    observer.observe(node);
+    const scroll = event => {
+      if (!node.contains(event.target) && !inSelectPopup(node, event.target)) place();
+    };
+    window.addEventListener("resize", place);
+    document.addEventListener("scroll", scroll, true);
     const dismiss = (restoreFocus = false) => {
       if (restoreFocus) anchor.focus();
       close.current();
@@ -67,6 +78,9 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     document.addEventListener("keydown", keydown);
     document.addEventListener("cage-close-modal", closeCommand);
     return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+      document.removeEventListener("scroll", scroll, true);
       anchor.setAttribute("aria-expanded", "false");
       anchor.removeAttribute("aria-controls");
       document.removeEventListener("click", outside, true);
@@ -115,7 +129,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     const handoffNote = account === "login" ? "登录后按该账号的接续分组查找备用账号。"
       : hasBackup ? "使用同一接续分组内的可用账号。"
       : "目前没有同组备用账号。在账号管理中设置接续分组并启用备用账号后生效。";
-    return <div ref={menu} id="terminal-create-menu" className="terminal-create-menu terminal-create-form"
+    return createPortal(<div ref={menu} id="terminal-create-menu" className="terminal-create-menu terminal-create-form"
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
         <InlineSelect aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
@@ -142,9 +156,9 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       </>}
       <button className="primary" disabled={busy || (autoDisabled && account === "auto") || worktreeError}
         onClick={() => onSelect("claude", account, handoff, terminalWorktreeRequest(worktree, worktreeName))}>{tr("创建 Claude Code 终端")}</button>
-    </div>;
+    </div>, document.body);
   }
-  return (
+  return createPortal(
     <div ref={menu} id="terminal-create-menu" className="menu terminal-create-menu" role="menu" aria-label={choice.split?.side === "right" ? tr("向右拆分") : choice.split?.side === "bottom" ? tr("向下拆分") : tr("新建终端")}
       aria-describedby={atLimit ? "terminal-limit-note" : undefined}>
       {atLimit && <p id="terminal-limit-note" className="terminal-limit-note">
@@ -156,6 +170,6 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       <button role="menuitem" disabled={busy || atLimit} onClick={configureCode}>
         <AgentIcon />{tr("Claude 终端")}
       </button>
-    </div>
+    </div>, document.body,
   );
 }
