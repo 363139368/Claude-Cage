@@ -256,7 +256,16 @@ Windows 主机只选择带可用 IPv4 和默认路由的硬件网卡；VPN、TUN
 
 如果所选代理出口会在安装或工具下载阶段中断 `curl` 的 TLS 1.3 握手，可在“设置 → 网络与代理”中显式开启“安装与工具下载兼容模式（限制 curl 最高使用 TLS 1.2）”。该开关默认关闭，仅作用于环境安装、工具更新和组件下载时的临时 `curl` 调用，不影响 APT 下载以及正常浏览、对话和 API 连接。
 
-出口位置默认只查询 ipwho.is、IP.SB、ipwhois.app、GeoJS 和 ipapi.co 五家服务。若它们经你的节点都不可用，可在“设置 → 网络与代理”中显式开启“出口位置查询备用服务 ipinfo.io”。该开关默认关闭，与安装兼容模式互相独立；开启后，仅在五家都失败时，经所选节点向第三方 ipinfo.io 发送已测得的出口 IP（请求 `https://ipinfo.io/<出口IP>/json`，不带账户、Cookie 或项目标识），换取国家或地区与时区。它的结果只用于国家级判断：州、省和城市留空，不会据此绑定或判定州、省、城市范围，这类规则在只有 ipinfo.io 结果时仍保持外网关闭。账号专用节点的出口核对也遵循同一开关。
+出口位置默认依次查询 ipwho.is、IP.SB、ipwhois.app、GeoJS 和 ipapi.co。如果已测得出口 IP，但这些服务经常查不到位置，可在「设置 → 网络与代理 → 加密 DNS」里分别开启备用服务。两个开关默认都关闭。已开启 ipinfo.io 的用户也需要单独开启 IP2Location.io。
+
+五家默认服务都失败后，Cage 仅通过所选代理向已开启的备用服务发送测得的出口 IP。两家都开启时先查 ipinfo.io，成功后就停止。请求不附带账号、Cookie 或项目标识，也不会改用本机直连。
+
+- ipinfo.io 通过 `https://ipinfo.io/<出口IP>/json` 查询国家或地区及时区。
+- IP2Location.io 通过 `https://api.ip2location.io/?ip=<出口IP>` 查询国家或地区。服务返回的时差无法确定具体时区，即使开启了跟随出口时区，也会保留当前设置。
+
+备用结果只用于国家或地区判断。若出口规则限定了州、省或城市，只有备用结果时仍会保持外网关闭。
+
+Cage uses IP2Location.io [IP geolocation](https://www.ip2location.io) web service.
 
 节点域名的启动解析属于准备通信，与环境业务 DNS 分开。Cage 不修改主机系统代理或 TUN，也不改变本机其他代理软件的节点。
 

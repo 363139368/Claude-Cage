@@ -40,6 +40,9 @@ type Preferences struct {
 	// after the five default location providers all fail. Off by default; its
 	// answer counts at country level only.
 	LocationIPInfoFallback bool `json:"location_ipinfo_fallback,omitempty"`
+	// The IP2Location service requires separate opt-in, even if ipinfo.io
+	// was already enabled. It does not supply a usable time zone.
+	LocationIP2LocationFallback bool `json:"location_ip2location_fallback,omitempty"`
 	// AutoDismissHostTerminals closes the workbench tab of a Claude terminal
 	// started from a host terminal once its process exits normally. Off by
 	// default; a stop, disconnect or lock keeps the ended tab listed.
