@@ -19,6 +19,7 @@ import {
   restoreChainRoute,
   sanitizeRelayHopAfterExitChange,
   savedHopsFromProxy,
+  routeWithImportedExit,
   serializeHopsForAPI,
   singleHopFromRoute,
   sourceUsableRelayCount,
@@ -26,6 +27,18 @@ import {
   toggleNodeInRelayHop,
   validateRouteHops,
 } from "./proxy-route.mjs";
+
+test("an imported exit preserves every local relay and leaves absent relays empty", () => {
+  for (const proxy of [{}, { selected: "old-exit" }, { route: ["old-exit"] }]) {
+    assert.deepEqual(serializeHopsForAPI(routeWithImportedExit(proxy, "new-exit")), { node_ids: ["new-exit"] });
+  }
+  const relay = { strategy: "url-test", node_ids: ["a", "b"] };
+  const proxy = { route_hops: [{ relay }, { node_id: "middle" }, { node_id: "old-exit" }] };
+  assert.deepEqual(serializeHopsForAPI(routeWithImportedExit(proxy, "new-exit")), {
+    hops: [{ relay }, { node_id: "middle" }, { node_id: "new-exit" }],
+  });
+  assert.equal(proxy.route_hops.at(-1).node_id, "old-exit");
+});
 
 const sources = [
   {
