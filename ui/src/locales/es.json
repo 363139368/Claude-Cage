@@ -1,5 +1,4 @@
 {
-  "待删除会话已变化，已取消批量删除确认，请重新核对当前选择。": "Las sesiones para eliminar cambiaron; se canceló la confirmación masiva. Revisa la selección actual.",
   "已导入 {0} 条本地 Code 会话": "Se importaron {0} sesiones locales de Code",
   "重新打开 Desktop": "Volver a abrir Desktop",
   "带入原 Desktop 的本地 Code 会话": "Importar las sesiones locales de Code del Desktop original",
@@ -1002,6 +1001,7 @@
   "扩展 插件 管理 安装 Firefox": "extensiones plugins gestión instalar importar Firefox",
   "扩展将从 Cage 浏览器中移除。本机 Edge 或 Chrome 中的扩展保持原状。": "La extensión se quitará del navegador de Cage. Las extensiones de Edge o Chrome de este equipo no cambian.",
   "扩展选项": "Opciones de la extensión",
+  "待删除会话已变化，已取消批量删除确认，请重新核对当前选择。": "Las sesiones para eliminar cambiaron; se canceló la confirmación masiva. Revisa la selección actual.",
   "批量删除": "Eliminar en lote",
   "批量删除需要更新环境组件。": "La eliminación en lote requiere actualizar los componentes del entorno.",
   "批量取消归档": "Desarchivar en lote",
