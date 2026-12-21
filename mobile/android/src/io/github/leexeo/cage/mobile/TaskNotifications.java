@@ -115,22 +115,27 @@ final class TaskNotifications {
         }
     }
 
-    void post(String hostKey, String kind, String session, String status) {
-        boolean notify = canMonitor() && allowed(kind);
-        int slot = -1;
+    private int sessionSlot(String hostKey, String session) {
         for (int i = 0; i < SLOTS; i++) {
             Target existing = target(i);
-            if (existing != null && existing.hostKey().equals(hostKey) && existing.session.equals(session)) {
-                slot = i;
-                break;
-            }
+            if (existing != null && existing.hostKey().equals(hostKey) && existing.session.equals(session)) return i;
         }
+        return -1;
+    }
+
+    void clearSession(String hostKey, String session) {
+        int slot = sessionSlot(hostKey, session);
+        if (slot >= 0) remove(slot);
+    }
+
+    void post(String hostKey, String kind, String session, String status) {
         // A completed task no longer needs approval, even when the user
         // receives only approval alerts. Leave other sessions alone.
-        if (!notify) {
-            if (slot >= 0) remove(slot);
+        if (!canMonitor() || !allowed(kind)) {
+            clearSession(hostKey, session);
             return;
         }
+        int slot = sessionSlot(hostKey, session);
         SharedPreferences.Editor edit = routes.edit();
         if (slot < 0) {
             slot = routes.getInt("next", 0);

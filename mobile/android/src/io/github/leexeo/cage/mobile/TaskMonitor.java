@@ -130,7 +130,10 @@ final class TaskMonitor {
                 int status;
                 try {
                     status = (int) current.poll((kind, session, result) -> main.post(() -> {
-                        if (reader == current && !key.equals(visibleHost)) alerts.post(key, kind, session, result);
+                        if (reader != current) return;
+                        // Opening via the launcher leaves the previous alert in the shade.
+                        if (key.equals(visibleHost)) alerts.clearSession(key, session);
+                        else alerts.post(key, kind, session, result);
                     }));
                 } catch (Exception offline) {
                     status = 0;

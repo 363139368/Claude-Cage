@@ -34,6 +34,7 @@ class TaskNotifications {
     Map<String, String> posted = new HashMap<>();
     boolean canMonitor() { return enabled; }
     void clear(String key, String kind) { posted.remove(key); }
+    void clearSession(String key, String session) { posted.remove(key, session); }
     void post(String key, String kind, String session, String status) { posted.put(key, session); }
 }
 class Client {
@@ -51,7 +52,8 @@ class Notifications {
         String value = replies.take();
         if (value.equals("old-server")) return 404;
         if (value.equals("unreachable")) throw new java.io.IOException();
-        listener.onTask("approval_requested", value, "");
+        if (value.startsWith("done:")) listener.onTask("turn_completed", value.substring(5), "completed");
+        else listener.onTask("approval_requested", value, "");
         return 200;
     }
     void send(String session) throws Exception {
@@ -78,6 +80,15 @@ public class Probe {
             monitor.pause();
             a.reader.send("going-home");
             assert "going-home".equals(alerts.posted.get("A"));
+            // Reopen from the launcher, leaving the pending approval in the shade.
+            monitor.sync(clients, "A");
+            a.reader.send("done:unrelated");
+            assert "going-home".equals(alerts.posted.get("A"));
+            a.reader.send("done:going-home");
+            assert !alerts.posted.containsKey("A") && "other".equals(alerts.posted.get("B"));
+            monitor.pause();
+            a.reader.send("before-disconnect");
+            assert "before-disconnect".equals(alerts.posted.get("A"));
             a.reader.replies.add("unreachable");
             Handler.dispatch();
             assert !alerts.posted.containsKey("A") && monitor.keeping("A");
