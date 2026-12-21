@@ -3804,5 +3804,6 @@
   "设置已保存，但代理核心未能按所选出口网卡重新绑定，外网保持关闭：{0}": "Réglages enregistrés, mais le cœur du proxy n'a pas pu se lier à la carte de sortie choisie. L'accès externe reste fermé : {0}",
   "{0}（未启用）": "{0} (désactivée)",
   "{0}（无 IPv4）": "{0} (sans IPv4)",
+  "{0}（请重新选择）": "{0} (à sélectionner de nouveau)",
   "{0}（不存在）": "{0} (absente)"
 }
