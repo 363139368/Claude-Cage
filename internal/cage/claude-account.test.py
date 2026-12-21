@@ -26,6 +26,25 @@ SECOND = "2" * 24
 
 
 class AccountPreferences(unittest.TestCase):
+    def test_login_handoff_does_not_depend_on_name_resolution(self):
+        from http.client import HTTPConnection
+        from urllib.parse import urlsplit
+        opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
+        target = "https://example.test/authorize?state=private-value&redirect_uri=http%3A%2F%2Flocalhost"
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected reverse lookup")):
+            local = urlsplit(opener["handoff"](target))
+            self.assertEqual(local.hostname, "127.0.0.1")
+            self.assertNotIn("private-value", local.geturl())
+            for path, status in [("/wrong", 404), (local.path, 302)]:
+                with contextlib.closing(HTTPConnection(local.hostname, local.port, timeout=3)) as client:
+                    client.request("GET", path)
+                    with client.getresponse() as response:
+                        self.assertEqual(response.status, status)
+                        self.assertEqual(response.getheader("Location"), target if status == 302 else None)
+                        if status == 302:
+                            self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                            self.assertEqual(response.getheader("Referrer-Policy"), "no-referrer")
+
     def test_native_upgrade_restores_tabs_without_replacing_personal_files(self):
         opener = runpy.run_path(str(source.with_name("desktop-auth-browser.py")))
         with tempfile.TemporaryDirectory() as tmp:

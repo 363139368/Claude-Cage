@@ -6,7 +6,8 @@ import os
 import re
 import secrets
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer
 import signal
 import socket
 import subprocess
@@ -479,7 +480,9 @@ def handoff(address):
             self.end_headers()
             self.server.used = True
 
-    server = HTTPServer(("127.0.0.1", 0), Redirect)
+    # HTTPServer resolves a hostname synchronously on bind. A slow resolver
+    # must not block the account opener or the launch of a loopback redirect.
+    server = TCPServer(("127.0.0.1", 0), Redirect)
     server.used = False
 
     def deliver():
@@ -490,7 +493,7 @@ def handoff(address):
                 server.handle_request()
 
     threading.Thread(target=deliver, daemon=True).start()
-    return f"http://127.0.0.1:{server.server_port}{path}"
+    return f"http://127.0.0.1:{server.server_address[1]}{path}"
 
 
 def activate(pid):
