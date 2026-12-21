@@ -192,7 +192,13 @@ export function installRemoteInput(
       }
       caretState = value?.available ? { ...value, target: id, time: Date.now() } : null;
       caretKnown = true;
-      if (!value?.available) { showPreedit(); deactivateNative(true); return; }
+      if (!value?.available) {
+        showPreedit();
+        // A second poll while WebView2 returns focus is still the same blur.
+        // Only the owner can start a handoff. Keep its pending reply alive.
+        if (nativeOwned) deactivateNative(true);
+        return;
+      }
       if (!value.rect || value.rect[3] <= 0) return;
       // Guest preedit advances its caret on each keystroke. Keep the WebView2
       // textarea at the start of the composition so the host IME stays anchored.
@@ -459,9 +465,22 @@ export function installRemoteInput(
       showPreedit();
       queueComposition({ mode: "update", text: value.text, selectionStart: value.selectionStart, selectionEnd: value.selectionEnd });
     } else if (value.kind === "compositionend") endComposition(value.text || "");
-    else if (value.kind === "input") { if (!answerSymbol(value.text || "")) commit(value.text); }
-    else if (["keydown", "keyup"].includes(value.kind)) {
-      const key = new KeyboardEvent(value.kind, { ...value, bubbles: true, cancelable: true });
+    else if (value.kind === "input") {
+      // A printable Win32 AltGr combination ends in committed text, not a
+      // keydown. Its Alt must not turn into a menu tap on release.
+      if (value.text && window.chrome?.webview && pendingAlt &&
+          (physical.has("ControlLeft") || physical.has("ControlRight"))) {
+        const [sym, code] = pendingAlt;
+        suspendedOption.set(code, sym);
+        pendingAlt = null;
+      }
+      if (!answerSymbol(value.text || "")) commit(value.text);
+    } else if (["keydown", "keyup"].includes(value.kind)) {
+      // Win32 supplies a physical code. noVNC uses DOM location to pick the
+      // side of a modifier or the keypad version of a navigation key.
+      const location = value.code === value.key + "Left" ? 1 : value.code === value.key + "Right" ? 2
+        : value.code?.startsWith("Numpad") ? 3 : 0;
+      const key = new KeyboardEvent(value.kind, { location, ...value, bubbles: true, cancelable: true });
       key.cageNativeTextKey = value.textKey;
       key.cageNativeInput = true;
       key.cageInterrupted = value.interrupted === true;

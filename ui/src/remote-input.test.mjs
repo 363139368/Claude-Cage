@@ -916,10 +916,15 @@ for (const interruption of ["none", "pointer", "keyboard", "workbench", "window"
     try {
       await clock.advance(0);
       assert.equal(activationCount, 1);
+      // The periodic poll discovers a blur. A key-up probe already scheduled
+      // for the same field can finish before the native focus reply (#1830).
+      await clock.advance(caretPollFast - 20);
+      f.key("keyup", "Backspace", "Backspace");
       available = false;
-      await clock.advance(250);
+      await clock.advance(20);
       // WebView2 selected a workbench button while returning from the native edit control.
       f.doc.activeElement = f.local;
+      await clock.advance(35);
       if (interruption === "pointer") f.doc.dispatchEvent(new Event("pointerdown"));
       if (interruption === "keyboard") f.key("keydown", "Tab", "Tab");
       if (interruption === "workbench") f.win.dispatchEvent(new Event("cage-input-interrupted"));
