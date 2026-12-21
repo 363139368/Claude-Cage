@@ -96,6 +96,7 @@ type Server struct {
 	desktopFileOwners                                map[string]string
 	terminals                                        terminalManager
 	notifications                                    notificationHub
+	mobileNotifications                              mobileNotificationHub
 	mobileCLI                                        mobileCLIStore
 	conversationMu                                   sync.Mutex
 	conversationDiscovered                           conversationDiscovery       // guarded by conversationMu
