@@ -1387,6 +1387,7 @@
   "检查 Cage 代理配置": "Comprobar la configuración del proxy de Cage",
   "检查中": "Comprobando",
   "检查或安装应用更新": "Buscar o instalar actualizaciones de la aplicación",
+  "上次成功检查 {0}": "Última comprobación correcta el {0}",
   "检查时间：": "Hora de la comprobación:",
   "检查涵盖出站规则、代理故障关闭、DNS、共享目录、宿主管理接口，以及系统和浏览器的实际配置。关键项失败或未知时保持外网关闭。": "La comprobación abarca las reglas de salida, el cierre ante fallos del proxy, el DNS, los directorios compartidos, las interfaces de administración del equipo anfitrión y la configuración real del sistema y del navegador. Si un elemento clave falla o es desconocido, el acceso a internet permanece desactivado.",
   "检查状态": "Comprobar estado",
