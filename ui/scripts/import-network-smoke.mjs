@@ -13,7 +13,7 @@ const exit = "b".repeat(24),
   d = "d".repeat(24),
   e = "e".repeat(24);
 
-async function scenario(withRelays) {
+async function scenario(withRelays, single = false) {
   let fail = true,
     accountCalls = 0;
   const route = withRelays
@@ -240,8 +240,10 @@ async function scenario(withRelays) {
       await combo.press("Escape");
       assert.ok((await combo.innerText()).includes("日本 01"));
     }
+    if (single) await page.getByRole("button", { name: "单节点", exact: true }).click();
     await page.getByRole("button", { name: "应用代理", exact: true }).click();
     await page.getByText("出口暂时不可达", { exact: true }).first().waitFor();
+    if (single) assert.equal(await page.getByRole("button", { name: "单节点", exact: true }).getAttribute("aria-pressed"), "true");
     assert.equal(await next.isDisabled(), true);
     assert.equal(accountCalls, 0);
     fail = false;
@@ -274,7 +276,7 @@ async function scenario(withRelays) {
     assert.equal(proxy.selected, exit);
     assert.deepEqual(
       proxy.route_hops,
-      withRelays
+      single ? [{ node_id: exit }] : withRelays
         ? [
             { relay: { strategy: "fallback", node_ids: [a, d, e] } },
             { node_id: exit },
@@ -286,6 +288,7 @@ async function scenario(withRelays) {
       JSON.stringify({
         engine: process.env.CAGE_TEST_BROWSER || "chromium",
         withRelays,
+        single,
         passed: true,
       }),
     );
@@ -295,3 +298,4 @@ async function scenario(withRelays) {
 }
 await scenario(true);
 await scenario(false);
+await scenario(false, true);

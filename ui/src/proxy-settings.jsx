@@ -513,7 +513,8 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
   };
   const savedHops = savedHopsFromProxy(proxy);
   const savedRouteMeta = Array.isArray(proxy?.route_hops) ? proxy.route_hops : [];
-  const route = routeDraft ?? (importing ? routeWithImportedExit(proxy, importedExitID) : savedHops);
+  const importedRoute = importing ? routeWithImportedExit(proxy, importedExitID) : savedHops;
+  const route = routeDraft ?? (importing && preferredMode === "single" ? singleHopFromRoute(importedRoute) : importedRoute);
   const routeChanged = !hopsEqual(route, savedHops);
   const allNodes = sources.flatMap((s) =>
     s.nodes.map((n) => ({ ...n, source: s.name, sourceID: s.id })),
