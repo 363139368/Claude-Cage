@@ -37,6 +37,7 @@ async function scenario(withRelays) {
           { id: a, name: "香港 01", type: "ss" },
           { id: d, name: "新加坡 01", type: "ss" },
           { id: e, name: "日本 01", type: "ss" },
+          ...Array.from({ length: 80 }, (_, i) => ({ id: `fixture-${i}`, name: `美国 ${i + 1}`, type: "ss" })),
         ],
       },
       {
@@ -119,7 +120,7 @@ async function scenario(withRelays) {
             plugins: [
               {
                 name: "environment-import",
-                display_name: "环境导入",
+                display_name: "Claude 账号导入",
                 enabled: true,
                 supported: true,
                 kind: "host",
@@ -127,7 +128,7 @@ async function scenario(withRelays) {
                   views: [
                     {
                       id: "importer",
-                      title: "环境导入",
+                      title: "Claude 账号导入",
                       url: "/import-test/index.html",
                     },
                   ],
@@ -162,9 +163,9 @@ async function scenario(withRelays) {
   });
   try {
     await page
-      .getByRole("button", { name: "打开 环境导入", exact: true })
+      .getByRole("button", { name: "打开 Claude 账号导入", exact: true })
       .click();
-    const frame = page.frameLocator('iframe[title="环境导入"]');
+    const frame = page.frameLocator('iframe[title="Claude 账号导入"]');
     await frame
       .getByRole("button", { name: "选择环境包", exact: true })
       .click();
@@ -173,6 +174,16 @@ async function scenario(withRelays) {
     const next = page.getByRole("button", { name: "下一步：导入账号数据" });
     assert.equal(await next.isDisabled(), true);
     assert.equal(accountCalls, 0);
+    assert.equal(await page.getByRole("button", { name: "链式代理", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator(".proxy-node-list .proxy-node").count(), 6);
+    const footerBox = await next.boundingBox();
+    assert.ok(footerBox.y >= 0 && footerBox.y + footerBox.height <= page.viewportSize().height);
+    const expandNodes = page.locator(".proxy-node-toggle");
+    await expandNodes.click();
+    assert.ok(await page.locator(".proxy-node-list .proxy-node").count() > 80);
+    assert.deepEqual(await next.boundingBox(), footerBox);
+    await expandNodes.click();
+    assert.equal(await page.locator(".proxy-node-list .proxy-node").count(), 6);
     await page.locator(".proxy-imported-exit").waitFor();
     assert.equal(
       await page.locator(".proxy-imported-exit").innerText(),
@@ -210,7 +221,7 @@ async function scenario(withRelays) {
         await page
           .getByRole("combobox", { name: "中转节点", exact: true })
           .count(),
-        0,
+        1,
       );
     await page
       .getByRole("button", { name: "返回导入预览", exact: true })
@@ -219,7 +230,7 @@ async function scenario(withRelays) {
     assert.equal(accountCalls, 0);
     await frame.getByRole("button", { name: "下一步：配置网络" }).click();
     await page.getByRole("heading", { name: "配置导入环境的网络" }).waitFor();
-    if (withRelays) {
+    {
       const combo = page.getByRole("combobox", {
         name: "中转节点",
         exact: true,
@@ -268,7 +279,7 @@ async function scenario(withRelays) {
             { relay: { strategy: "fallback", node_ids: [a, d, e] } },
             { node_id: exit },
           ]
-        : [{ node_id: exit }],
+        : [{ node_id: e }, { node_id: exit }],
     );
     assert.deepEqual(errors, []);
     console.log(

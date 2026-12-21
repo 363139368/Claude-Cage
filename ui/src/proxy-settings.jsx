@@ -106,6 +106,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
     [regionsExpanded, setRegionsExpanded] = useState(false),
     [regionsOverflow, setRegionsOverflow] = useState(false),
     [collapsedRegions, setCollapsedRegions] = useState({}),
+    [nodesExpanded, setNodesExpanded] = useState(false),
     [form, setForm] = useState(null),
     [mode, setMode] = useState("url"),
     [error, setError] = useState(""),
@@ -512,7 +513,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
   };
   const savedHops = savedHopsFromProxy(proxy);
   const savedRouteMeta = Array.isArray(proxy?.route_hops) ? proxy.route_hops : [];
-  const route = routeDraft ?? (importedExitID ? routeWithImportedExit(proxy, importedExitID) : savedHops);
+  const route = routeDraft ?? (importing ? routeWithImportedExit(proxy, importedExitID) : savedHops);
   const routeChanged = !hopsEqual(route, savedHops);
   const allNodes = sources.flatMap((s) =>
     s.nodes.map((n) => ({ ...n, source: s.name, sourceID: s.id })),
@@ -743,6 +744,8 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
     : baseNodes;
   const showRegionBar = regionGroups.length > 1;
   const showGroupedList = !activeRegion && regionGroups.length > 1;
+  const visibleNodes = importing && !nodesExpanded ? nodes.slice(0, 6) : nodes;
+  const visibleRegionGroups = groupNodesByRegion(visibleNodes);
   const measurable = nodes.filter((node) => !node.blocked_reason);
   const firstMissingHop = routeValidation.firstInvalidHop;
   const hop0EligibleVisible = isChainMode
@@ -1896,7 +1899,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
           ) : (
             <div className="proxy-node-list">
               {showGroupedList ? (
-                regionGroups.map((group) => {
+                visibleRegionGroups.map((group) => {
                   const collapsed = Boolean(collapsedRegions[group.code]);
                   const regionEligible = isChainMode
                     ? group.nodes.filter((n) => !n.blocked_reason && !n.relay_required && !hop0Claimed.has(n.id))
@@ -1954,12 +1957,23 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, onSetupSt
                   );
                 })
               ) : (
-                nodes.map(renderNodeRow)
+                visibleNodes.map(renderNodeRow)
               )}
               {!nodes.length && (
                 <p className="field-help">{tr("没有符合搜索条件的节点。")}</p>
               )}
             </div>
+          )}
+          {importing && nodes.length > 6 && (
+            <button
+              type="button"
+              className="text-button proxy-node-toggle"
+              aria-expanded={nodesExpanded}
+              onClick={() => setNodesExpanded((expanded) => !expanded)}
+            >
+              {nodesExpanded ? tr("收起显示") : tr("展开显示")}
+              <ChevronDown size={14} className={nodesExpanded ? "rotated" : ""} />
+            </button>
           )}
         </>
       )}
