@@ -3676,6 +3676,8 @@
   "代理故障关闭": "Bloqueo de red si falla el proxy",
   "UDP 出站约束": "Restricciones de salida UDP",
   "IPv6 出站约束": "Restricciones de salida IPv6",
+  "检测出口超出允许的国家或地区": "El país o la región de salida está fuera de la zona permitida",
+  "同一出口 IP 的定位结果不同（设置检测 {0}，联网检查 {1}）": "La misma IP de salida tiene dos ubicaciones distintas (ajustes {0}, comprobación de red {1})",
   "出口符合已保存规则": "La salida cumple las reglas guardadas",
   "第三方 IP 信誉": "Reputación de IP según terceros",
   "地区语言建议": "Idioma sugerido según la región",

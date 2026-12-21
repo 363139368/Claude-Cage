@@ -3676,6 +3676,8 @@
   "代理故障关闭": "Xannibaadda shabakadda marka proxy-gu fashilmo",
   "UDP 出站约束": "Xaddidaadaha UDP-ga baxaya",
   "IPv6 出站约束": "Xaddidaadaha IPv6-ka baxaya",
+  "检测出口超出允许的国家或地区": "Dalka ama gobolka laga baxayo wuxuu ka baxsan yahay xadka la oggol yahay",
+  "同一出口 IP 的定位结果不同（设置检测 {0}，联网检查 {1}）": "Isla IP-ga bixitaanka waxaa loo helay goobo kala duwan (hubinta dejimaha {0}, hubinta shabakadda {1})",
   "出口符合已保存规则": "Bixitaanku wuxuu waafaqsan yahay xeerarka la kaydiyay",
   "第三方 IP 信誉": "Sumcadda IP-ga ee ay qiimeeyeen dhinacyo kale",
   "地区语言建议": "Talo luqadeed oo ku salaysan gobolka",
