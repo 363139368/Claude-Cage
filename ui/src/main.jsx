@@ -268,7 +268,7 @@ function App() {
   const layoutTabsRef = useRef(tabs);
   layoutTabsRef.current = tabs;
   const { layout, active, setLayout, setActive, layoutRef, activeRef, terminalGroups, setTerminalGroups,
-    terminalGroupsRef, rememberActive, canEditTerminalLayout, layoutStorageError } = useWorkspaceLayout({
+    terminalGroupsRef, rememberActive, verifyMissingPanes, canEditTerminalLayout, layoutStorageError } = useWorkspaceLayout({
     tabs, scope: layoutScope, tabsScope: terminalTabsScope, ready: status?.ready,
   });
   useEffect(() => {
@@ -1269,6 +1269,7 @@ function App() {
         if (next.ready) {
           const receivedScope = terminalLayoutScope(next, clientStorageKey("cage-terminal-splits"));
           const listRevision = terminalListRevision.current;
+          const verifyPanes = verifyMissingPanes.current;
           const fetchBrowser = !next.environment_update_required && (!browserStreamReady.current || !initialized.current);
           const [browserResult, t] = await Promise.all([
             fetchBrowser ? api("/browser/tabs").then(result => {
@@ -1363,6 +1364,7 @@ function App() {
           terminalTabsScopeRef.current = receivedScope;
           setTabs((previous) => mergeTabs(previous, all));
           setTerminalTabsScope(receivedScope);
+          verifyPanes?.(receivedScope, all);
           if (b.tabs.some(t => t.login && t.id === b.active) && !browserIds.current.has(b.active)) setManagementPage("");
           if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
             setDesktopOpen(false);
