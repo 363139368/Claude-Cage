@@ -50,6 +50,7 @@ class Notifications {
     int poll(Listener listener) throws Exception {
         String value = replies.take();
         if (value.equals("old-server")) return 404;
+        if (value.equals("unreachable")) throw new java.io.IOException();
         listener.onTask("approval_requested", value, "");
         return 200;
     }
@@ -77,6 +78,9 @@ public class Probe {
             monitor.pause();
             a.reader.send("going-home");
             assert "going-home".equals(alerts.posted.get("A"));
+            a.reader.replies.add("unreachable");
+            Handler.dispatch();
+            assert !alerts.posted.containsKey("A") && monitor.keeping("A");
             b.reader.replies.add("obsolete");
             Runnable delayed = Handler.ui.poll(3, TimeUnit.SECONDS);
             clients.put("B", other);

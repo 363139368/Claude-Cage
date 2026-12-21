@@ -135,10 +135,14 @@ final class TaskMonitor {
                 } catch (Exception offline) {
                     status = 0;
                 }
+                if (reader != current) return;
                 final int code = status;
                 main.post(() -> {
                     if (reader != current) return;
-                    if (code == 423 || code == 401 || code == 403 || code == 404) alerts.clear(key, null);
+                    // Removing a paired phone can close its transport before
+                    // a rejection arrives. Retire old taps on lost contact,
+                    // but allow a temporary network outage to recover.
+                    if (code != 200) alerts.clear(key, null);
                     if (code == 401 || code == 403 || code == 404) {
                         unsupported = true;
                         stop();
