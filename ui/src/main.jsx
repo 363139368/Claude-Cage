@@ -15,7 +15,7 @@ import {
   nextSidebarWidth,
 } from "./sidebar-width.mjs";
 import logo from "./logo.png";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Clock3,
   FolderOpen,
@@ -590,8 +590,8 @@ function App() {
   useEffect(() => {
     if (audio.error) setToast(audio.error);
   }, [audio.error]);
-  const groups = projectGroups(status);
-  const projects = groups.map(group => group.workspace);
+  const groups = useMemo(() => projectGroups(status), [status?.project_groups, status?.projects]);
+  const projects = useMemo(() => groups.map(group => group.workspace), [groups]);
   const selectedWorkspace = selectedProject || status?.workspace;
   const workspace = groups.find(group => group.folders.includes(selectedWorkspace))?.workspace || selectedWorkspace;
   const contentWorkspace =
