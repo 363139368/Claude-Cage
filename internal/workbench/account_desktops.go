@@ -261,17 +261,26 @@ func accountDesktopCredentials(b []byte) (map[string]any, bool) {
 	return map[string]any{"browser_wheel_divisor": divisor, "password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
 }
 
-// The instance's X display is in its private /tmp and, with a dedicated
-// network, in its own network namespace: the mode commands run in both, as
-// the workspace user. id is a validated instance ID.
+// A rootless container may not be able to re-enter its own namespaces.
+// With PrivateTmp the abstract X socket is still reachable on a shared
+// network. Never infer reachability from a display number across networks.
 func accountDesktopResizeScript(id string, wid, hei int, scale string) string {
 	run := "/run/desktop-" + id
 	prelude := `pid=$(systemctl show --property=MainPID --value desktop-` + id + `.service)
 test "${pid:-0}" -gt 1
 display=$(cat ` + run + `/display)
 case $display in ''|*[!0-9]*) exit 1 ;; esac
+on_display() {
+  if test "/proc/$pid/ns/net" -ef /proc/self/ns/net &&
+     { test "/proc/$pid/ns/mnt" -ef /proc/self/ns/mnt ||
+       grep -q " @/tmp/[.]X11-unix/X$display$" /proc/net/unix 2>/dev/null; }; then
+    "$@"
+  else
+    sudo -n nsenter --target "$pid" --mount --net --setuid "$(id -u)" --setgid "$(id -g)" -- "$@"
+  fi
+}
 `
-	enter := `sudo -n nsenter --target "$pid" --mount --net --setuid "$(id -u)" --setgid "$(id -g)" -- /usr/bin/env DISPLAY=":$display" XAUTHORITY=` + run + `/Xauthority /bin/bash -se`
+	enter := `on_display /usr/bin/env DISPLAY=":$display" XAUTHORITY=` + run + `/Xauthority /bin/bash -se`
 	return displayResizeScript(run, prelude, "", enter, wid, hei, scale)
 }
 
