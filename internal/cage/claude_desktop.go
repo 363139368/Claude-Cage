@@ -77,6 +77,9 @@ func DesktopHistoryScript() string { return desktopHistory }
 //go:embed desktop-auth-browser.py
 var desktopAuthBrowser string
 
+//go:embed desktop-auth-import.py
+var desktopAuthImport string
+
 // Older displays with the fine-wheel marker still use 10% Firefox wheel
 // steps. Keep compensating when reconnecting until those displays close.
 const BrowserWheelDivisor = 10
@@ -88,6 +91,12 @@ func AccountBrowserSupportScript() string {
 		"sudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" +
 		"sudo tee /usr/local/lib/desktop-finish.sh >/dev/null <<'DESKTOP_FINISH'\n" + desktopFinish + "\nDESKTOP_FINISH\n" +
 		"sudo tee /usr/local/lib/desktop-auth-browser.py >/dev/null <<'DESKTOP_AUTH_BROWSER'\n" + desktopAuthBrowser + "\nDESKTOP_AUTH_BROWSER\nsudo chmod 0755 /usr/local/lib/desktop-auth-browser.py\n"
+}
+
+// DesktopAuthorizationImportScript installs the local application import helper
+// only when opening Desktop. Browser provisioning remains Firefox-only.
+func DesktopAuthorizationImportScript() string {
+	return "sudo tee /usr/local/lib/desktop-auth-import.py >/dev/null <<'DESKTOP_AUTH_IMPORT'\n" + desktopAuthImport + "\nDESKTOP_AUTH_IMPORT\n"
 }
 
 func guestOpenScript() string {

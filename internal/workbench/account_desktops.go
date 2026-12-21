@@ -303,6 +303,9 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 		}
 		defer clear(key)
 		support := cage.DesktopFileSupportScript() + cage.AccountBrowserSupportScript()
+		if action != "browser" {
+			support += cage.DesktopAuthorizationImportScript()
+		}
 		if validClaudeID(instance) {
 			s.mu.Lock()
 			prefs := s.preferences
