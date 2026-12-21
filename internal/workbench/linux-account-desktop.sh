@@ -82,6 +82,7 @@ if [[ $scope == delete ]]; then
     if [[ $profile == persistent ]]; then
       # Firefox and its keyring in home/ still belong to the account.
       rm -rf -- "$base/data" "$base/home/.config/Claude" "$base/home/.cache/Claude" "$base/home/.local/share/Claude"
+      rm -f -- "$base/authorization.json" "$base/.authorization-imported.json" "$base/.authorization-import-failed" "$base/.authorization-imported.tmp"
     else
       chmod -R u+rwX -- "$base" 2>/dev/null || :
       rm -rf -- "$base"
@@ -407,8 +408,20 @@ if [[ -r /usr/local/bin/client_runtime.py ]]; then client_runtime=(/usr/bin/pyth
 if [[ $action == browser ]]; then
   app=$browser_pid
 else
-  DESKTOP_LOG_LEVEL=debug CLAUDE_ENABLE_LOGGING=1 DEBUG='*current-account*' ${client_runtime[@]+"${client_runtime[@]}"} claude-desktop "--user-data-dir=$base/data" ${lang_args[@]+"${lang_args[@]}"} --password-store=gnome-libsecret --xdg-portal-required-version=3 > >(/usr/bin/python3 -I /usr/local/lib/desktop-identity.py "$XDG_RUNTIME_DIR/account.json") &
+  import_runtime=()
+  if [[ -s "$base/authorization.json" ]]; then
+    import_runtime=(/usr/bin/python3 -I /usr/local/lib/desktop-auth-import.py "$base")
+  fi
+  DESKTOP_LOG_LEVEL=debug CLAUDE_ENABLE_LOGGING=1 DEBUG='*current-account*' ${import_runtime[@]+"${import_runtime[@]}"} ${client_runtime[@]+"${client_runtime[@]}"} claude-desktop "--user-data-dir=$base/data" ${lang_args[@]+"${lang_args[@]}"} --password-store=gnome-libsecret --xdg-portal-required-version=3 > >(/usr/bin/python3 -I /usr/local/lib/desktop-identity.py "$XDG_RUNTIME_DIR/account.json") &
   app=$!
+  if [[ ${#import_runtime[@]} -gt 0 ]]; then
+    # The temporary import window must not make the normal app look ready.
+    # The service's existing startup deadline still owns cancellation.
+    while [[ -s "$base/authorization.json" ]]; do
+      kill -0 "$app" 2>/dev/null || { wait "$app"; exit 1; }
+      sleep .1
+    done
+  fi
 fi
 printf '%s\n' "$app" > "$XDG_RUNTIME_DIR/app-pid"
 . /usr/local/lib/desktop-start.sh

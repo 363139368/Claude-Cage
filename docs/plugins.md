@@ -362,6 +362,10 @@ Cage 界面会按当前软件界面语言自动展示插件的名称与说明（
 
 支持网络配置入口的工作台会在 `ui/initialize` 结果中返回 `capabilities.configureNetwork: true`。插件应先检查此能力。网络配置与账号数据导入分开处理：应用网络会影响当前环境的所有账号，返回预览不会撤销已应用的配置。插件在继续写入账号数据前仍应核实当前出口和联网状态。
 
+环境包的登录数据按应用分别恢复。Claude Code 的 `claudeAiOauth` 写入目标账号的独立配置目录，登录身份由官方 CLI 检查；账号的默认目录及其他账号保持原样。Claude Desktop 的应用登录存储、Cookie 和可迁移密钥放入目标账号的私有目录。首次打开 Desktop 时，在该账号已解锁的密钥环中恢复密钥，通过应用的本地调试管道设置 Cookie，正常退出保存后再以普通模式启动。不会开放调试端口。
+
+Desktop 的可迁移密钥支持带 `label`、字符串映射 `attributes`、`secretBase64` 和 `contentType` 的 Secret Service 记录，也支持带 `service`、`account` 和 `secret` 的密码记录。Cookie 使用环境包的 `portableDesktopState.cookies`；应用存储使用 `.config/Claude/` 下的登录相关文件。缺少授权、授权数据已写入、等待首次启动恢复和恢复失败必须分别显示。保存授权数据不代表上游已确认其有效；包内没有提供的授权不能从浏览器登录状态推断。
+
 `theme.tokens` 是工作台当前主题的颜色，名称为 `paper`、`ink`、`strong`、`muted`、`line`、`chrome`、`hover`、`selected`、`accent`、`link`、`focus`、`input`、`button`、`button-ink`、`success`、`danger`。值是 CSS 颜色，主题未定义的名称不会出现。
 
 工作台会向页面发两种通知：`ui/themeChanged`（`{"scheme","tokens"}`）和 `ui/visibilityChanged`（`{"visible"}`）。离开页面时页面会被关闭，所以 `ui/visibilityChanged` 只在整个窗口被隐藏或恢复时发出。
