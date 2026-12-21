@@ -87,11 +87,16 @@ const BrowserWheelDivisor = 10
 // AccountBrowserSupportScript installs the account Desktop's browser opener.
 func AccountBrowserSupportScript() string {
 	return firefoxSupportScript() +
-		"sudo tee /usr/local/lib/desktop-auth-import.py >/dev/null <<'DESKTOP_AUTH_IMPORT'\n" + desktopAuthImport + "\nDESKTOP_AUTH_IMPORT\n" +
 		"sudo tee /usr/local/lib/browser-login.mjs >/dev/null <<'CAGE_BROWSER_LOGIN'\n" + browserLogin + "\nCAGE_BROWSER_LOGIN\n" +
 		"sudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" +
 		"sudo tee /usr/local/lib/desktop-finish.sh >/dev/null <<'DESKTOP_FINISH'\n" + desktopFinish + "\nDESKTOP_FINISH\n" +
 		"sudo tee /usr/local/lib/desktop-auth-browser.py >/dev/null <<'DESKTOP_AUTH_BROWSER'\n" + desktopAuthBrowser + "\nDESKTOP_AUTH_BROWSER\nsudo chmod 0755 /usr/local/lib/desktop-auth-browser.py\n"
+}
+
+// DesktopAuthorizationImportScript installs the local application import helper
+// only when opening Desktop. Browser provisioning remains Firefox-only.
+func DesktopAuthorizationImportScript() string {
+	return "sudo tee /usr/local/lib/desktop-auth-import.py >/dev/null <<'DESKTOP_AUTH_IMPORT'\n" + desktopAuthImport + "\nDESKTOP_AUTH_IMPORT\n"
 }
 
 func guestOpenScript() string {
