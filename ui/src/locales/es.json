@@ -1,4 +1,5 @@
 {
+  "待删除会话已变化，已取消批量删除确认，请重新核对当前选择。": "Las sesiones para eliminar cambiaron; se canceló la confirmación masiva. Revisa la selección actual.",
   "已导入 {0} 条本地 Code 会话": "Se importaron {0} sesiones locales de Code",
   "重新打开 Desktop": "Volver a abrir Desktop",
   "带入原 Desktop 的本地 Code 会话": "Importar las sesiones locales de Code del Desktop original",
