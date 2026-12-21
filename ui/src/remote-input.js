@@ -41,6 +41,8 @@ export function installRemoteInput(
     caretState,
     caretKnown = false,
     caretTimer,
+    keyCaretTimer,
+    nativeCaret,
     caretWait = caretPollFast,
     lastAction = Date.now(),
     caretPending = false,
@@ -135,6 +137,12 @@ export function installRemoteInput(
     if (webviewComposition()) return;
     if (nativeFailed || !window.cageNativeIMEAvailable || !nativeAvailable() || !focused()) return;
     if (!nativeOwned && composing) return;
+    // Keep polling for field/focus changes, but do not reposition a stationary
+    // native candidate window on every response.
+    const context = caretState?.context, scale = window.devicePixelRatio;
+    if (nativeOwned && nativeCaret && nativeCaret.context === context && nativeCaret.scale === scale &&
+        nativeCaret.x === rect.x && nativeCaret.y === rect.y && nativeCaret.height === rect.height) return;
+    nativeCaret = { ...rect, context, scale };
     const operation = nativeOwned ? "caret" : "activate";
     if (!nativeOwned) { nativeOwner = crypto.randomUUID(); nativeTarget = getTargetId(); nativeOwned = true; }
     const owner = nativeOwner;
@@ -146,6 +154,7 @@ export function installRemoteInput(
       }
     }).catch(() => { if (owner === nativeOwner) { deactivateNative(); nativeFailed = true; } });
   };
+  on(window, "resize", () => { nativeCaret = null; });
   const position = (x, y) => {
     const left = Math.max(0, Math.min(x, window.innerWidth - 1));
     target.style.left = `${left}px`;
@@ -697,6 +706,8 @@ export function installRemoteInput(
     suspendedOption.clear();
   };
   const release = () => {
+    clearTimeout(keyCaretTimer);
+    nativeCaret = null;
     pendingAlt = null;
     suspendedOption.clear();
     flushText();
@@ -919,8 +930,12 @@ export function installRemoteInput(
         (focused() && mode() === "mac" && event.key === "Meta")
       )
         event.stopImmediatePropagation();
-      else if (focused() && !composing && caretRect)
-        setTimeout(() => void syncCaret(), 35);
+      else if (focused() && !composing && caretRect) {
+        // Coalesce only the post-key probe. Key delivery stays immediate and
+        // the regular poll still tracks the caret during sustained typing.
+        clearTimeout(keyCaretTimer);
+        keyCaretTimer = setTimeout(() => void syncCaret(), 35);
+      }
     },
     true,
   );
