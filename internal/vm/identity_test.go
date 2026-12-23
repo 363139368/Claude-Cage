@@ -255,12 +255,8 @@ func TestMigrationUsesPackagedHardwareOnlyForEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(p)
-	var data map[string]any
-	json.Unmarshal(raw, &data)
-	data["migration"] = map[string]any{"hardware": wanted, "machineId": "0123456789abcdef0123456789abcdef"}
-	raw, _ = json.Marshal(data)
-	if err := os.WriteFile(filepath.Join(dir, guestprofile.Filename), raw, 0600); err != nil {
+	p.Migration = &guestprofile.Migration{Hardware: *wanted, MachineID: "0123456789abcdef0123456789abcdef"}
+	if err := guestprofile.Replace(dir, p); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(cage.ConfigEnv, path)
