@@ -17,8 +17,8 @@ import (
 	"filippo.io/age"
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/cli"
-	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/vm"
+	"github.com/Lee-xeo/Claude-Cage/internal/workbench"
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 )
 
@@ -29,7 +29,7 @@ type diskRequest struct {
 
 // The archive is a conventional tar.gz encrypted with age. Exclude launch
 // commands, host shares, SSH keys, the proxy directory and management logs.
-func diskArchive(w io.Writer, password string, inst *vm.Instance, info vm.IdentityInfo, p *guestprofile.Profile) error {
+func diskArchive(w io.Writer, password string, inst *vm.Instance, info vm.IdentityInfo, cfg cage.Config, accounts json.RawMessage) error {
 	if inst.Status != vm.Stopped || inst.Orphaned || inst.ConfigErr != nil {
 		return errors.New("请先停止当前环境再备份")
 	}
@@ -46,7 +46,7 @@ func diskArchive(w io.Writer, password string, inst *vm.Instance, info vm.Identi
 		return err
 	}
 	archive := tar.NewWriter(compressed)
-	manifest, err := json.Marshal(map[string]any{"version": 1, "arch": inst.Arch, "driver": inst.VMType, "hardware": info.Identity, "profile": p})
+	manifest, err := json.Marshal(diskManifest{Version: 1, Arch: inst.Arch, Driver: inst.VMType, Hardware: info.Identity, Profile: cfg.GuestProfile, Country: cfg.ExitPolicy.CountryCode, TimeZone: cfg.Timezone, Locale: cfg.Locale, Language: cfg.BrowserLanguage, Accounts: accounts, DiskSize: inst.Disk})
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ func diskArchive(w io.Writer, password string, inst *vm.Instance, info vm.Identi
 	if _, err = archive.Write(manifest); err != nil {
 		return err
 	}
-	for _, name := range []string{filenames.Disk, filenames.BaseDiskLegacy, filenames.VzIdentifier, filenames.VzEfi, filenames.Kernel, filenames.Initrd, filenames.KernelCmdline} {
+	for _, name := range diskFiles {
 		path := filepath.Join(inst.Dir, name)
 		stat, err := os.Lstat(path)
 		if name == filenames.Disk && (os.IsNotExist(err) || err == nil && stat.Mode()&os.ModeSymlink != 0) {
@@ -125,9 +125,17 @@ func offlineBackup(profile, state string, in io.Reader) error {
 	if err != nil {
 		return err
 	}
-	p, err := guestprofile.Load(profile)
+	cfg, err := cage.Load(filepath.Join(profile, "config.json"))
 	if err != nil {
 		return err
+	}
+	accounts, err := workbench.DiskAccounts(profile)
+	if err != nil {
+		return err
+	}
+	p := cfg.GuestProfile
+	if info.Identity == nil || info.Identity.Validate() != nil || p == nil || p.Hostname != info.Identity.Hostname {
+		return errors.New("设备信息不完整，无法备份")
 	}
 	f, err := os.CreateTemp(filepath.Dir(request.Path), ".disk-*.partial")
 	if err != nil {
@@ -135,7 +143,7 @@ func offlineBackup(profile, state string, in io.Reader) error {
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err = diskArchive(f, request.Password, inst, info, p); err != nil {
+	if err = diskArchive(f, request.Password, inst, info, cfg, accounts); err != nil {
 		return err
 	}
 	if err = f.Sync(); err != nil {

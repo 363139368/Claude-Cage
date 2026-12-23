@@ -60,11 +60,11 @@ func TestMigrationSnapshotAndOfflineBackup(t *testing.T) {
 	inst := &vm.Instance{Status: vm.Running, Dir: dir}
 	buf.Reset()
 	const pass = "offline-test"
-	if err := diskArchive(&buf, pass, inst, source.info, p); err == nil || buf.Len() != 0 {
+	if err := diskArchive(&buf, pass, inst, source.info, cfg, nil); err == nil || buf.Len() != 0 {
 		t.Fatal("live backup allowed")
 	}
 	inst.Status = vm.Stopped
-	if err := diskArchive(&buf, pass, inst, source.info, p); err != nil {
+	if err := diskArchive(&buf, pass, inst, source.info, cfg, nil); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := age.NewScryptIdentity(pass)
@@ -99,7 +99,69 @@ func TestMigrationSnapshotAndOfflineBackup(t *testing.T) {
 	if _, err := io.Copy(io.Discard, compressed); err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 || !strings.Contains(got["device.json"], id.UUID) || got["disk"] != "contents-disk" || got["basedisk"] != "contents-basedisk" || got["vz-identifier"] != "contents-vz-identifier" {
+	if len(got) != 4 || strings.Contains(got["device.json"], "private.example") || !strings.Contains(got["device.json"], id.UUID) || got["disk"] != "contents-disk" || got["basedisk"] != "contents-basedisk" || got["vz-identifier"] != "contents-vz-identifier" {
 		t.Fatal("archive contents differ from disk backup selection")
+	}
+}
+
+func TestDiskArchiveRestoresDataAndChecksFinalAuthentication(t *testing.T) {
+	id, err := guestidentity.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := guestprofile.New(guestprofile.Options{Hostname: id.Hostname})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const password = "test-backup-only"
+	source := t.TempDir()
+	disk := append([]byte("start"), make([]byte, 1024*1024)...)
+	if err = os.WriteFile(filepath.Join(source, "disk"), disk, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inst := &vm.Instance{Dir: source, Status: vm.Stopped, VMType: "vz", Arch: "aarch64"}
+	var archive bytes.Buffer
+	if err = diskArchive(&archive, password, inst, vm.IdentityInfo{Identity: id}, cage.Config{GuestProfile: p, Timezone: "Asia/Kuala_Lumpur", ProxyURL: "PRIVATE"}, []byte(`{"accounts":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	dst := t.TempDir()
+	manifest, err := extractDisk(bytes.NewReader(archive.Bytes()), password, dst)
+	if err != nil || manifest.Hardware == nil || *manifest.Hardware != *id || manifest.Profile.Username != p.Username || manifest.Arch != inst.Arch || manifest.TimeZone != "Asia/Kuala_Lumpur" || len(manifest.Accounts) == 0 {
+		t.Fatalf("manifest: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dst, "disk"))
+	if err != nil || !bytes.Equal(got, disk) {
+		t.Fatalf("disk: %v", err)
+	}
+	for _, bad := range []struct {
+		password string
+		data     []byte
+	}{{"bad", archive.Bytes()}, {password, archive.Bytes()[:archive.Len()-1]}} {
+		if _, err = extractDisk(bytes.NewReader(bad.data), bad.password, t.TempDir()); err == nil {
+			t.Fatal("accepted unauthenticated archive")
+		}
+	}
+}
+func TestRestoreRejectsExternalBackingFiles(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "disk")
+	header := make([]byte, 120)
+	copy(header, "QFI\xfb")
+	header[7] = 3
+	header[15] = 80
+	header[19] = 8
+	copy(header[80:], "../other")
+	if err := os.WriteFile(path, header, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if checkDiskLinks(path, true) == nil {
+		t.Fatal("accepted external file")
+	}
+	header[15], header[19], header[79] = 0, 0, 4
+	if err := os.WriteFile(path, header, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if checkDiskLinks(path, true) == nil {
+		t.Fatal("accepted external data")
 	}
 }

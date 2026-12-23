@@ -583,6 +583,10 @@ func run() int {
 		}
 		return 0
 	}
+	if slices.Equal(args, []string{"info", "--migration-capabilities"}) && !cage.ContainerOnly {
+		fmt.Println(`{"migration":1,"disk":true,"restore":true}`)
+		return 0
+	}
 	if slices.Equal(args, []string{"info", "--check-migration"}) {
 		// Also a capability check: old builds reject the new profile field.
 		cfg, err := cage.Load(path)

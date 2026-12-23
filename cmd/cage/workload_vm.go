@@ -51,6 +51,13 @@ func runVMCommand(path, state string, args, startArgs []string, cfg cage.Config,
 		}
 		return 0
 	}
+	if len(args) == 2 && args[0] == "info" && args[1] == "--restore-disk" {
+		if err := offlineRestore(filepath.Dir(path), state, os.Stdin); err != nil {
+			return fail(err)
+		}
+		fmt.Println(`{"restored":true}`)
+		return 0
+	}
 	if len(args) == 2 && args[0] == "info" && args[1] == "--backup-disk" {
 		if err := offlineBackup(filepath.Dir(path), state, os.Stdin); err != nil {
 			return fail(err)
