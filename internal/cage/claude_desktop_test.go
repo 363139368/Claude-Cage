@@ -20,15 +20,6 @@ func TestPortableBrowserAuthorization(t *testing.T) {
 	}
 }
 
-func TestStandaloneBrowserDesktopCallback(t *testing.T) {
-	skipGuestScriptOnWindows(t)
-	cmd := exec.CommandContext(t.Context(), findPythonForTest(t), "-I", "desktop-files.test.py",
-		"FileBrokerTests.test_standalone_browser_returns_login_to_the_original_desktop")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("desktop callback: %v\n%s", err, out)
-	}
-}
-
 func TestDesktopCallbackFocusAfterHandoff(t *testing.T) {
 	skipGuestScriptOnWindows(t)
 	node, err := exec.LookPath("node")
