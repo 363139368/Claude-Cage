@@ -261,10 +261,7 @@ func (s *Server) hostToolsView() hostToolsView {
 			plugin.Settings = pluginSettingsView(manifest, settings[manifest.Name])
 			plugin.NeedsSettings = len(pluginMissingSettings(manifest, settings[manifest.Name])) > 0
 		}
-		// A page of a plugin on this computer has nothing to call while the
-		// tools are turned off; one inside the environment still does.
-		if plugin.Supported && plugin.Enabled && manifest.Name == entry.Name() && plugin.Contributes != nil &&
-			(enabled || manifest.Kind == hostbridge.KindGuest) {
+		if plugin.Supported && plugin.Enabled && manifest.Name == entry.Name() && plugin.Contributes != nil {
 			for index := range plugin.Contributes.Views {
 				plugin.Contributes.Views[index].URL = s.hostViewURL(manifest.Name, plugin.Contributes.Views[index].ID)
 			}
@@ -389,6 +386,14 @@ func (s *Server) setHostPluginAlways(name, project string, always bool) error {
 	manifest, err := hostbridge.LoadManifest(filepath.Join(s.hostPluginDir(), name))
 	if err != nil || manifest.Name != name {
 		return errors.New("没有找到这个插件")
+	}
+	// Older clients may offer an install-time grant for a private page
+	// service. Only a discovered model tool can justify that grant.
+	if len(manifest.ServerCommand()) == 0 || len(manifest.Contributes.Views) > 0 {
+		p := s.loadedPlugin(name)
+		if p == nil || !p.Running() || len(p.ModelTools()) == 0 {
+			return errors.New("这个扩展没有可授权给 Claude 的工具")
+		}
 	}
 	return grants.Grant(desktopclient.HostGrantPlugin+name, manifest.Permissions)
 }
