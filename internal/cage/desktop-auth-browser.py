@@ -404,21 +404,28 @@ def account_opener(args):
     return send_account_address(path, data, login_id)
 
 
+def client_windows(connection):
+    from Xlib import X
+    root = connection.screen().root
+    # Prefer the topmost window when a process has several open.
+    for name in ("_NET_CLIENT_LIST_STACKING", "_NET_CLIENT_LIST"):
+        clients = root.get_full_property(connection.intern_atom(name), X.AnyPropertyType)
+        if clients:
+            return [connection.create_resource_object("window", wid) for wid in reversed(clients.value)]
+    return root.query_tree().children
+
+
 def close_browser_windows(children):
     # Closing a top-level window lets Firefox flush cookies on normal exit.
     # The same display can also contain Electron and other applications.
     from Xlib import X, display, error, protocol
     try:
         with closing(display.Display()) as connection:
-            root = connection.screen().root
-            clients = root.get_full_property(connection.intern_atom("_NET_CLIENT_LIST"), X.AnyPropertyType)
-            windows = ([connection.create_resource_object("window", wid) for wid in clients.value]
-                       if clients else root.query_tree().children)
             pids = {child.pid for child in children}
             wm_pid = connection.intern_atom("_NET_WM_PID")
             protocols = connection.intern_atom("WM_PROTOCOLS")
             close = connection.intern_atom("WM_DELETE_WINDOW")
-            for window in windows:
+            for window in client_windows(connection):
                 try:
                     owner = window.get_full_property(wm_pid, X.AnyPropertyType)
                     if owner and owner.value[0] in pids and close in (window.get_wm_protocols() or []):
@@ -483,6 +490,52 @@ def handoff(address):
 
 
 def activate(pid):
+    import select
+    try:
+        from Xlib import X, Xatom, display, error, protocol
+    except ImportError:
+        # Older installations may have xdotool without python3-xlib.
+        return activate_legacy(pid)
+
+    try:
+        with closing(display.Display()) as connection:
+            root = connection.screen().root
+            active = connection.intern_atom("_NET_ACTIVE_WINDOW")
+            owner = connection.intern_atom("_NET_WM_PID")
+
+            def belongs_to_app(window):
+                try:
+                    prop = window.get_full_property(owner, Xatom.CARDINAL)
+                    return (prop and len(prop.value) == 1 and prop.value[0] == pid
+                            and window.get_attributes().map_state == X.IsViewable)
+                except error.BadWindow:
+                    return False
+
+            # Subscribe before raising the window. Openbox can clear the
+            # active property briefly between the old and new focus events.
+            root.change_attributes(event_mask=X.PropertyChangeMask)
+            target = next((w for w in client_windows(connection) if belongs_to_app(w)), None)
+            if target is None:
+                raise OSError("No visible window for this application")
+            root.send_event(protocol.event.ClientMessage(
+                window=target, client_type=active, data=(32, [2, X.CurrentTime, 0, 0, 0])),
+                event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+            deadline = time.monotonic() + 3
+            while True:
+                prop = root.get_full_property(active, Xatom.WINDOW)
+                if prop and len(prop.value) == 1 and prop.value[0] == target.id and belongs_to_app(target):
+                    return
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or (not connection.pending_events() and
+                                      not select.select([connection], [], [], remaining)[0]):
+                    raise OSError("Application window did not become active")
+                for _ in range(connection.pending_events()):
+                    connection.next_event()
+    except (error.DisplayError, error.ConnectionClosedError, error.XError) as exc:
+        raise OSError("Application display unavailable") from exc
+
+
+def activate_legacy(pid):
     # With --pid alone, xdotool search consumes the next command as its
     # pattern. Resolve the ID separately on this account's private display.
     windows = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)],
