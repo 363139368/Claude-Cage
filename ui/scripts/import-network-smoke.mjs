@@ -15,6 +15,8 @@ const exit = "b".repeat(24),
 
 async function scenario(withRelays, single = false) {
   let fail = true,
+    localCalls = 0,
+    deviceCalls = 0,
     accountCalls = 0;
   const route = withRelays
     ? [{ relay: { strategy: "fallback", node_ids: [a, d] } }, { node_id: old }]
@@ -81,6 +83,10 @@ async function scenario(withRelays, single = false) {
               email: "person@example.test",
               plan: "",
               can_replace: true,
+              has_device: !single,
+              can_overwrite: withRelays,
+              country: "MY",
+              timezone: "Asia/Kuala_Lumpur",
               needs_front: true,
               line: "SOCKS5 · MY（包内出口）",
               cookie_count: 1,
@@ -93,9 +99,19 @@ async function scenario(withRelays, single = false) {
               width: 1600,
               height: 900,
             };
-          else if (body.name === "prepare_network")
+          else if (body.name === "use_local_network") {
+            localCalls++;
+            result = {exit_node_id: ""};
+          } else if (body.name === "prepare_network")
             result = { exit_node_id: exit };
-          else if (body.name === "import_here") {
+          else if (body.name === "migrate_device") {
+            assert.ok(proxy.network_open);
+            assert.equal(accountCalls, 0);
+            deviceCalls++;
+            result = { running: true };
+          } else if (body.name === "migration_status") {
+            result = { running: false };
+          } else if (body.name === "import_here") {
             assert.ok(proxy.network_open);
             assert.equal(proxy.selected, exit);
             accountCalls++;
@@ -120,7 +136,7 @@ async function scenario(withRelays, single = false) {
             plugins: [
               {
                 name: "environment-import",
-                display_name: "Claude 账号导入",
+                display_name: "容器迁移",
                 enabled: true,
                 supported: true,
                 kind: "host",
@@ -128,7 +144,7 @@ async function scenario(withRelays, single = false) {
                   views: [
                     {
                       id: "importer",
-                      title: "Claude 账号导入",
+                      title: "容器迁移",
                       url: "/import-test/index.html",
                     },
                   ],
@@ -163,12 +179,25 @@ async function scenario(withRelays, single = false) {
   });
   try {
     await page
-      .getByRole("button", { name: "打开 Claude 账号导入", exact: true })
+      .getByRole("button", { name: "打开 容器迁移", exact: true })
       .click();
-    const frame = page.frameLocator('iframe[title="Claude 账号导入"]');
+    const frame = page.frameLocator('iframe[title="容器迁移"]');
     await frame
       .getByRole("button", { name: "选择环境包", exact: true })
       .click();
+    await frame.getByRole("heading", {name:"选择导入方式"}).waitFor();
+    assert.equal(await frame.locator("#overwriteChoice").isVisible(), withRelays);
+    if (!single) assert.ok(await frame.locator('[value="separate"]').isChecked());
+    await frame.locator(withRelays ? '[value="overwrite"]' : '[value="account"]').check();
+    if (single) {
+      await frame.locator("#useExit").uncheck();
+      await frame.getByRole("button", { name: "下一步：配置网络" }).click();
+      await page.getByRole("heading", { name: "配置导入环境的网络" }).waitFor();
+      assert.equal(localCalls, 1);
+      assert.equal(await page.locator(".proxy-imported-exit").count(),0);
+      await page.getByRole("button",{name:"返回导入预览",exact:true}).click();
+      await frame.locator("#useExit").check();
+    }
     await frame.getByRole("button", { name: "下一步：配置网络" }).click();
     await page.getByRole("heading", { name: "配置导入环境的网络" }).waitFor();
     const next = page.getByRole("button", { name: "下一步：导入账号数据" });
@@ -226,7 +255,7 @@ async function scenario(withRelays, single = false) {
     await page
       .getByRole("button", { name: "返回导入预览", exact: true })
       .click();
-    await frame.getByRole("heading", { name: "确认导入内容" }).waitFor();
+    await frame.getByRole("heading", { name: "选择导入方式" }).waitFor();
     assert.equal(accountCalls, 0);
     await frame.getByRole("button", { name: "下一步：配置网络" }).click();
     await page.getByRole("heading", { name: "配置导入环境的网络" }).waitFor();
@@ -265,14 +294,15 @@ async function scenario(withRelays, single = false) {
       });
     await next.click();
     await frame
-      .getByRole("heading", { name: "导入账号数据", exact: true })
+      .getByRole("heading", { name: withRelays ? "确认覆盖本机设备" : "导入账号数据", exact: true })
       .waitFor();
     assert.equal(accountCalls, 0);
     await frame
-      .getByRole("button", { name: "导入账号数据", exact: true })
+      .getByRole("button", { name: withRelays ? "覆盖并重启" : "导入账号数据", exact: true })
       .click();
     await frame.getByText(/已恢复 1 条浏览器 Cookie/).waitFor();
     assert.equal(accountCalls, 1);
+    assert.equal(deviceCalls, withRelays ? 1 : 0);
     assert.equal(proxy.selected, exit);
     assert.deepEqual(
       proxy.route_hops,

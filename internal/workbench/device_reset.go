@@ -216,6 +216,7 @@ func protectedDeviceResetItems() []string {
 }
 
 func (s *Server) registerDeviceReset(mux *desktopclient.DiscoverableMux) {
+	mux.HandleFunc("POST /api/environment/device-reset/import", s.importDeviceHandler)
 	mux.HandleFunc("POST /api/environment/device-reset/hostname", s.guestHostnameHandler)
 	mux.HandleFunc("GET /api/environment/device-reset", s.deviceResetStatusHandler)
 	mux.HandleFunc("POST /api/environment/device-reset/preview", s.deviceResetPreviewHandler)
@@ -318,6 +319,9 @@ func buildDeviceSummary(profile *guestprofile.Profile, id *guestidentity.Identit
 		summary.UUIDPrefix = prefixOf(id.UUID, 8)
 		if id.SystemSerial != "" {
 			summary.SystemSerialSuffix = suffixOf(id.SystemSerial, 4)
+		}
+		if summary.MachineIDPrefix == "" && profile != nil && profile.Migration != nil && profile.Migration.Hardware.UUID == id.UUID {
+			summary.MachineIDPrefix = prefixOf(profile.Migration.MachineID, 8)
 		}
 		if summary.MachineIDPrefix == "" && len(id.MachineID()) >= 8 {
 			summary.MachineIDPrefix = id.MachineID()[:8]
