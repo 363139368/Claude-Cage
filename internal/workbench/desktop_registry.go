@@ -609,7 +609,7 @@ func (s *Server) inspectDesktops(ctx context.Context) (map[string]desktopObserva
 func (s *Server) readDesktopInspection(ctx context.Context, probe string) (map[string]desktopObservation, error) {
 	// The catalog includes stopped profiles and identity snapshots. Use the
 	// shared connection's larger reply allowance, as for usage history.
-	data, _, err := s.guestSharedInput(ctx, "exec /usr/bin/python3 -I -", []byte(probe), 4<<20)
+	data, _, err := s.guestSharedInput(ctx, "exec /usr/bin/python3 -I -c "+shellescape.Quote(probe), nil, 4<<20)
 	var observations map[string]desktopObservation
 	if err != nil || json.Unmarshal(data, &observations) != nil {
 		return nil, errors.New("无法读取 Desktop 运行状态")
