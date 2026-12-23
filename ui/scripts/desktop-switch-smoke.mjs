@@ -15,12 +15,21 @@ const instances = ["1234567890abcdef12345678", "1234567890abcdef12345679"].map((
 const accounts = instances.map(({ account_id: id, label, number }) => ({ id, label, number }));
 const activations = [];
 let failed = false;
+let holdCatalog;
+let delayedReads = 0;
 const { page, browser, errors, state } = await createWorkbench({
   url: display.url, mockWebSockets: false,
   beforeNavigate: async (page, state) => {
     state.status.vm_running = state.status.ready = state.status.account_desktops_supported = true;
-    await page.route("**/api/desktop-instances", route =>
-      route.fulfill({ json: { supported: true, instances, accounts, redirects: {} } }));
+    await page.route("**/api/desktop-instances", async route => {
+      const snapshot = structuredClone(instances);
+      if (holdCatalog) {
+        delayedReads++;
+        snapshot[0].generation--; // stale data must not replace the live canvas
+        await holdCatalog;
+      }
+      await route.fulfill({ json: { supported: true, instances: snapshot, accounts, redirects: {} } });
+    });
     await page.route("**/api/desktop-instances/*/vnc-credentials", route =>
       route.fulfill({ json: { native_input: false, display_scale: 1 } }));
     for (const action of ["start", "browser"]) {
@@ -83,6 +92,25 @@ try {
   await page.waitForFunction(row => !row.hasAttribute("aria-current"), await browserRow.elementHandle());
   assert.equal(activations.at(-1), path.replace("/vnc", "/start"));
   assert.equal(display.stats.connections, 3, "raising another window reconnected its display");
+  // A slow ownership check must not serialize clicks or accumulate one
+  // inspection per click. Read the latest generation after the burst.
+  const active = await pane(0).locator("canvas").elementHandle();
+  let release;
+  holdCatalog = new Promise(resolve => { release = resolve; });
+  const requested = page.waitForRequest("**/api/desktop-instances");
+  await show(1);
+  await requested;
+  const hidden = await pane(1).locator("canvas").elementHandle();
+  await show(0);
+  await show(1);
+  await show(0);
+  instances[1].generation++;
+  holdCatalog = null;
+  release();
+  assert.equal(delayedReads, 1, "switches piled up behind a slow catalog");
+  await page.waitForFunction(canvas => !canvas.isConnected && !canvas.width, hidden);
+  assert.ok(await active.isVisible(), "stale inspection discarded the active display");
+  assert.equal(display.stats.connections, 3);
   assert.deepEqual(errors, []);
   console.log("PASS: Desktop focus, paused frames, failed activation and generation replacement");
 } finally {

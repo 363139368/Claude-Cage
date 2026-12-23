@@ -99,7 +99,6 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   const [panes, setPanes] = useState([]);
   const [pending, setPending] = useState("");
   const lock = useRef(false);
-  const generation = useRef(0);
   const loading = useRef(null);
   const catalogRef = useRef(catalog);
   catalogRef.current = catalog;
@@ -114,16 +113,17 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   onHideRef.current = onHide;
   const onDefaultRemovedRef = useRef(onDefaultRemoved);
   onDefaultRemovedRef.current = onDefaultRemoved;
-  const refresh = useCallback(async (background = false, silent = false) => {
-    const g = ++generation.current;
-    const request = api("/desktop-instances");
-    loading.current = request;
+  useEffect(() => () => { loading.current = null; }, []);
+  const refresh = useCallback(async function readCatalog(background = false, silent = false) {
+    const read = { request: api("/desktop-instances"), refreshAgain: false };
+    loading.current = read;
+    const current = () => loading.current === read && !read.refreshAgain;
     try {
-      const next = await request;
+      const next = await read.request;
       if (next.instances) next.instances = next.instances.map(item => accountInstance(item, next.accounts));
       // A newer request owns the rendered list, but the caller may still
       // need this response to focus a specific authorized instance.
-      if (g !== generation.current) return next;
+      if (!current()) return next;
       const nextDefaultRedirect = next?.redirects?.default || "";
       if (previousDefaultRedirect.current !== null) {
         const merged = desktopMergeNoticeTarget(previousDefaultRedirect.current, next);
@@ -146,9 +146,12 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       setPanes(old => old === previous ? updated : reconcileAccountDesktopPanes(old, next, Boolean(visibleRef.current)));
       return next;
     } catch (e) {
-      if (g === generation.current && !silent && !(background && e.status === 409)) notifyRef.current(e.message);
+      if (current() && !silent && !(background && e.status === 409)) notifyRef.current(e.message);
     } finally {
-      if (loading.current === request) loading.current = null;
+      if (loading.current === read) {
+        loading.current = null;
+        if (read.refreshAgain) void readCatalog(true);
+      }
     }
   }, []);
   // A click during startup can join the preload. Mutations always refresh
@@ -157,7 +160,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     if (catalogRef.current) return catalogRef.current;
     if (!loading.current) return refresh();
     try {
-      return await loading.current;
+      return await loading.current.request;
     } catch (error) {
       notifyRef.current(error.message);
     }
@@ -263,9 +266,11 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         setPanes((old) => removeDesktopPane(old, account.id));
         if (closingOnly) onHide();
       }
-      // A confirmed window change can accept input immediately. Refresh
-      // ownership and generation without locking the sidebar on inspection.
-      if (switching) void refresh(true);
+      // A confirmed switch can accept input immediately. During a burst,
+      // discard the older snapshot and inspect ownership once more at the
+      // end. Explicit mutations and lifecycle events still read immediately.
+      if (switching && loading.current) loading.current.refreshAgain = true;
+      else if (switching) void refresh(true);
       else if (!coldStart) await refresh();
       if (action !== "stop") focus(account.id);
       return true;
