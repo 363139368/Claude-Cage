@@ -574,6 +574,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	view := map[string]any{
 		"account_desktops_supported": s.accountDesktopsSupported(),
+		"portable_browser_state":     1,
 		"account_networks_supported": s.accountNetworksSupported(),
 		"plugin_desktops_supported":  localStorage,
 		"desktop_catalog_revision":   s.desktopCatalogRevision.Load(),
