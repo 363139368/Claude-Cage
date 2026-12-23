@@ -45,6 +45,19 @@ func runVMCommand(path, state string, args, startArgs []string, cfg cage.Config,
 			return fail(err)
 		}
 	}
+	if len(args) == 2 && args[0] == "info" && args[1] == "--migration" {
+		if err := exportMigration(filepath.Dir(path), state, cfg); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
+	if len(args) == 2 && args[0] == "info" && args[1] == "--backup-disk" {
+		if err := offlineBackup(filepath.Dir(path), state, os.Stdin); err != nil {
+			return fail(err)
+		}
+		fmt.Println(`{"backed_up":true}`)
+		return 0
+	}
 	if management {
 		code := cli.Main(args, cli.Stdio())
 		if code == 0 && args[0] == "stop" && !keepProxy {
