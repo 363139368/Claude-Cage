@@ -98,8 +98,12 @@ const contributionText = item => contributions(item).map(entry => entry.title).j
 // so only advertise Claude access for extensions after tool discovery.
 const hasServer = item => !item.contributes || Boolean(item.contributes.mcp_servers?.length);
 const hasWorkbenchUI = item => Boolean(item.contributes?.views?.length || item.contributes?.desktop_apps?.length);
+const pageNotice = item => item.contributes?.views?.length && hasServer(item) &&
+  translate("扩展页面可以自动执行本插件的操作，不会逐次请求授权。");
+// Drafts and older remote workbenches can still include private page actions.
+const claudeTools = item => (item?.tools || []).filter(tool => !tool.page_only);
 const offersClaudeTools = item => item.loaded
-  ? Boolean(item.tools?.some(tool => !tool.page_only) || item.prompts?.length)
+  ? Boolean(claudeTools(item).length || item.prompts?.length)
   : hasServer(item) && !hasWorkbenchUI(item);
 
 export function purposes(item) {
@@ -377,19 +381,19 @@ async function installPlugin(model, entry, onConfirm) {
   const adds = contributionText(offer);
   const runs = offer.kind === "guest"
     ? translate("插件在 Cage 环境中以普通用户身份运行，它声明需要：{0}。", permissionText(offer.permissions))
-    : translate("插件以你的系统账户权限在这台电脑上运行，它声明需要：{0}。调用前会弹窗征求你的同意，你可以选择始终允许。", permissionText(offer.permissions));
-  // A plugin with tools can be allowed for good at install: the user's nod is remembered.
-  const offerAlways = !replace && offer.source === "market" && hasServer(offer);
+    : translate("插件以你的系统账户权限在本机运行（{0}）。", permissionText(offer.permissions));
+  // A view's private service does not imply there are tools to authorize.
+  const offerAlways = !replace && offer.source === "market" && offersClaudeTools(offer);
   const answer = offer.source === "market" ? await onConfirm({
     title: replace ? translate("更新「{0}」到 {1}？", pluginTitle(offer), offer.version) : translate("安装「{0}」？", pluginTitle(offer)),
-    body: [runs, adds && translate("它还会添加：{0}。", adds), translate("只安装你信任的插件。"), replace && translate("旧版本会移到数据目录的 plugins-removed 中保留。")].filter(Boolean).join(" "),
+    body: [runs, adds && translate("它还会添加：{0}。", adds), pageNotice(offer), translate("只安装你信任的插件。"), replace && translate("旧版本会移到数据目录的 plugins-removed 中保留。")].filter(Boolean).join(" "),
     confirm: replace ? "更新" : "安装",
     ...(offerAlways ? { check: "安装后始终允许它的工具，不再逐次询问" } : {}),
   }) : true;
   if (!answer) return false;
   const body = offer.source === "market" ? { install: offer.name, source: "market", ...(replace ? { replace: true } : {}) } : { install: offer.name };
   const installed = await model.change(body, `install:${offer.name}`);
-  if (installed && answer.checked) await model.change({ plugin: offer.name, always: true }, `always:${offer.name}`);
+  if (installed && offerAlways && answer.checked) await model.change({ plugin: offer.name, always: true }, `always:${offer.name}`);
   return installed;
 }
 
@@ -758,9 +762,7 @@ function confirmHostMode(onConfirm) {
   });
 }
 
-// Grants shows whether the plugin's tools are asked about on each call or
-// allowed for good. The same grant covers calls from Claude and from the
-// plugin's own pages. The built-in commands plugin (Host Mode) grants
+// Grants controls calls from Claude. The built-in commands plugin grants
 // computer-wide commands and local file access, while keeping any legacy
 // per-project grants visible so they can still be revoked.
 function Grants({ model, plugin, onConfirm }) {
@@ -817,8 +819,7 @@ function Grants({ model, plugin, onConfirm }) {
     <section className="plugin-grants" aria-label={tr("授权")}>
       <div className="plugin-grants-head">
         <div>
-          <strong>{offersClaudeTools(plugin) ? tr("授权") : tr("插件页面调用工具")}</strong>
-          {offersClaudeTools(plugin) && <p>{always ? tr("Claude 和插件页面调用它的工具时不再询问。插件更新后如果需要新的权限，会重新询问。") : tr("Claude 或插件页面每次调用它的工具前，都会弹窗询问。")}</p>}
+          <strong>{tr("Claude 工具")}</strong>
         </div>
         <div className="plugin-segmented" role="radiogroup" aria-label={tr("调用工具时")}>
           <button type="button" role="radio" aria-checked={!always} disabled={Boolean(busy)} onClick={() => always && change({ plugin: plugin.name, always: false }, key)}>{tr("每次询问")}</button>
@@ -932,10 +933,10 @@ function Detail({ model, name, onConfirm, onPage }) {
   );
   const info = entryInfo(entry, view);
   const plugin = entry.plugin, offer = entry.offer;
-  const tools = plugin?.tools || [];
+  const tools = claudeTools(plugin);
   const declared = (plugin || offer).permissions || [];
   const added = contributions(plugin || offer);
-  const showTools = tools.length > 0 || (!added.length && hasServer(info.item));
+  const showTools = tools.length > 0 || (!info.item.loaded && offersClaudeTools(info.item));
   const defaultTab = added.length ? "contributions" : showTools ? "tools" : "permissions";
   const tab = selectedTab === "tools" && !showTools ? defaultTab : selectedTab || defaultTab;
   // The open-source project and requirements the market says the plugin has.
@@ -1034,8 +1035,8 @@ function Detail({ model, name, onConfirm, onPage }) {
       {offer?.problem && <div className="plugin-banner problem" role="status"><TriangleAlert size={17} /><div><strong>{plugin ? tr("暂时无法更新") : tr("暂时无法安装")}</strong><p>{offer.problem}</p></div></div>}
       <nav className="plugin-tabs" role="tablist" aria-label={tr("{0} 的内容", (info.title))}>
         {added.length > 0 && <button type="button" role="tab" aria-selected={tab === "contributions"} onClick={() => setTab("contributions")}>{tr("功能")}<em>{added.length}</em></button>}
-        {showTools && <button type="button" role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{tr("工具")}<em>{tools.length}</em></button>}
-        <button type="button" role="tab" aria-selected={tab === "permissions"} onClick={() => setTab("permissions")}>{plugin ? tr("授权与权限") : tr("权限")}<em>{declared.length}</em></button>
+        {showTools && <button type="button" role="tab" aria-selected={tab === "tools"} onClick={() => setTab("tools")}>{tr("Claude 工具")}<em>{tools.length}</em></button>}
+        <button type="button" role="tab" aria-selected={tab === "permissions"} onClick={() => setTab("permissions")}>{plugin && showTools ? tr("授权与权限") : tr("权限")}<em>{declared.length}</em></button>
         {plugin?.settings?.length > 0 && <button type="button" role="tab" aria-selected={tab === "settings"} onClick={() => setTab("settings")}>{tr("设置")}<em>{plugin.settings.length}</em></button>}
       </nav>
       <div className="plugin-page-body">
@@ -1057,7 +1058,7 @@ function Detail({ model, name, onConfirm, onPage }) {
             <Wrench size={22} />
             <p>{!plugin ? tr("安装并运行后，这里会列出插件提供给 Claude 的工具。") : plugin.needs_settings ? tr("填写必填设置后，这里会列出插件提供的工具。") : plugin.problem ? tr("插件无法加载，没有可用的工具。") : !on ? tr("启用插件后，这里会列出它提供的工具。") : !view.enabled ? tr("开启主机工具后，这里会列出插件提供的工具。") : tr("插件运行后，这里会列出它提供的工具。")}</p>
           </div> : <>
-            {plugin && hasServer(plugin) && <Grants model={model} plugin={plugin} onConfirm={onConfirm} />}
+            {plugin && showTools && <Grants model={model} plugin={plugin} onConfirm={onConfirm} />}
             <p className="plugin-page-lead">{tr("权限由插件自行声明，供你在安装前判断。")}</p>
             {declared.length ? <ul className="plugin-permission-list">
               {declared.map(key => {
@@ -1275,6 +1276,7 @@ function DraftCard({ draft, model, onConfirm, onPage }) {
   const discarding = busy === `draft-discard:${draft.id}`;
   const title = draft.display_name || pluginTitle({ name: draft.name });
   const added = contributions(draft);
+  const tools = claudeTools(draft);
   const declared = draft.permissions || [];
 
   const openFile = async (relPath) => {
@@ -1297,11 +1299,11 @@ function DraftCard({ draft, model, onConfirm, onPage }) {
       ? translate("同名插件已安装，旧版本会移到 plugins-removed 中保留，且原有的「始终允许」授权会被强制撤销。")
       : "";
     const runNote = kind === "host"
-      ? translate("你将以「主机插件」身份在这台电脑上运行它，调用前会逐次弹窗询问。请先展开并确认源码可信。")
+      ? translate("插件以你的系统账户权限运行。只安装你信任的插件。")
       : translate("插件将在 Cage 环境内以普通用户身份运行。");
     const confirmed = await onConfirm({
       title: draft.exists ? translate("覆盖安装草稿「{0}」？", title) : translate("安装自定义插件「{0}」？", title),
-      body: [runNote, overwriteNote].filter(Boolean).join(" "),
+      body: [runNote, pageNotice(draft), overwriteNote].filter(Boolean).join(" "),
       confirm: draft.exists ? "覆盖并重载" : "安装并重载",
       danger: kind === "host" || draft.existing_source === "default",
     });
@@ -1380,10 +1382,10 @@ function DraftCard({ draft, model, onConfirm, onPage }) {
           <span className="plugin-draft-label">{tr("声明权限")}</span>
           <span>{permissionText(declared)}</span>
         </div>
-        {draft.tools?.length > 0 && (
+        {tools.length > 0 && (
           <div>
             <span className="plugin-draft-label">{tr("MCP 工具")}</span>
-            <span className="plugin-draft-chips">{draft.tools.map(t => <code key={t.name}>{t.name}</code>)}</span>
+            <span className="plugin-draft-chips">{tools.map(t => <code key={t.name}>{t.name}</code>)}</span>
           </div>
         )}
         {added.length > 0 && (
@@ -1399,7 +1401,7 @@ function DraftCard({ draft, model, onConfirm, onPage }) {
           <TriangleAlert size={16} />
           <div>
             <strong>{tr("主机插件风险提示")}</strong>
-            <p>{tr("主机插件以你的系统账户在这台电脑上运行，不受环境隔离保护。请仔细检查下方所有文件后再安装；安装后默认逐次弹窗确认，且原有授权会被清空。")}</p>
+            <p>{tr("插件以你的系统账户权限运行。只安装你信任的插件。")}</p>
           </div>
         </div>
       )}

@@ -33,6 +33,9 @@ func TestPluginViewFilesAreServedConfined(t *testing.T) {
 	write("view/index.html", "<p>page</p>")
 	write("view/app.js", "1")
 	write("secret.txt", "outside the page's folder")
+	if err := s.setHostPluginAlways("notes", "", true); err == nil {
+		t.Fatal("a static page received a Claude tool grant")
+	}
 	linkErr := os.Symlink(filepath.Join(dir, "secret.txt"), filepath.Join(dir, "view", "link.js"))
 	get := func(path string) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
@@ -151,9 +154,6 @@ func TestHostPageCanCallItsServerWithoutServingClaude(t *testing.T) {
 	if err := os.WriteFile(path, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setHostPluginAlways("clock", "", true); err != nil {
-		t.Fatal(err)
-	}
 	reload := httptest.NewRecorder()
 	s.setHostTools(reload, trustedPluginRequest(s, http.MethodPost, "/api/host-tools", `{"reload":true}`))
 	if reload.Code != http.StatusOK {
@@ -163,7 +163,7 @@ func TestHostPageCanCallItsServerWithoutServingClaude(t *testing.T) {
 	if view.Enabled || view.Running || s.hostTools.bridge != nil {
 		t.Fatal("starting the page exposed tools to Claude")
 	}
-	if len(view.Plugins) != 2 || !view.Plugins[1].Loaded || view.Plugins[1].Contributes.Views[0].URL == "" {
+	if len(view.Plugins) != 2 || !view.Plugins[1].Loaded || view.Plugins[1].Always || view.Plugins[1].Contributes.Views[0].URL == "" {
 		t.Fatalf("clock page unavailable: %+v", view.Plugins)
 	}
 	call := func(trusted bool) *httptest.ResponseRecorder {
@@ -181,6 +181,18 @@ func TestHostPageCanCallItsServerWithoutServingClaude(t *testing.T) {
 	}
 	if rec := call(true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"text"`) {
 		t.Fatalf("trusted call: %d %s", rec.Code, rec.Body)
+	}
+	if s.hostToolsView().Plugins[1].Always {
+		t.Fatal("using the page granted Claude access")
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(manifest, `"main"`, `"replacement"`)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(true); rec.Code != http.StatusForbidden {
+		t.Fatalf("changed binding reached the old server: %d %s", rec.Code, rec.Body)
+	}
+	if err := os.WriteFile(path, []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.setHostPluginOn("clock", false); err != nil {
 		t.Fatal(err)

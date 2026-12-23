@@ -90,10 +90,21 @@ func (h *hostTools) close() {
 	}
 }
 
-// ensureHostTools brings what runs in line with the preference.
-// Called under the lifecycle lock
-// whenever the environment is known to be reachable, so a forward that
-// dropped is replaced on the next check.
+func (s *Server) loadedPlugin(name string) *hostbridge.External {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.hostTools != nil {
+		for _, plugin := range s.hostTools.plugins {
+			if plugin.Manifest.Name == name {
+				return plugin
+			}
+		}
+	}
+	return nil
+}
+
+// ensureHostTools reconciles running plugins and the Claude connection
+// under the lifecycle lock, replacing a dropped forward on the next check.
 func (s *Server) ensureHostTools() error {
 	if s.clientOnly {
 		return nil
