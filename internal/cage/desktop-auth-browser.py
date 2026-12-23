@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 import os
 import re
+import runpy
 import secrets
 import threading
 from http.server import BaseHTTPRequestHandler
@@ -217,17 +218,9 @@ def pref_lines(values):
     return {f'user_pref("{key}", {json.dumps(value)});' for key, value in values.items()}
 
 
-def replace_prefs(path, original, lines):
-    content = "".join(lines)
-    if content == original:
-        return
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:
-        out.write(content)
-    os.replace(out.name, path)
-
-
 def prepare_profile(profile):
-    profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prefs = runpy.run_path(str(Path(__file__).with_name("firefox-profile.py")))
+    replace_prefs = prefs["replace_prefs"]
     startup = profile / "user.js"
     saved = profile / "prefs.js"
     original = startup.read_text() if startup.exists() else ""
@@ -248,10 +241,7 @@ def prepare_profile(profile):
         locale = re.search(r'^user_pref\("intl\.locale\.requested", "([A-Za-z0-9-]+)"\);$', original, re.M)
         if locale:
             lang = locale[1]
-            legacy.update(pref_lines({
-                "intl.locale.requested": lang,
-                "intl.accept_languages": ",".join(dict.fromkeys([lang, lang.split("-")[0]])),
-            }))
+            legacy.update(pref_lines(prefs["language_prefs"](lang)))
         legacy.intersection_update(entries)
 
     # Update prefs.js before removing the old startup entries, so a failed
@@ -264,7 +254,6 @@ def prepare_profile(profile):
         replace_prefs(saved, content, [line for line in content.splitlines(keepends=True)
                                        if line.strip() not in obsolete])
 
-    lines = [line for line in original.splitlines(keepends=True) if line.strip() not in legacy]
     # Firefox defers interrupted sessions for manual restore instead of
     # opening a recovery tab alongside the homepage. Keep explicit choices.
     defaults = {CRASH_RESTORE: False}
@@ -272,12 +261,7 @@ def prepare_profile(profile):
         defaults.update({"browser.shell.checkDefaultBrowser": False,
                          "browser.aboutwelcome.enabled": False,
                          "browser.startup.homepage_override.mstone": "ignore"})
-    for key, value in defaults.items():
-        if not any(line.strip().startswith(f'user_pref("{key}",') for line in lines):
-            if lines and not lines[-1].endswith("\n"):
-                lines.append("\n")
-            lines.append(f'user_pref("{key}", {json.dumps(value)});\n')
-    replace_prefs(startup, original, lines)
+    prefs["prepare"](profile, defaults=defaults, legacy=legacy)
 
 
 def clean_environment(env=None):
