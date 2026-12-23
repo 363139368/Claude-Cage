@@ -603,7 +603,13 @@ func (list *claudeAccountList) accountForDesktopLogin(target *claudeAccount, obs
 }
 
 func (s *Server) inspectDesktops(ctx context.Context) (map[string]desktopObservation, error) {
-	data, err := s.guestQuick(ctx, "exec /usr/bin/python3 -I -c "+shellescape.Quote(desktopInspection))
+	return s.readDesktopInspection(ctx, desktopInspection)
+}
+
+func (s *Server) readDesktopInspection(ctx context.Context, probe string) (map[string]desktopObservation, error) {
+	// The catalog includes stopped profiles and identity snapshots. Use the
+	// shared connection's larger reply allowance, as for usage history.
+	data, _, err := s.guestSharedInput(ctx, "exec /usr/bin/python3 -I -", []byte(probe), 4<<20)
 	var observations map[string]desktopObservation
 	if err != nil || json.Unmarshal(data, &observations) != nil {
 		return nil, errors.New("无法读取 Desktop 运行状态")
