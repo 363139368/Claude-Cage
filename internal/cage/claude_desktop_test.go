@@ -13,6 +13,13 @@ import (
 	"testing"
 )
 
+func TestPortableBrowserAuthorization(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), findPythonForTest(t), "-I", "desktop-auth-import.test.py")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("browser authorization: %v\n%s", err, out)
+	}
+}
+
 func TestStandaloneBrowserDesktopCallback(t *testing.T) {
 	skipGuestScriptOnWindows(t)
 	cmd := exec.CommandContext(t.Context(), findPythonForTest(t), "-I", "desktop-files.test.py",
