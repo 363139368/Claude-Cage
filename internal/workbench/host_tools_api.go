@@ -261,10 +261,7 @@ func (s *Server) hostToolsView() hostToolsView {
 			plugin.Settings = pluginSettingsView(manifest, settings[manifest.Name])
 			plugin.NeedsSettings = len(pluginMissingSettings(manifest, settings[manifest.Name])) > 0
 		}
-		// A page of a plugin on this computer has nothing to call while the
-		// tools are turned off; one inside the environment still does.
-		if plugin.Supported && plugin.Enabled && manifest.Name == entry.Name() && plugin.Contributes != nil &&
-			(enabled || manifest.Kind == hostbridge.KindGuest) {
+		if plugin.Supported && plugin.Enabled && manifest.Name == entry.Name() && plugin.Contributes != nil {
 			for index := range plugin.Contributes.Views {
 				plugin.Contributes.Views[index].URL = s.hostViewURL(manifest.Name, plugin.Contributes.Views[index].ID)
 			}

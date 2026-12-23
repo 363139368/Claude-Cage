@@ -819,8 +819,8 @@ type LoadOptions struct {
 	// manifest and where its files are here. Nil where there is nowhere to
 	// run one.
 	Guest func(ctx context.Context, manifest Manifest, dir string) (*exec.Cmd, error)
-	// GuestOnly leaves the plugins that run on this computer unstarted.
-	GuestOnly bool
+	// Include, when set, selects which servers to start before running any code.
+	Include func(Manifest) bool
 }
 
 // LoadPlugins starts every plugin found in the subdirectories of dir that
@@ -865,7 +865,7 @@ func LoadPlugins(ctx context.Context, dir string, options LoadOptions) ([]*Exter
 		if manifest.Unavailable(version, options.Guest != nil) != "" || len(manifest.serverCommand()) == 0 {
 			continue
 		}
-		if options.GuestOnly && manifest.Kind != KindGuest {
+		if options.Include != nil && !options.Include(manifest) {
 			continue
 		}
 		plugin := &External{Manifest: manifest, Dir: path, ProjectDir: options.ProjectDir, CheckProject: options.CheckProject, Approve: approve}

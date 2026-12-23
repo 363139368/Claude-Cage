@@ -5,18 +5,11 @@ group: 日常工作
 order: 6.2
 keywords: 插件 插件市场 MCP 扩展 主机插件 环境内插件 授权 权限 弹窗 cage-plugins desktop-control blender office npx uvx
 ---
-## 设计理念：插件 = MCP + 扩展
+## 什么时候需要开启主机工具
 
-Cage 的核心路线是把有风险的运行外壳（Claude Code、Claude Desktop 与内置浏览器）关在轻量化的本地 Debian 13 隔离环境中，再通过标准 [MCP](https://modelcontextprotocol.io) 插件，让 Claude 安全、受控地使用本机能力。相比直接暴露主机 SSH，每一次越出环境的调用都有清晰的权限声明与用户授权。
+**自己使用插件时，无需开启主机工具。** 安装并启用插件后，你可以从侧栏打开「Claude 账号导入」、查看「系统状态」浮窗，或使用插件提供的桌面应用。页面调用本机工具时，仍按你的授权设置确认。
 
-在 Cage 中，**插件 = MCP + 扩展**，分别承担两项职责，一个插件可以同时提供两者：
-
-| 形态 | 作用 | 对应清单字段 |
-| --- | --- | --- |
-| **给 Claude 的能力（MCP）** | 提供标准输入输出的 MCP 工具，让环境里的 Claude 能够操作本机桌面、处理本地文档、调用本机软件或读写环境内服务 | `contributes.mcpServers` |
-| **定制 Cage（扩展）** | 在 Cage 侧栏新增独立的沙箱页面，把状态面板、控制台或工作流界面直接融进工作台 | `contributes.views` |
-
-通过开放的插件市场 [cage-plugins](https://github.com/Lee-xeo/cage-plugins)，开源社区可以持续贡献各类 MCP 工具与工作台扩展，而不必挤进 Cage 主仓库的 Issue 列表；Cage 核心团队也能专注于隔离环境、网络与工作台本身的稳定性。
+**想让 Claude 调用插件工具时**，打开「插件 → 插件设置 → 允许 Claude 使用这台电脑」。例如，开启后 Claude 可以通过「系统状态」查询资源占用。关闭后，你仍能看浮窗。账号导入工具只供插件页面使用，即使开启这个开关，Claude 也看不到它们。
 
 ## 主机插件与环境内插件
 
@@ -31,7 +24,7 @@ Cage 的核心路线是把有风险的运行外壳（Claude Code、Claude Deskto
 
 ## 从插件市场安装与管理
 
-1. 在工作台左侧栏打开 **插件**，先开启总开关。
+1. 在工作台左侧栏打开 **插件**。
 2. 切换到 **插件市场**，按分类（桌面控制、开发、系统与状态、网络、文件、效率、示例）浏览或搜索插件。
 3. 打开插件详情页，查看功能说明、声明的权限以及基于的上游开源项目信息，点击安装即可。
 
@@ -43,7 +36,7 @@ Cage 的核心路线是把有风险的运行外壳（Claude Code、Claude Deskto
 - **设置与密钥**：插件可以声明需要填写的设置（如服务地址、访问令牌），在详情页的 **设置** 标签中填写。必填项为空时插件显示「需要配置」且不启动，保存后自动启动。密钥用你的 Cage 账户加密保存，保存后不再显示；Cage 锁定时，用到密钥的插件会停止，解锁后自动恢复。详见[插件文档](../plugins.md#设置与密钥)。
 - **默认预装与卸载**：Cage 首次初始化时会自动部署官方精选的默认预装插件（`cage-plugin` 插件工坊与 `use-cage` 控制 Cage），记录在配置目录的 `default-plugins.json` 中。默认预装插件可像普通插件一样随时停用或卸载；卸载后更新 Cage 不会强制装回，需要时可在 **插件设置 → 已卸载的默认插件** 中一键恢复。
 - **停用与卸载**：每个插件（包括内置的命令插件）都可以单独停用，停用后停止运行且不向 Claude 暴露工具，文件留在原处。卸载或更新插件时，旧目录会移到配置目录的 `plugins-removed/` 下保留，不会直接删除。
-- **在 Claude Code 与 Desktop 中显式调用**：已启用的插件统一通过名为 `computer` 的 MCP 服务提供给 Claude Code、默认 Claude Desktop 以及多账号编号 Desktop。每个提供模型工具的插件（以及插件自身声明的 MCP Prompts）都会暴露为斜杠指令：在 Claude Code 中输入 `/mcp__computer__<插件或指令名>`（例如 `/mcp__computer__commands`），或在 Claude Desktop 输入框的 `/` / `+` 菜单中选用 `computer` 下的对应指令，即可显式指定调用该插件的工具。
+- **在 Claude Code 与 Desktop 中显式调用**。开启主机工具后，Cage 通过名为 `computer` 的 MCP 服务把已启用插件向模型开放的工具和指令提供给 Claude Code、默认 Claude Desktop 以及多账号编号 Desktop。在 Claude Code 中输入 `/mcp__computer__<插件或指令名>`（例如 `/mcp__computer__commands`），或在 Claude Desktop 输入框的 `/` 或 `+` 菜单中选用 `computer` 下的对应指令。
 
 ## 让 Claude 查找并创建插件（`cage-plugin`）
 

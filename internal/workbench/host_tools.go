@@ -54,9 +54,8 @@ type hostTools struct {
 	done chan struct{}
 	// configured is when the environment's clients were last given the entry.
 	configured time.Time
-	// serving is false when the tools for Claude are turned off: plugins
-	// inside the environment still run, for their own pages, but there is
-	// no server, no forward and nothing on this computer is started.
+	// serving controls the bridge and forward to Claude. The workbench
+	// can still call its own plugins on either side of the connection.
 	serving bool
 	// awaitingUnlock says a plugin was stopped, or not started, because Cage
 	// is locked and the plugin receives secrets; unlocking starts them again.
@@ -91,9 +90,8 @@ func (h *hostTools) close() {
 	}
 }
 
-// ensureHostTools brings what runs in line with the preference. With it on,
-// the tools are served to Claude; with it off, only the plugins inside the
-// environment run, for their own pages. Called under the lifecycle lock
+// ensureHostTools brings what runs in line with the preference.
+// Called under the lifecycle lock
 // whenever the environment is known to be reachable, so a forward that
 // dropped is replaced on the next check.
 func (s *Server) ensureHostTools() error {
@@ -138,10 +136,25 @@ func (s *Server) ensureHostTools() error {
 	return cleanupErr
 }
 
+// The workbench itself calls Tailscale. Other plugins need a server
+// without Claude only when a page explicitly binds to it.
+func workbenchUsesServer(m hostbridge.Manifest) bool {
+	if m.Name == tailnetPlugin && m.Kind == hostbridge.KindGuest {
+		return true
+	}
+	return m.Contributes != nil && slices.ContainsFunc(m.Contributes.Views, func(v hostbridge.View) bool {
+		return v.Server != ""
+	})
+}
+
 func (s *Server) startHostTools(serving bool) error {
-	token, err := s.hostToolsToken()
-	if err != nil {
-		return err
+	var token string
+	if serving {
+		var err error
+		token, err = s.hostToolsToken()
+		if err != nil {
+			return err
+		}
 	}
 	approvals := desktopclient.NewHostApprovals()
 	approvals.AllowAnyDir = true
@@ -171,7 +184,8 @@ func (s *Server) startHostTools(serving bool) error {
 	external, failures := hostbridge.LoadPlugins(ctx, filepath.Join(s.profile, "plugins"), hostbridge.LoadOptions{
 		Taken: hostbridge.CommandTools(true, true), TakenPrompts: []string{desktopclient.HostCommandsPlugin}, Off: off, Version: version.Version,
 		ProjectDir: s.hostActiveProjectDir(), CheckProject: s.checkCLIHostProject,
-		Approve: approvals.ApproveTool, Guest: s.guestPluginCommand, GuestOnly: !serving, Env: s.workspaceControlPluginEnv(control)})
+		Approve: approvals.ApproveTool, Guest: s.guestPluginCommand, Env: s.workspaceControlPluginEnv(control),
+		Include: func(m hostbridge.Manifest) bool { return serving || workbenchUsesServer(m) }})
 	var problems []string
 	pluginProblems := map[string]string{}
 	missingPrograms := map[string]string{}
