@@ -231,10 +231,13 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         focus(account.id);
         return true;
       }
+      const switching = account.running && (action === "start" || action === "browser");
       if (action !== "focus") {
         let job = await api(entry(account.id) + "/" + action, url ? { url } : {});
-        // Switching windows in a live display usually takes one round trip.
-        let delay = account.running && (action === "start" || action === "browser") ? 150 : 500;
+        // The controller can wake this request as soon as focus is confirmed.
+        // Older controllers ignore wait and continue with normal polling.
+        if (switching && job.running) job = await api("/agent/jobs/" + job.id + "?wait=1");
+        let delay = switching ? 150 : 500;
         while (job.running) {
           await new Promise((resolve) => setTimeout(resolve, delay));
           delay = Math.min(delay * 2, 500);
@@ -260,7 +263,10 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
         setPanes((old) => removeDesktopPane(old, account.id));
         if (closingOnly) onHide();
       }
-      if (!coldStart) await refresh();
+      // A confirmed window change can accept input immediately. Refresh
+      // ownership and generation without locking the sidebar on inspection.
+      if (switching) void refresh(true);
+      else if (!coldStart) await refresh();
       if (action !== "stop") focus(account.id);
       return true;
     } catch (e) {
@@ -875,12 +881,12 @@ export function DesktopPane({
   );
 }
 
-export const browserDisplayKey = browser => browser.id + ":" + browser.generation;
+export const accountDisplayKey = item => item.id + ":" + item.generation;
 
 // Keep two recent local displays while switching accounts. Their paced
 // viewers stop asking for pixels until shown. Continuous streams (remote
 // clients and the ordinary browser) retain only a brief round trip.
-export function useRecentBrowsers(key) {
+export function useRecentDisplays(key) {
   const [recent, setRecent] = useState([]);
   const local = key !== "web" && !isRemoteClient();
   useEffect(() => {
@@ -924,7 +930,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
     onStatus,
     onFallback,
     onDetails,
-    retainedBrowsers = [],
+    retainedDisplays = [],
     background = false,
     renderDefault,
     defaultControl,
@@ -947,7 +953,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   }, []);
   const defaultEntry = model.catalog?.instances?.find((item) => item.id === "default") || { id: "default", label: tr("默认 Desktop") };
   const panes = model.panes.length ? model.panes : [defaultEntry];
-  const displays = background ? panes : [...panes, ...retainedBrowsers];
+  const displays = background ? panes : [...panes, ...retainedDisplays];
   const hasDefaultPane = panes.some((pane) => pane.id === "default");
   const showDefaultHeader = panes.length > 1;
   const defaultCollapsed = showDefaultHeader && defaultToolbarCollapsed;
@@ -1077,9 +1083,9 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               </section>
             );
           }
-          const hidden = background || retainedBrowsers.includes(a);
+          const hidden = background || retainedDisplays.includes(a);
           return <DesktopPane
-            key={a.browser_only ? browserDisplayKey(a) : a.id}
+            key={a.browser_profile ? accountDisplayKey(a) : a.id}
             background={hidden}
             account={a} isBrowser={model.isBrowser(a)}
             showHeader={!a.browser_profile}

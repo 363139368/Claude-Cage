@@ -603,7 +603,7 @@ func (list *claudeAccountList) accountForDesktopLogin(target *claudeAccount, obs
 }
 
 func (s *Server) inspectDesktops(ctx context.Context) (map[string]desktopObservation, error) {
-	data, err := s.guest(ctx, "exec /usr/bin/python3 -I -c "+shellescape.Quote(desktopInspection))
+	data, err := s.guestQuick(ctx, "exec /usr/bin/python3 -I -c "+shellescape.Quote(desktopInspection))
 	var observations map[string]desktopObservation
 	if err != nil || json.Unmarshal(data, &observations) != nil {
 		return nil, errors.New("无法读取 Desktop 运行状态")
