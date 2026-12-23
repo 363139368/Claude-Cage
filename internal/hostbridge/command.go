@@ -288,6 +288,10 @@ func execute(ctx context.Context, command, shell, dir, stdin string, extraEnv ma
 	if err != nil {
 		return commandOutput{}, err
 	}
+	// Synchronous and asynchronous describe how the caller waits. Both can
+	// launch a CPU-heavy renderer. Set priority before the shell can fork,
+	// without changing the controller, plugin servers or interactive PTYs.
+	yieldToInteractiveWork(cmd)
 	cmd.Dir = dir
 	cmd.Env = mergeEnv(cmd.Env, extraEnv)
 	if stdin != "" {
