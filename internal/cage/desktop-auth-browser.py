@@ -4,16 +4,10 @@ from contextlib import closing
 import json
 import os
 import re
-import runpy
-import secrets
-import threading
-from http.server import BaseHTTPRequestHandler
-from socketserver import TCPServer
 import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
@@ -219,6 +213,7 @@ def pref_lines(values):
 
 
 def prepare_profile(profile):
+    import runpy
     prefs = runpy.run_path(str(Path(__file__).with_name("firefox-profile.py")))
     replace_prefs = prefs["replace_prefs"]
     startup = profile / "user.js"
@@ -392,6 +387,7 @@ def account_opener(args):
                     return 1
                 time.sleep(0.1)
     if desktop_pid and path.with_name("browser-only").is_file() and sign_in(urlsplit(data)):
+        import tempfile
         # Only this display may hand the login back. The service's runtime
         # directory disappears when Firefox stops. Never persist the URL.
         marker = path.with_name("login-desktop")
@@ -445,6 +441,12 @@ def handoff(address):
     parts = urlsplit(address)
     if parts.path in ("", "/") and not parts.query and not parts.fragment:
         return address
+    # Window activation also invokes this module in a fresh interpreter.
+    # Only actual link handoffs need the HTTP server and its dependencies.
+    import secrets
+    import threading
+    from http.server import BaseHTTPRequestHandler
+    from socketserver import TCPServer
     path = "/" + secrets.token_urlsafe(24)
 
     class Redirect(BaseHTTPRequestHandler):
