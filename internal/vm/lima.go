@@ -502,6 +502,15 @@ func (l *Lima) Clone(ctx context.Context, from, to string) error {
 		}
 		if profile != nil {
 			identity.Hostname = profile.Hostname
+			// Only the persistent environment receives the imported device.
+			// Template builds and scratch instances keep independent identities.
+			if profile.Migration != nil && from == vmname.Template && !vmname.IsScratch(to) {
+				dir := filepath.Dir(path)
+				if to != cage.InstanceName(dir, cage.EnvironmentDir(dir)) {
+					return errors.New("迁移目标与当前环境不一致，未创建虚拟机")
+				}
+				identity = &profile.Migration.Hardware
+			}
 		}
 	}
 	_, err = instance.CloneWithIdentity(ctx, inst, to, identity)

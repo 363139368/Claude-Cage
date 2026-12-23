@@ -583,6 +583,22 @@ func run() int {
 		}
 		return 0
 	}
+	if slices.Equal(args, []string{"info", "--migration-capabilities"}) && !cage.ContainerOnly {
+		fmt.Println(`{"migration":1,"disk":true,"restore":true}`)
+		return 0
+	}
+	if slices.Equal(args, []string{"info", "--check-migration"}) {
+		// Also a capability check: old builds reject the new profile field.
+		cfg, err := cage.Load(path)
+		if err != nil {
+			return fail(err)
+		}
+		if cage.ContainerOnly || cfg.GuestProfile == nil || cfg.GuestProfile.Migration == nil {
+			return fail(errors.New("没有可导入的设备配置"))
+		}
+		fmt.Println(`{"migration":1}`)
+		return 0
+	}
 	if args[0] == "init" {
 		if err = host.EnsurePrivateDir(filepath.Dir(path)); err != nil {
 			return fail(err)
@@ -605,7 +621,7 @@ func run() int {
 	}
 	cfg, err := cage.Load(path)
 	management := args[0] == "stop" || args[0] == "list" || args[0] == "info"
-	if err != nil && !management {
+	if err != nil && (!management || slices.Equal(args, []string{"info", "--migration"})) {
 		return fail(err)
 	}
 
