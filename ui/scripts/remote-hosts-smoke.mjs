@@ -66,6 +66,25 @@ try {
   const gap = async () => (await keyField.boundingBox()).y - (await auth.boundingBox()).y;
   // The opening dialog scales its contents. Compare positions after its entrance.
   await page.getByRole("dialog").evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  const system = page.getByRole("combobox", { name: "远程系统" });
+  const user = page.getByLabel("SSH 用户名", { exact: true });
+  const userPosition = await user.boundingBox();
+  await system.press("Enter");
+  const mac = page.getByRole("option", { name: "macOS（已安装 Cage）" });
+  await mac.waitFor();
+  assert.deepEqual(await user.boundingBox(), userPosition);
+  await system.press("ArrowDown");
+  await system.press("Enter");
+  assert.equal(await system.getAttribute("value"), "darwin");
+  await system.press("Enter");
+  assert.equal(await mac.getAttribute("aria-selected"), "true");
+  await system.press("Escape");
+  assert.equal(await system.getAttribute("aria-expanded"), "false");
+  assert.ok(await system.evaluate(node => document.activeElement === node));
+  assert.deepEqual(await user.boundingBox(), userPosition);
+  // Continue with Linux for the deployment and cancellation checks below.
+  await system.press("Home");
+  await system.press("Enter");
   const before = await gap();
   await auth.click();
   await page.getByRole("option", { name: "本机 SSH agent" }).waitFor();
@@ -156,8 +175,11 @@ try {
   page.off("request", watch);
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   await page.getByLabel("主机名称", { exact: true }).fill("修改后的测试主机");
+  await system.click();
+  await mac.click();
   await page.getByRole("button", { name: "保存主机", exact: true }).click();
   await page.getByText("修改后的测试主机", { exact: true }).waitFor();
+  assert.equal(JSON.parse(await readFile(join(profile, "remote-hosts.json"), "utf8")).hosts[0].platform, "darwin");
   await page.getByRole("button", { name: "移除连接", exact: true }).click();
   await page.getByRole("button", { name: "取消", exact: true }).click();
   assert.equal(await page.getByText("修改后的测试主机", { exact: true }).count(), 1);

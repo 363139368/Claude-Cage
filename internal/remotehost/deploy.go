@@ -109,21 +109,23 @@ func cloudEntryWithPayloadDir(ctx context.Context, client *ssh.Client, p HostPro
 	if err != nil {
 		return nil, err
 	}
-	if p.Platform == "linux" && p.Executable == "cage" {
+	if p.Platform == "darwin" || (p.Platform == "linux" && p.Executable == "cage") {
 		// 已有程序的 server-entry 失败时可能写日志，使新配置目录不再为空。
 		control := `"$(dirname -- "${CLAUDE_CAGE_CONFIG:-$HOME/.claude-cage/config.json}")/control.json"`
 		if p.ConfigPath != "" {
-			// 显式路径按远端 Linux 的规则清理，与 Cage 读取配置时一致。
+			// 显式路径按远端 POSIX 规则清理，与 Cage 读取配置时一致。
 			control = shellQuote(path.Join(path.Dir(path.Clean(p.ConfigPath)), "control.json"))
 		}
-		command = "exec sh -c " + shellQuote("[ -f "+control+" ] && "+command)
+		command = "exec sh -c " + shellQuote("[ -f "+control+" ] || exit 1; "+command)
 	}
 	if out, err := runSSH(client, command, nil); err == nil {
 		return out, nil
 	}
-	if p.Platform == "windows" {
-		// A Windows host must never fall through to the Linux/rootless-Docker
-		// installer. Provisioning the interactive user is a separate operation.
+	// Only Linux supports provisioning. Desktop hosts require a running workbench.
+	switch p.Platform {
+	case "darwin":
+		return nil, failure("mac_server_not_ready", "请用 SSH 登录账户在远程 Mac 上打开 Cage，进入本机工作台后重试。若已打开，请检查程序和配置文件路径。")
+	case "windows":
 		return nil, failure("windows_server_not_ready", "Windows Cage 服务尚未就绪，请检查已部署的服务和配置路径；不能在此主机运行 Linux 部署包")
 	}
 	phase("cloud_detect")

@@ -800,7 +800,7 @@ function Environment({ context, refresh, children }) {
                 (!connectionHostID || connectionHostID === selected) && (
                   <div className="ssh-connection" role="alert">
                     <strong>
-                      {connection.message || tr("连接失败，请重试。")}
+                      {tr(connection.message || "连接失败，请重试。")}
                     </strong>
                     {pinnedFailure && (
                       <>
@@ -869,7 +869,7 @@ function Environment({ context, refresh, children }) {
               </h1>
               <p>
                 {context.client_only
-                  ? tr("通过 SSH 连接服务器，首次连接可自动部署 Cage。项目、应用和网络由服务器管理。")
+                  ? tr("通过 SSH 连接远程工作台。首次连接 Linux 服务器时可自动部署 Cage。")
                   : tr("本机和 SSH 主机使用同一个工作台。项目、应用和网络由选中的环境管理。")}
               </p>
               {!context.client_only &&

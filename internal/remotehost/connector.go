@@ -50,11 +50,19 @@ func ServerEntryCommand(p HostProfile) (string, error) {
 		}
 		return "powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(encoded), nil
 	}
-	command := shellQuote(p.Executable) + " server-entry --json"
+	executable := shellQuote(p.Executable)
+	var setup string
+	if p.Platform == "darwin" && p.Executable == "cage" {
+		// SSH does not normally include the app's Resources directory in PATH.
+		// Prefer the SSH user's installation over the system-wide copy.
+		setup = `bin="$HOME/Applications/Cage.app/Contents/Resources/cage"; [ -x "$bin" ] || bin=/Applications/Cage.app/Contents/Resources/cage; `
+		executable = `"$bin"`
+	}
+	command := executable + " server-entry --json"
 	if p.ConfigPath != "" {
 		command = "env CLAUDE_CAGE_CONFIG=" + shellQuote(p.ConfigPath) + " " + command
 	}
-	return "exec " + command, nil
+	return setup + "exec " + command, nil
 }
 
 // ValidateManifest limits every forwarded connection to a declared loopback
@@ -64,6 +72,7 @@ func ValidateManifest(m ServerManifest) error {
 		return failure("protocol_incompatible", "云端 Cage 协议与客户端不兼容，请更新到兼容版本")
 	}
 	supported := m.Platform == "linux" && (m.Runtime == "container" || m.Runtime == "lima") ||
+		m.Platform == "darwin" && m.Runtime == "lima" ||
 		m.Platform == "windows" && m.Runtime == "windows-remote"
 	if !instancePattern.MatchString(m.InstanceID) || !supported || len(m.Version) > 128 || hasControl(m.Version) {
 		return failure("manifest_invalid", "云端 Cage 身份响应无效")

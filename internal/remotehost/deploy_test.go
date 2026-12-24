@@ -340,3 +340,15 @@ func TestCloudEntrySelectsMatchingArchPayloadOverSSH(t *testing.T) {
 	})
 
 }
+
+func TestMacOfflineDoesNotDeployLinux(t *testing.T) {
+	f := newDeploySSHFixture(t, "missing:arm64", 0)
+	p := HostProfile{Name: "Mac", Host: "localhost", User: "user", Platform: "darwin", Auth: AuthConfig{Kind: "agent"}}
+	_, err := cloudEntry(context.Background(), f.client, p, true, func(phase string) {
+		t.Fatalf("unexpected deployment phase %s", phase)
+	})
+	var problem *Error
+	if !errors.As(err, &problem) || problem.Code != "mac_server_not_ready" {
+		t.Fatalf("expected guidance to open Cage on the Mac, got %v", err)
+	}
+}

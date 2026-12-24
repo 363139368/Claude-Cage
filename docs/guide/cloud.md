@@ -1,10 +1,22 @@
 ---
 title: 云端部署与 SSH
-description: 将工作环境放到自己的 Linux VPS，通过桌面 Cage 部署、连接和管理服务器上的任务。
+description: 通过 SSH 连接已安装 Cage 的 Mac，或在 Linux 服务器上部署和管理工作环境。
 group: 远程使用
 order: 8
-keywords: 云端 远程部署 VPS SSH 无KVM rootless 服务器 主机 指纹 远程项目
+keywords: 云端 远程部署 VPS SSH macOS Mac 无KVM rootless 服务器 主机 指纹 远程项目
 ---
+## 连接已安装 Cage 的 Mac
+
+要从另一台电脑使用 Mac 上已有的 Cage 工作台，请先在那台 Mac 上开启“远程登录”，允许你的 SSH 账户登录。用同一个 macOS 用户打开完整版 Cage，进入本机工作台并保持运行。连接期间 Mac 需要保持唤醒并且网络可达。
+
+1. 在手边电脑的 Cage 里打开“SSH 主机”，点击加号，将“远程系统”设为“macOS（已安装 Cage）”。从 SSH 配置导入的主机默认使用 Linux，连接前点“编辑”修改系统。
+2. 填写远程 Mac 的地址、SSH 端口和用户名，选择本机私钥文件或 SSH agent。保存后点击“连接此主机”。
+3. 首次连接时，与远程 Mac 的 SSH 主机指纹核对一致后再信任。看到解锁页时，输入远程工作台的 Cage 账户密码。本机的“记住我”和 Touch ID 仅限本机使用。
+
+默认先在远程用户的 `~/Applications` 查找 `Cage.app`，再查找 `/Applications`。安装在其他位置时，展开“云端安装路径”，在“Cage 程序路径”填写包内程序的绝对路径，例如 `/Volumes/Tools/Cage.app/Contents/Resources/cage`。使用自定义配置时，在“Cage 配置文件”填写该实例的配置文件绝对路径。
+
+连接会沿用远程 Mac 上的账户、项目和虚拟机。可直接打开远程 Mac 上的项目，当前不支持把连接端的项目目录反向挂载到 Mac。远程工作台未运行时，需要在 Mac 上打开后重连。下文的自动部署和服务启动仅适用于 Linux。
+
 ## 什么时候选择云端
 
 希望任务在服务器上持续运行，或本机不适合运行虚拟机时，可以使用云端模式。终端、浏览器、编辑器、Claude Desktop 和网络出口位于服务器，电脑显示同一套工作台。本机虚拟机可以保持关闭。
