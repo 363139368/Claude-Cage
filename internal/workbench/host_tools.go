@@ -109,6 +109,12 @@ func (s *Server) loadedPlugin(name string) *hostbridge.External {
 // ensureHostTools reconciles running plugins and the Claude connection
 // under the lifecycle lock, replacing a dropped forward on the next check.
 func (s *Server) ensureHostTools() error {
+	s.hostPagesMu.Lock()
+	defer s.hostPagesMu.Unlock()
+	return s.ensureHostToolsLocked()
+}
+
+func (s *Server) ensureHostToolsLocked() error {
 	if s.clientOnly {
 		return nil
 	}
@@ -166,7 +172,8 @@ func localPageServer(m hostbridge.Manifest) bool {
 	return m.Kind == hostbridge.KindHost && workbenchUsesServer(m) && !hostbridge.CommandUsesProjectDir(m.ServerCommand())
 }
 
-// Called under op, on first trusted use or when attaching the environment.
+// Called under hostPagesMu. A trusted local page does not need the VM
+// operation lock, which can be held for an entire OS installation.
 // Keep the same sessions across reconnects, even if forwarding fails.
 func (s *Server) ensureHostPages() *hostTools {
 	s.mu.Lock()
@@ -423,6 +430,8 @@ func (s *Server) restartPluginsAfterUnlock() {
 	go func() {
 		s.op.Lock()
 		defer s.op.Unlock()
+		s.hostPagesMu.Lock()
+		defer s.hostPagesMu.Unlock()
 		s.mu.Lock()
 		reloadPages := pages != nil && pages == s.hostPages && pages.awaitingUnlock
 		reloadTools := tools != nil && tools == s.hostTools && tools.awaitingUnlock
@@ -437,7 +446,7 @@ func (s *Server) restartPluginsAfterUnlock() {
 		} else {
 			s.closeEnvironmentTools()
 		}
-		s.ensureHostTools()
+		s.ensureHostToolsLocked()
 	}()
 }
 
@@ -516,6 +525,7 @@ func (s *Server) removeHostToolsConfig() error {
 	return nil
 }
 
+// Hold hostPagesMu through any subsequent plugin file or settings change.
 func (s *Server) closeHostTools() {
 	s.closeEnvironmentTools()
 	s.mu.Lock()
