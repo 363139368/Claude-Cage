@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -271,4 +272,72 @@ func TestFloatingPluginViewMetadataExposed(t *testing.T) {
 		return
 	}
 	t.Fatal("hud plugin not found in hostToolsView")
+}
+
+// A migration preview or disk backup belongs to the desktop, including
+// while the environment is stopped or reconnecting.
+func TestHostPageSurvivesEnvironmentStop(t *testing.T) {
+	t.Setenv("TEST_PLUGIN_SERVE", "portable")
+	s := &Server{profile: t.TempDir(), token: randomToken(), preferences: Preferences{HostTools: true}, hostToolsRemoved: true}
+	defer s.closeHostTools()
+	dir := filepath.Join(s.hostPluginDir(), "portable")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, _ := json.Marshal([]string{exe, "portable"})
+	manifest := `{"name":"portable","version":"1","description":"Portable.","permissions":[],"engines":{"cage":">=0.1.0"},"kind":"host",
+		"contributes":{"mcpServers":[{"id":"main","command":` + string(command) + `}],
+		"views":[{"id":"main","title":"Portable","entry":"view/index.html","server":"main"}]}}`
+	if err := os.WriteFile(filepath.Join(dir, hostbridge.ManifestFile), []byte(manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	call := func(trusted bool, want int) string {
+		t.Helper()
+		req := trustedPluginRequest(s, "POST", "/api/host-tools/call", `{"plugin":"portable","view":"main","method":"tools/call","name":"portable_where","arguments":{"slow":false}}`)
+		if !trusted {
+			req.Header.Del("Cookie")
+		}
+		rec := httptest.NewRecorder()
+		s.callHostTool(rec, req)
+		if rec.Code != want || want == http.StatusOK && !strings.Contains(rec.Body.String(), "portable|") {
+			t.Fatalf("page call: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	call(false, http.StatusForbidden)
+	if s.hostToolsView().Plugins[1].Loaded {
+		t.Fatal("untrusted page started a process")
+	}
+	before := call(true, http.StatusOK)
+	if view := s.hostToolsView(); view.Running || !view.Plugins[1].Loaded || view.Plugins[1].Always {
+		t.Fatalf("offline plugin state: %+v", view)
+	}
+	// Attach in page-only mode so this test needs no SSH connection.
+	s.ready, s.preferences.HostTools = true, false
+	if err := s.ensureHostTools(); err != nil {
+		t.Fatal(err)
+	}
+	if call(true, http.StatusOK) != before {
+		t.Fatal("attaching restarted the page")
+	}
+	if err := s.stopEnvironment(); err != nil {
+		t.Fatal(err)
+	}
+	if call(true, http.StatusOK) != before {
+		t.Fatal("stopping restarted the page")
+	}
+	active := s.loadedPlugin("portable")
+	disable := httptest.NewRecorder()
+	s.setHostTools(disable, trustedPluginRequest(s, "POST", "/api/host-tools", `{"plugin":"portable","on":false}`))
+	if disable.Code != http.StatusOK {
+		t.Fatal(disable.Body.String())
+	}
+	call(true, http.StatusForbidden)
+	if active.Running() {
+		t.Fatal("disabling the plugin left its service running")
+	}
 }

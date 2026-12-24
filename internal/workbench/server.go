@@ -110,7 +110,8 @@ type Server struct {
 	projectShares                                    map[string]*projectShare
 	hostCLIUses                                      map[*hostCLIUse]bool
 	hostCLIBrowser                                   hostCLIFocus
-	hostTools                                        *hostTools
+	hostPages                                        *hostTools // local page services, owned by the workbench
+	hostTools                                        *hostTools // environment plugins and Claude connection
 	hostToolsRemoved                                 bool
 	hostMarket                                       hostMarketCache
 	hostMarketStats                                  hostMarketStatsCache
