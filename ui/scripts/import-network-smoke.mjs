@@ -104,8 +104,8 @@ async function scenario(withRelays, single = false) {
               expired_count: 0,
               duplicate_count: 0,
               code_present: false,
-              google_session: withRelays ? true : single ? null : false,
-              web_session: !withRelays,
+              google_session: withRelays || accountCalls > 0 ? true : single ? null : false,
+              web_session: accountCalls === 0,
               browser_state_present: withRelays,
               desktop_session: false,
               width: 1600,
@@ -129,8 +129,9 @@ async function scenario(withRelays, single = false) {
             accountCalls++;
             result = {
               label: "测试导入账号",
-              cookies: "restored",
-              cookie_count: 1,
+              cookies: accountCalls > 1 ? "kept" : single ? "pending" : "restored",
+              cookie_count: withRelays || single || accountCalls > 1 ? 0 : 1,
+              browser_state: withRelays,
               network: accountCalls === 1 ? "selected" : "kept",
               imported_exit: accountCalls === 1 ? {
                 name: "SOCKS5 · MY", address: "198.51.100.24:10800",
@@ -204,7 +205,7 @@ async function scenario(withRelays, single = false) {
     await frame.getByRole("heading", {name:"选择导入方式"}).waitFor();
     assert.equal(await frame.locator("#google").innerText(),
       withRelays ? "有未过期的登录记录" : single ? "无法判断登录状态" : "未检测到登录记录");
-    assert.equal(await frame.locator("#web").innerText(), withRelays ? "未检测到登录记录" : "有未过期的登录记录");
+    assert.equal(await frame.locator("#web").innerText(), "有未过期的登录记录");
     assert.equal(await frame.locator("#overwriteChoice").isVisible(), withRelays);
     if (!single) assert.ok(await frame.locator('[value="separate"]').isChecked());
     await frame.locator(withRelays ? '[value="overwrite"]' : '[value="account"]').check();
@@ -326,7 +327,11 @@ async function scenario(withRelays, single = false) {
     await frame
       .getByRole("button", { name: withRelays ? "覆盖并重启" : "导入账号数据", exact: true })
       .click();
-    await frame.getByText(/已恢复 1 条浏览器 Cookie/).waitFor();
+    await frame.locator("#done").waitFor();
+    const loginResult = site => frame.locator("#result-" + site).innerText({ timeout: 2500 });
+    assert.equal(await loginResult("google"), withRelays ? "已恢复登录记录" : single ? "无法判断包内登录状态" : "包内未检测到登录记录");
+    assert.equal(await loginResult("web"), single ? "包内有登录记录，恢复结果待确认" : "已恢复登录记录");
+    if (!withRelays && !single) await frame.getByText(/已恢复 1 条浏览器 Cookie/).waitFor();
     assert.equal(await frame.locator("#exitNode").innerText(), "SOCKS5 · MY · 198.51.100.24:10800");
     assert.equal(await frame.locator("#exitIP").isVisible(), !single);
     if (!single) assert.equal(await frame.locator("#exitIP").innerText(), "203.0.113.90");
@@ -357,6 +362,8 @@ async function scenario(withRelays, single = false) {
       await next.click({ timeout: 8000 });
       await frame.getByRole("button", { name: "导入账号数据", exact: true }).click();
       await frame.getByText(/已保留当前网络/).waitFor();
+      assert.equal(await loginResult("google"), "包内有登录记录，已保留现有浏览器数据");
+      assert.equal(await loginResult("web"), "包内未检测到登录记录");
       assert.equal(await frame.locator("#exitSummary").isVisible(), false);
       assert.equal(await frame.locator("#exitNode").textContent(), "");
       assert.equal(await frame.locator("#exitIP").textContent(), "");
