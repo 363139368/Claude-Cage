@@ -1,0 +1,48 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build Unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      node: latest
+      vars:
+        GOTOOLCHAIN: auto
+    scripts:
+      - name: Ensure Go toolchain matches mobile/bindings/go.mod
+        script: |
+          set -euo pipefail
+          GO_VER=$(awk '/^go / {print $2; exit}' mobile/bindings/go.mod)
+          echo "Required Go version: $GO_VER"
+          if ! command -v go >/dev/null 2>&1; then
+            ARCH=$(uname -m)
+            if [ "$ARCH" = "arm64" ]; then GOARCH=arm64; else GOARCH=amd64; fi
+            curl -fsSL "https://go.dev/dl/go${GO_VER}.darwin-${GOARCH}.tar.gz" -o /tmp/go.tar.gz
+            rm -rf "$HOME/go-sdk" && mkdir -p "$HOME/go-sdk"
+            tar -C "$HOME/go-sdk" -xzf /tmp/go.tar.gz
+            echo 'export PATH="$HOME/go-sdk/go/bin:$PATH"' >> "$CM_ENV"
+            export PATH="$HOME/go-sdk/go/bin:$PATH"
+          fi
+          go version
+          node -v
+          xcodebuild -version
+
+      - name: Install UI dependencies
+        script: |
+          npm ci --prefix ui
+
+      - name: Build unsigned iOS app
+        script: |
+          bash mobile/build.sh ios
+
+      - name: Package unsigned IPA
+        script: |
+          set -euo pipefail
+          mkdir -p dist/Payload
+          cp -R mobile/.build/ios/products/Debug-iphoneos/CageMobile.app dist/Payload/
+          cd dist
+          zip -r ../CageMobile-unsigned.ipa Payload
+          ls -lh ../CageMobile-unsigned.ipa
+
+    artifacts:
+      - CageMobile-unsigned.ipa
