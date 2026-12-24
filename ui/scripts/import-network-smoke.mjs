@@ -58,8 +58,18 @@ async function scenario(withRelays, single = false) {
     waitForReady: false,
     beforeNavigate: async (page, state) => {
       state.status.local_vm_storage = true;
-      state.status.ready = true;
-      state.status.vm_running = true;
+      state.status.ready = !single;
+      state.status.vm_running = !single;
+      if (single) {
+        await page.route("**/api/start", async (request) => {
+          assert.equal(proxy.selected, exit);
+          assert.equal(accountCalls, 0);
+          state.status.vm_running = state.status.ready = true;
+          proxy.network_open = true;
+          proxy.state = "ready";
+          await request.fulfill({ json: { id: "start" } });
+        });
+      }
       await page.route("**/import-test/*", async (route) => {
         const file = new URL(route.request().url()).pathname.split("/").at(-1);
         const body = await readFile(`${dir}/${file}`);
@@ -94,7 +104,9 @@ async function scenario(withRelays, single = false) {
               expired_count: 0,
               duplicate_count: 0,
               code_present: false,
-              web_session: true,
+              google_session: withRelays ? true : single ? null : false,
+              web_session: !withRelays,
+              browser_state_present: withRelays,
               desktop_session: false,
               width: 1600,
               height: 900,
@@ -164,8 +176,8 @@ async function scenario(withRelays, single = false) {
           proxy.route_hops =
             body.hops || body.node_ids.map((id) => ({ node_id: id }));
           proxy.selected = proxy.route_hops.at(-1).node_id;
-          proxy.network_open = !fail;
-          proxy.state = fail ? "paused" : "ready";
+          proxy.network_open = !fail && state.status.vm_running;
+          proxy.state = fail ? "paused" : proxy.network_open ? "ready" : "prepared";
           state.status.job = {
             id: "route-job",
             running: false,
@@ -186,6 +198,9 @@ async function scenario(withRelays, single = false) {
       .getByRole("button", { name: "选择环境包", exact: true })
       .click();
     await frame.getByRole("heading", {name:"选择导入方式"}).waitFor();
+    assert.equal(await frame.locator("#google").innerText(),
+      withRelays ? "有未过期的登录记录" : single ? "无法判断登录状态" : "未检测到登录记录");
+    assert.equal(await frame.locator("#web").innerText(), withRelays ? "未检测到登录记录" : "有未过期的登录记录");
     assert.equal(await frame.locator("#overwriteChoice").isVisible(), withRelays);
     if (!single) assert.ok(await frame.locator('[value="separate"]').isChecked());
     await frame.locator(withRelays ? '[value="overwrite"]' : '[value="account"]').check();
@@ -277,6 +292,13 @@ async function scenario(withRelays, single = false) {
     assert.equal(accountCalls, 0);
     fail = false;
     await page.getByRole("button", { name: /^(应用代理|重新应用)$/ }).click();
+    if (single) {
+      const start = page.getByRole("button", { name: "启动并检查", exact: true });
+      await start.waitFor({timeout: 6000});
+      assert.equal(await next.isDisabled(), true);
+      assert.equal(accountCalls, 0);
+      await start.click();
+    }
     await next.waitFor();
     await page.waitForFunction(
       () =>
