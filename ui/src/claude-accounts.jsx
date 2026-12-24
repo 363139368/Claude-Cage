@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Globe2, Monitor, GripVertical, Layers, LockKeyhole, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
+import { Check, Globe2, Monitor, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2, Unlink } from "lucide-react";
 import { Modal, TerminalView } from "./views";
 import { api } from "./api";
 import { InlineSelect } from "./inline-select";
@@ -194,7 +194,7 @@ function ProfileUsage({ profile, state }) {
   const { quota, code_unlinked: needsCode } = profile;
   return <div className="claude-quota-grid">
     {needsCode && <div className="claude-quota-hint">
-      <LockKeyhole size={14} aria-hidden="true" />{tr("授权 Code 后可查看剩余额度")}
+      <Unlink size={14} aria-hidden="true" />{tr("授权 Code 后可查看剩余额度")}
     </div>}
     {(!needsCode || quota?.five_hour) && <QuotaWindow label="5h" snapshot={quota?.five_hour} state={state} />}
     {(!needsCode || quota?.seven_day) && <QuotaWindow label="7d" snapshot={quota?.seven_day} state={state} />}
