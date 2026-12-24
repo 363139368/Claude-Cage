@@ -184,11 +184,17 @@ func (s *Server) hostPluginDir() string { return filepath.Join(s.profile, "plugi
 func (s *Server) hostToolsView() hostToolsView {
 	s.mu.Lock()
 	enabled, tools, off := s.preferences.HostTools, s.hostTools, hostPluginsOff(s.preferences)
-	var pluginProblems, missingPrograms map[string]string
+	pluginProblems, missingPrograms := map[string]string{}, map[string]string{}
 	var problems []string
-	if tools != nil {
-		// Replaced, not changed, when a plugin restarts for a new project.
-		pluginProblems, missingPrograms, problems = tools.pluginProblems, tools.missingPrograms, tools.problems
+	var external []*hostbridge.External
+	for _, group := range []*hostTools{s.hostPages, tools} {
+		if group == nil {
+			continue
+		}
+		maps.Copy(pluginProblems, group.pluginProblems)
+		maps.Copy(missingPrograms, group.missingPrograms)
+		problems = append(problems, group.problems...)
+		external = append(external, group.plugins...)
 	}
 	s.mu.Unlock()
 	view := hostToolsView{
@@ -209,14 +215,12 @@ func (s *Server) hostToolsView() hostToolsView {
 	s.pluginSettingsMu.Lock()
 	settings := s.readPluginSettings()
 	s.pluginSettingsMu.Unlock()
-	if tools != nil {
-		view.Problems = problems
-		for _, plugin := range tools.plugins {
-			// One waiting for a project folder is kept, not running.
-			if plugin.Running() {
-				loaded[plugin.Manifest.Name] = plugin.ToolList()
-				loadedPrompts[plugin.Manifest.Name] = plugin.PromptList()
-			}
+	view.Problems = problems
+	for _, plugin := range external {
+		// One waiting for a project folder is kept, not running.
+		if plugin.Running() {
+			loaded[plugin.Manifest.Name] = plugin.ToolList()
+			loadedPrompts[plugin.Manifest.Name] = plugin.PromptList()
 		}
 	}
 	grants := s.hostGrantStore()

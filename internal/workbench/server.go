@@ -20,6 +20,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/exitpolicy"
@@ -110,7 +111,8 @@ type Server struct {
 	projectShares                                    map[string]*projectShare
 	hostCLIUses                                      map[*hostCLIUse]bool
 	hostCLIBrowser                                   hostCLIFocus
-	hostTools                                        *hostTools
+	hostPages                                        *hostTools // local page services, owned by the workbench
+	hostTools                                        *hostTools // environment plugins and Claude connection
 	hostToolsRemoved                                 bool
 	hostMarket                                       hostMarketCache
 	hostMarketStats                                  hostMarketStatsCache
@@ -335,7 +337,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/host/interfaces", s.hostInterfaces)
 	mux.HandleFunc("GET /api/host-tools", s.getHostTools)
 	mux.HandleFunc("POST /api/host-tools", s.setHostTools)
-	mux.HandleFunc("POST /api/host-tools/call", s.callHostTool)
+	mux.HandleFunc("POST "+controlapi.HostViewCallPath, s.callHostTool)
 	mux.HandleFunc("GET /api/host-tools/market", s.getHostMarket)
 	mux.HandleFunc("GET /api/host-tools/market/stats", s.getHostMarketStats)
 	mux.HandleFunc("GET /api/host-tools/drafts", s.getHostPluginDrafts)

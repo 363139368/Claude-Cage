@@ -687,7 +687,7 @@ func (s *Server) stopEnvironment() (returned error) {
 	s.mobileCLI.stopAll()
 	s.desktopAppOps.cancelAll()
 	s.closeProjectShares()
-	s.closeHostTools()
+	s.closeEnvironmentTools()
 	s.notifications.stopWatcher()
 	if _, err := os.Stat(filepath.Join(s.instanceDir(), "lima.yaml")); !containerenv.Configured(s.profile) && os.IsNotExist(err) {
 		return nil

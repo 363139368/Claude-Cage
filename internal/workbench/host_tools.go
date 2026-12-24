@@ -37,8 +37,8 @@ var hostToolsConfigScript string
 //go:embed host_tools_relay.py
 var hostToolsRelayScript string
 
-// hostTools is the running tool server and the SSH process that forwards the
-// environment's port to it.
+// hostTools owns a group of plugin sessions. Only the environment group
+// can own the bridge and the SSH process forwarding its port.
 type hostTools struct {
 	bridge  *hostbridge.Bridge
 	control *workspaceControlBridge
@@ -93,8 +93,11 @@ func (h *hostTools) close() {
 func (s *Server) loadedPlugin(name string) *hostbridge.External {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.hostTools != nil {
-		for _, plugin := range s.hostTools.plugins {
+	for _, group := range []*hostTools{s.hostPages, s.hostTools} {
+		if group == nil {
+			continue
+		}
+		for _, plugin := range group.plugins {
 			if plugin.Manifest.Name == name {
 				return plugin
 			}
@@ -116,6 +119,10 @@ func (s *Server) ensureHostTools() error {
 		s.closeHostTools()
 		return nil
 	}
+	if !ready {
+		return nil
+	}
+	pages := s.ensureHostPages()
 	var cleanupErr error
 	if !enabled {
 		cleanupErr = s.removeHostToolsConfig()
@@ -133,14 +140,9 @@ func (s *Server) ensureHostTools() error {
 			}
 			return cleanupErr
 		}
-		s.closeHostTools()
+		s.closeEnvironmentTools()
 	}
-	// Plugins inside the environment need it reachable; with the tools for
-	// Claude on, starting has always been attempted regardless.
-	if !enabled && !ready {
-		return cleanupErr
-	}
-	if err := s.startHostTools(enabled); err != nil {
+	if err := s.startHostTools(enabled, pages); err != nil {
 		diagnostics.Log("warn", "host-tools", fmt.Sprintf("start error=%v", err))
 		return errors.Join(cleanupErr, err)
 	}
@@ -158,15 +160,31 @@ func workbenchUsesServer(m hostbridge.Manifest) bool {
 	})
 }
 
-func (s *Server) startHostTools(serving bool) error {
-	var token string
-	if serving {
-		var err error
-		token, err = s.hostToolsToken()
-		if err != nil {
-			return err
-		}
+// A shared project disappears on detach. Services that need its path
+// still follow project changes and the environment's lifetime.
+func localPageServer(m hostbridge.Manifest) bool {
+	return m.Kind == hostbridge.KindHost && workbenchUsesServer(m) && !hostbridge.CommandUsesProjectDir(m.ServerCommand())
+}
+
+// Called under op, on first trusted use or when attaching the environment.
+// Keep the same sessions across reconnects, even if forwarding fails.
+func (s *Server) ensureHostPages() *hostTools {
+	s.mu.Lock()
+	pages := s.hostPages
+	s.mu.Unlock()
+	if pages == nil {
+		pages, _ = s.loadHostPlugins(false, nil)
+		close(pages.done)
+		s.mu.Lock()
+		s.hostPages = pages
+		s.mu.Unlock()
 	}
+	return pages
+}
+
+// Load the local pages first, then reserve their model tool and prompt
+// names when loading the remaining plugins for an environment.
+func (s *Server) loadHostPlugins(serving bool, pages *hostTools) (*hostTools, *desktopclient.HostApprovals) {
 	approvals := desktopclient.NewHostApprovals()
 	approvals.AllowAnyDir = true
 	approvals.CheckProject = s.checkCLIHostProject
@@ -175,7 +193,6 @@ func (s *Server) startHostTools(serving bool) error {
 	approvals.NeverAlways[workspaceControlPlugin+"/"+workspaceControlManageTool] = true
 	// Preferences include the command every new terminal runs.
 	approvals.NeverAlways[workspaceControlPlugin+"/"+workspaceControlPreferencesTool] = true
-	jobs := hostbridge.NewJobs()
 	ctx, cancel := context.WithCancel(s.lifetimeContext())
 	// Plugins the user installed run beside the built-in command tool. One
 	// that fails to load is left out; the rest still work.
@@ -192,11 +209,23 @@ func (s *Server) startHostTools(serving bool) error {
 			}
 		}
 	}
-	external, failures := hostbridge.LoadPlugins(ctx, filepath.Join(s.profile, "plugins"), hostbridge.LoadOptions{
+	opts := hostbridge.LoadOptions{
 		Taken: hostbridge.CommandTools(true, true), TakenPrompts: []string{desktopclient.HostCommandsPlugin}, Off: off, Version: version.Version,
 		ProjectDir: s.hostActiveProjectDir(), CheckProject: s.checkCLIHostProject,
-		Approve: approvals.ApproveTool, Guest: s.guestPluginCommand, Env: s.workspaceControlPluginEnv(control),
-		Include: func(m hostbridge.Manifest) bool { return serving || workbenchUsesServer(m) }})
+		Approve: approvals.ApproveTool, Env: s.hostPluginEnv(control),
+		Include: localPageServer,
+	}
+	if pages != nil {
+		opts.Guest = s.guestPluginCommand
+		opts.Include = func(m hostbridge.Manifest) bool {
+			return !localPageServer(m) && (serving || workbenchUsesServer(m))
+		}
+		for _, p := range pages.plugins {
+			opts.Taken = append(opts.Taken, p.Tools()...)
+			opts.TakenPrompts = append(opts.TakenPrompts, p.Prompts()...)
+		}
+	}
+	external, failures := hostbridge.LoadPlugins(ctx, s.hostPluginDir(), opts)
 	var problems []string
 	pluginProblems := map[string]string{}
 	missingPrograms := map[string]string{}
@@ -231,22 +260,6 @@ func (s *Server) startHostTools(serving bool) error {
 			}
 		}
 	}
-	var plugins []hostbridge.Plugin
-	if !slices.Contains(off, desktopclient.HostCommandsPlugin) {
-		plugins = append(plugins, hostbridge.Command{
-			Dirs:          s.hostToolDirs,
-			DefaultDir:    s.hostActiveProjectDir,
-			MapDir:        paths.FromGitBash,
-			Approve:       approvals.Approve,
-			ApproveFile:   approvals.ApproveFile,
-			Jobs:          jobs,
-			AllowAnyDir:   true,
-			ProtectedDirs: s.hostProtectedDirs,
-		})
-	}
-	for _, plugin := range external {
-		plugins = append(plugins, plugin)
-	}
 	// What each plugin declares decides whether a grant still covers it.
 	approvals.Grants, approvals.Permissions = s.hostGrantStore(), map[string][]string{}
 	for _, plugin := range external {
@@ -257,17 +270,51 @@ func (s *Server) startHostTools(serving bool) error {
 			approvals.Unasked[plugin.Manifest.Name] = true
 		}
 	}
-	tools := &hostTools{cancel: cancel, ctx: ctx, done: make(chan struct{}), control: control, plugins: external, jobs: jobs,
+	tools := &hostTools{cancel: cancel, ctx: ctx, done: make(chan struct{}), control: control, plugins: external,
 		problems: problems, pluginProblems: pluginProblems, missingPrograms: missingPrograms, serving: serving, awaitingUnlock: awaitingUnlock}
 	s.stopSecretPluginsOnLock(tools)
+	return tools, approvals
+}
+
+func (s *Server) startHostTools(serving bool, pages *hostTools) error {
+	var token string
+	if serving {
+		var err error
+		token, err = s.hostToolsToken()
+		if err != nil {
+			return err
+		}
+	}
+	tools, approvals := s.loadHostPlugins(serving, pages)
+	diagnostics.Log("info", "host-tools", fmt.Sprintf("loaded pages=%d plugins=%d serving=%t", len(pages.plugins), len(tools.plugins), serving))
 	if !serving {
 		// Nothing is served and nothing forwarded; done only marks the end.
 		close(tools.done)
 		s.mu.Lock()
 		s.hostTools = tools
 		s.mu.Unlock()
-		diagnostics.Log("info", "host-tools", fmt.Sprintf("started pages only plugins=%d left_out=%d", len(external), len(problems)))
 		return nil
+	}
+	s.mu.Lock()
+	prefs := s.preferences
+	s.mu.Unlock()
+	tools.jobs = hostbridge.NewJobs()
+	ctx := tools.ctx
+	var plugins []hostbridge.Plugin
+	if !slices.Contains(hostPluginsOff(prefs), desktopclient.HostCommandsPlugin) {
+		plugins = append(plugins, hostbridge.Command{
+			Dirs:          s.hostToolDirs,
+			DefaultDir:    s.hostActiveProjectDir,
+			MapDir:        paths.FromGitBash,
+			Approve:       approvals.Approve,
+			ApproveFile:   approvals.ApproveFile,
+			Jobs:          tools.jobs,
+			AllowAnyDir:   true,
+			ProtectedDirs: s.hostProtectedDirs,
+		})
+	}
+	for _, plugin := range slices.Concat(pages.plugins, tools.plugins) {
+		plugins = append(plugins, plugin)
 	}
 	bridge, err := hostbridge.Start(token, plugins...)
 	if err != nil {
@@ -299,7 +346,6 @@ func (s *Server) startHostTools(serving bool) error {
 		tools.close()
 		return err
 	}
-	diagnostics.Log("info", "host-tools", fmt.Sprintf("started plugins=%d left_out=%d", len(external), len(problems)))
 	go func() {
 		defer close(tools.done)
 		// Recorded so a forward that ended by itself can be told from one
@@ -368,8 +414,8 @@ func (s *Server) stopSecretPluginsOnLock(tools *hostTools) {
 // that stopped or could not start because Cage was locked.
 func (s *Server) restartPluginsAfterUnlock() {
 	s.mu.Lock()
-	tools := s.hostTools
-	waiting := tools != nil && tools.awaitingUnlock
+	tools, pages := s.hostTools, s.hostPages
+	waiting := tools != nil && tools.awaitingUnlock || pages != nil && pages.awaitingUnlock
 	s.mu.Unlock()
 	if !waiting {
 		return
@@ -378,12 +424,19 @@ func (s *Server) restartPluginsAfterUnlock() {
 		s.op.Lock()
 		defer s.op.Unlock()
 		s.mu.Lock()
-		current, closing := s.hostTools, s.closing
+		reloadPages := pages != nil && pages == s.hostPages && pages.awaitingUnlock
+		reloadTools := tools != nil && tools == s.hostTools && tools.awaitingUnlock
+		closing := s.closing
 		s.mu.Unlock()
-		if current != tools || closing {
+		if closing || !reloadPages && !reloadTools {
 			return
 		}
-		s.closeHostTools()
+		if reloadPages {
+			s.closeHostTools()
+			s.ensureHostPages()
+		} else {
+			s.closeEnvironmentTools()
+		}
 		s.ensureHostTools()
 	}()
 }
@@ -464,6 +517,17 @@ func (s *Server) removeHostToolsConfig() error {
 }
 
 func (s *Server) closeHostTools() {
+	s.closeEnvironmentTools()
+	s.mu.Lock()
+	pages := s.hostPages
+	s.hostPages = nil
+	s.mu.Unlock()
+	if pages != nil {
+		pages.close()
+	}
+}
+
+func (s *Server) closeEnvironmentTools() {
 	s.mu.Lock()
 	tools := s.hostTools
 	s.hostTools = nil
@@ -580,7 +644,13 @@ func (s *Server) restartProjectPlugins() <-chan struct{} {
 func (s *Server) checkRestartedToolNames(tools *hostTools, restarted *hostbridge.External) error {
 	taken := hostbridge.CommandTools(true, true)
 	takenPrompts := []string{desktopclient.HostCommandsPlugin}
-	for _, plugin := range tools.plugins {
+	s.mu.Lock()
+	all := tools.plugins
+	if s.hostPages != nil {
+		all = slices.Concat(all, s.hostPages.plugins)
+	}
+	s.mu.Unlock()
+	for _, plugin := range all {
 		if plugin != restarted {
 			taken = append(taken, plugin.Tools()...)
 			takenPrompts = append(takenPrompts, plugin.Prompts()...)
