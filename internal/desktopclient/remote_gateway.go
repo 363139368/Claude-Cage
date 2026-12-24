@@ -96,9 +96,10 @@ func (g *Gateway) Context() ClientContext {
 }
 
 type clientConnectRequest struct {
-	HostID     string `json:"host_id"`
-	Deploy     bool   `json:"deploy,omitempty"`
-	Passphrase string `json:"passphrase"`
+	MacConfirmation string `json:"mac_confirmation,omitempty"`
+	HostID          string `json:"host_id"`
+	Deploy          bool   `json:"deploy,omitempty"`
+	Passphrase      string `json:"passphrase"`
 }
 
 type clientDisconnectRequest struct {
@@ -193,7 +194,7 @@ func (s *Endpoint) ClientRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		secret := []byte(input.Passphrase)
 		input.Passphrase = ""
-		state, err := g.Manager.Connect(input.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: input.Deploy})
+		state, err := g.Manager.Connect(input.HostID, remotehost.ConnectSecrets{Passphrase: secret, Deploy: input.Deploy, MacConfirmation: input.MacConfirmation})
 		clear(secret)
 		if err != nil {
 			clear(secret)
