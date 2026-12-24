@@ -14,16 +14,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/hostbridge"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
 )
-
-// hostViewCallWait is how long a page's tool call may take.
-const hostViewCallWait = 60 * time.Second
 
 // hostViewSecret is what the pages' addresses are derived from. It is kept
 // in the configuration folder so that the process that hands out an address
@@ -258,7 +255,7 @@ func (s *Server) callHostTool(w http.ResponseWriter, r *http.Request) {
 			hostCallError(w, http.StatusBadRequest, -32602, "参数无效")
 			return
 		}
-		result, err := plugin.CallFromView(r.Context(), body.Name, body.Arguments, hostViewCallWait)
+		result, err := plugin.CallFromView(r.Context(), body.Name, body.Arguments, controlapi.HostViewCallWait)
 		switch {
 		case err == nil:
 			jsonReply(w, result)

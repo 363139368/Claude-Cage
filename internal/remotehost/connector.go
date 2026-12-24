@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/controlapi"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -273,11 +274,11 @@ func connect(lifetime context.Context, p HostProfile, secrets ConnectSecrets, ph
 		return client.DialContext(ctx, "tcp", target)
 	}}
 	jar, _ := cookiejar.New(nil)
-	bound := &sessionTransport{base: transport, jar: jar, origin: manifest.Origin, ctx: life}
+	bound := newSessionTransport(life, transport, jar, manifest.Origin)
 	var once sync.Once
 	s := &Session{Manifest: manifest.Public(), Transport: bound, Context: life, Origin: manifest.Origin}
 	s.close = func() error {
-		once.Do(func() { cancelLife(); transport.CloseIdleConnections(); client.Close() })
+		once.Do(func() { cancelLife(); bound.closeIdleConnections(); client.Close() })
 		return nil
 	}
 	bound.invalidate = s.Close
@@ -316,11 +317,23 @@ func connect(lifetime context.Context, p HostProfile, secrets ConnectSecrets, ph
 }
 
 type sessionTransport struct {
+	pageCalls  *http.Transport
 	base       *http.Transport
 	jar        http.CookieJar
 	origin     string
 	ctx        context.Context
 	invalidate func() error
+}
+
+func newSessionTransport(ctx context.Context, base *http.Transport, jar http.CookieJar, origin string) *sessionTransport {
+	pageCalls := base.Clone()
+	pageCalls.ResponseHeaderTimeout += controlapi.HostViewCallWait
+	return &sessionTransport{base: base, pageCalls: pageCalls, jar: jar, origin: origin, ctx: ctx}
+}
+
+func (t *sessionTransport) closeIdleConnections() {
+	t.base.CloseIdleConnections()
+	t.pageCalls.CloseIdleConnections()
 }
 
 func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -346,7 +359,11 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	for _, cookie := range t.jar.Cookies(req.URL) {
 		req.AddCookie(cookie)
 	}
-	response, err := t.base.RoundTrip(req)
+	transport := t.base
+	if req.Method == http.MethodPost && req.URL.Path == controlapi.HostViewCallPath {
+		transport = t.pageCalls
+	}
+	response, err := transport.RoundTrip(req)
 	if err != nil {
 		finish()
 		return nil, failure("remote_request_failed", "远程请求中断，请检查连接；已提交的操作不会自动重发")
