@@ -212,7 +212,7 @@ func (s *Server) loadHostPlugins(serving bool, pages *hostTools) (*hostTools, *d
 	opts := hostbridge.LoadOptions{
 		Taken: hostbridge.CommandTools(true, true), TakenPrompts: []string{desktopclient.HostCommandsPlugin}, Off: off, Version: version.Version,
 		ProjectDir: s.hostActiveProjectDir(), CheckProject: s.checkCLIHostProject,
-		Approve: approvals.ApproveTool, Env: s.workspaceControlPluginEnv(control),
+		Approve: approvals.ApproveTool, Env: s.hostPluginEnv(control),
 		Include: localPageServer,
 	}
 	if pages != nil {
