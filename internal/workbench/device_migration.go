@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
@@ -80,7 +79,10 @@ func (s *Server) importDevice(input deviceImport) error {
 
 	// A failed stop, metadata write or restart can be resumed using the same
 	// package. Do not apply an interrupted operation to a different machine.
-	path := filepath.Join(s.profile, "state", "pending-device-import.json")
+	path, err := s.deviceStatePath("pending-device-import.json")
+	if err != nil {
+		return err
+	}
 	var pending struct {
 		Input        deviceImport
 		PreviousUUID string

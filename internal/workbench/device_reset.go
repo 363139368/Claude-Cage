@@ -229,9 +229,17 @@ func (s *Server) deviceResetArchivesRoot() string {
 	return filepath.Join(s.profile, "state", "device-reset-archives")
 }
 
-func (s *Server) deviceResetLastResultPath() string {
-	return filepath.Join(s.profile, "state", "device-reset-last.json")
+// After storage moves, profile/state is a link or Windows junction.
+// Resolve the directory only, leaving private file checks intact.
+func (s *Server) deviceStatePath(name string) (string, error) {
+	dir, err := storagepath.Physical(filepath.Join(s.profile, "state"))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
 }
+
+const deviceResetLastResult = "device-reset-last.json"
 
 func (s *Server) deviceResetLimaHome() string {
 	return filepath.Join(s.profile, "state", "lima")
@@ -362,7 +370,11 @@ func (s *Server) detectRuntimeAndIdentity(ctx context.Context) (runtimeKind stri
 }
 
 func (s *Server) loadLastDeviceResetResult() *deviceResetResult {
-	data, err := os.ReadFile(s.deviceResetLastResultPath())
+	path, err := s.deviceStatePath(deviceResetLastResult)
+	if err != nil {
+		return nil
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -374,16 +386,11 @@ func (s *Server) loadLastDeviceResetResult() *deviceResetResult {
 }
 
 func (s *Server) saveLastDeviceResetResult(result *deviceResetResult) error {
-	// With moved storage profile/state is a directory junction, which the
-	// private writer refuses: write through its real directory.
-	dir, err := storagepath.Physical(filepath.Dir(s.deviceResetLastResultPath()))
+	path, err := s.deviceStatePath(deviceResetLastResult)
 	if err != nil {
 		return err
 	}
-	if err := host.EnsurePrivateDir(dir); err != nil {
-		return err
-	}
-	return writePrivate(filepath.Join(dir, filepath.Base(s.deviceResetLastResultPath())), result)
+	return writePrivate(path, result)
 }
 
 func (s *Server) listDeviceResetArchives() []deviceResetArchive {
