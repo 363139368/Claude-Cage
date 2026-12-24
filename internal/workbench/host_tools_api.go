@@ -477,6 +477,8 @@ func (s *Server) setHostTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.op.Unlock()
+	s.hostPagesMu.Lock()
+	defer s.hostPagesMu.Unlock()
 	s.mu.Lock()
 	previous, ready, closing := s.preferences, s.ready, s.closing
 	s.mu.Unlock()
@@ -537,7 +539,7 @@ func (s *Server) setHostTools(w http.ResponseWriter, r *http.Request) {
 	if body.Install != "" {
 		if err := s.installFromMarket(r.Context(), body.Install, body.Replace); err != nil {
 			if ready || !s.hostToolsView().Enabled {
-				s.ensureHostTools()
+				s.ensureHostToolsLocked()
 			}
 			requestError(w, errors.New("插件安装失败："+err.Error()))
 			return
@@ -546,7 +548,7 @@ func (s *Server) setHostTools(w http.ResponseWriter, r *http.Request) {
 	if body.RestoreDefault != "" {
 		if err := s.bundledPlugins().restore(body.RestoreDefault, body.Replace); err != nil {
 			if ready || !s.hostToolsView().Enabled {
-				s.ensureHostTools()
+				s.ensureHostToolsLocked()
 			}
 			requestError(w, errors.New("默认插件安装失败："+err.Error()))
 			return
@@ -557,7 +559,7 @@ func (s *Server) setHostTools(w http.ResponseWriter, r *http.Request) {
 		s.closeHostTools()
 		if err := s.removeHostPlugin(body.Remove); err != nil {
 			if ready || !s.hostToolsView().Enabled {
-				s.ensureHostTools()
+				s.ensureHostToolsLocked()
 			}
 			requestError(w, err)
 			return
@@ -574,7 +576,7 @@ func (s *Server) setHostTools(w http.ResponseWriter, r *http.Request) {
 	}
 	var applyErr error
 	if ready || !s.hostToolsView().Enabled {
-		applyErr = s.ensureHostTools()
+		applyErr = s.ensureHostToolsLocked()
 	}
 	if grantAfterStart {
 		if applyErr == nil {

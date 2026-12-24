@@ -431,6 +431,8 @@ func (b *workspaceControlBridge) scheduleReload() {
 			return
 		}
 		defer s.op.Unlock()
+		s.hostPagesMu.Lock()
+		defer s.hostPagesMu.Unlock()
 		s.mu.Lock()
 		closing, ready := s.closing, s.ready
 		s.mu.Unlock()
@@ -439,7 +441,7 @@ func (b *workspaceControlBridge) scheduleReload() {
 		}
 		s.closeHostTools()
 		if ready || !s.hostToolsView().Enabled {
-			s.ensureHostTools()
+			s.ensureHostToolsLocked()
 		}
 	}()
 }

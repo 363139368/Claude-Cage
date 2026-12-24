@@ -111,6 +111,7 @@ type Server struct {
 	projectShares                                    map[string]*projectShare
 	hostCLIUses                                      map[*hostCLIUse]bool
 	hostCLIBrowser                                   hostCLIFocus
+	hostPagesMu                                      sync.Mutex // serialize page startup with plugin changes; lock after op (if needed), before mu
 	hostPages                                        *hostTools // local page services, owned by the workbench
 	hostTools                                        *hostTools // environment plugins and Claude connection
 	hostToolsRemoved                                 bool

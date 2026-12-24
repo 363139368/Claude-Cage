@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/hostbridge"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
@@ -312,7 +313,14 @@ func TestHostPageSurvivesEnvironmentStop(t *testing.T) {
 	if s.hostToolsView().Plugins[1].Loaded {
 		t.Fatal("untrusted page started a process")
 	}
+	// First use must finish while the installer still holds the VM lock.
+	s.op.Lock()
+	release := time.AfterFunc(5*time.Second, s.op.Unlock)
 	before := call(true, http.StatusOK)
+	if !release.Stop() {
+		t.Fatal("first page call waited for environment setup")
+	}
+	s.op.Unlock()
 	if view := s.hostToolsView(); view.Running || !view.Plugins[1].Loaded || view.Plugins[1].Always {
 		t.Fatalf("offline plugin state: %+v", view)
 	}

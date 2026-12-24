@@ -225,7 +225,7 @@ func (s *Server) callHostTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if plugin == nil && view.Server != "" && localPageServer(manifest) && !s.clientOnly && !s.desktopEntry {
-		s.op.Lock()
+		s.hostPagesMu.Lock()
 		s.mu.Lock()
 		closing := s.closing
 		s.mu.Unlock()
@@ -233,7 +233,7 @@ func (s *Server) callHostTool(w http.ResponseWriter, r *http.Request) {
 			s.ensureHostPages()
 			plugin = s.loadedPlugin(body.Plugin)
 		}
-		s.op.Unlock()
+		s.hostPagesMu.Unlock()
 	}
 	if view.Server == "" || plugin == nil {
 		hostCallError(w, http.StatusConflict, hostCallUnavailable, "插件没有在运行，或这个页面没有可调用的服务")
