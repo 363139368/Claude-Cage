@@ -1,4 +1,3 @@
-import { AppClones } from "./app-clones";
 import { SidebarActionMenu } from "./sidebar-action-menu";
 import { menuAnchor } from "./anchored-menu.mjs";
 import { accountBrowsers } from "./account-desktop-state.mjs";
@@ -714,7 +713,6 @@ export function WorkspaceSidebar({
           <span>{healthy ? tr("环境运行正常") : ready && network.dnsUnavailable ? networkLabel(network, tr) : runtimeLabel}</span>
         </button>
         <div className="sidebar-footer-actions">
-          <AppClones compact />
           <AccountMenu onSettings={onSettings} onConfirm={onAccountConfirm} onStatus={onAccountStatus} busy={busy} />
           <button className="icon-button" aria-label={tr("设置")} title={`${tr("设置")} ${shortcut("⌘,")}`} onClick={() => onSettings("keyboard")}><Settings size={17} /></button>
           {updateAction}

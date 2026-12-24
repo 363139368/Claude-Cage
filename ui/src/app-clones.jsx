@@ -7,18 +7,23 @@ import { useTranslation } from "./interface-language.mjs";
 import { Modal } from "./modal";
 import "./app-clones.css";
 
-export function AppClones({ compact = false }) {
+export function AppClones() {
   const tr = useTranslation();
   const [shown, setShown] = useState(false);
   const context = getClientContext();
   if (!nativeAvailable() || context.client_only || !context.desktop_gateway || context.mode !== "local") return null;
-  return <>
-    <button type="button" className={compact ? "icon-button" : "clone-launcher"}
-      title={tr("应用分身")} aria-label={tr("应用分身")} aria-haspopup="dialog" onClick={() => setShown(true)}>
-      <CopyPlus size={17} />{!compact && tr("应用分身")}
-    </button>
+  return <div className="settings-row">
+    <div className="settings-row-copy">
+      <strong id="app-clones-label">{tr("应用分身")}</strong>
+    </div>
+    <div className="settings-row-control">
+      <button type="button" id="app-clones-manage" aria-labelledby="app-clones-label app-clones-manage"
+        aria-haspopup="dialog" onClick={() => setShown(true)}>
+        <CopyPlus size={15} />{tr("管理")}
+      </button>
+    </div>
     {shown && createPortal(<CloneDialog onClose={() => setShown(false)} />, document.body)}
-  </>;
+  </div>;
 }
 
 function CloneDialog({ onClose }) {

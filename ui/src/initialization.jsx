@@ -22,7 +22,6 @@ import { useSSHNavigation } from "./remote-hosts";
 import logo from "./logo.png";
 import "./initialization.css";
 import { useTranslation } from "./interface-language.mjs";
-import { AppClones } from "./app-clones";
 import { LanguageSettings } from "./language-settings";
 
 const steps = [["system", "系统与存储"], ["proxy", "网络代理"], ["install", "安装与检查"]];
@@ -32,7 +31,7 @@ function InitializationFrame({ children }) {
   return <main className="initialization">
     <header className="initialization-brand">
       <img src={logo} alt="" /><strong>Cage</strong><span>{tr("首次设置")}</span>
-      <div className="startup-language-slot"><AppClones /><LanguageSettings compact /></div>
+      <div className="startup-language-slot"><LanguageSettings compact /></div>
     </header>
     {children}
   </main>;

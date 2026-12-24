@@ -37,6 +37,7 @@ import { ProxySettings } from "./proxy-settings";
 import { ExitPolicyFields } from "./exit-policy";
 import { canonicalExitPolicy } from "./safety-state.mjs";
 import { AgentAwakeSettings } from "./agent-awake-settings";
+import { AppClones } from "./app-clones";
 import { EnvironmentVersions } from "./environment-versions";
 import { EnvironmentStorage } from "./environment-storage";
 import { EnvironmentCache } from "./environment-cache";
@@ -936,6 +937,7 @@ export function SettingsPanel({
                     </div>
                     <FolderOpen size={18} className="settings-row-icon" />
                   </div>
+                  {status.local_vm_storage && <AppClones />}
                 </div>
                 {localMacVM && <AgentAwakeSettings />}
                 {status.local_vm_storage && !isRemoteClient() && <EnvironmentStorage status={status} onConfirm={onConfirm} />}
