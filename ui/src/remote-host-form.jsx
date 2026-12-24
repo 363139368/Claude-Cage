@@ -100,7 +100,7 @@ export function HostForm({ initial, platform, onSaved, onClose }) {
               onValueChange={(value) => update("platform", value)}
             >
               <option value="linux">Linux</option>
-              <option value="darwin">{tr("macOS（已安装 Cage）")}</option>
+              <option value="darwin">macOS</option>
               <option value="windows">{tr("Windows（已部署服务）")}</option>
             </InlineSelect>
           </label>

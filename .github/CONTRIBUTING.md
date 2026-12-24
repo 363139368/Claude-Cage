@@ -67,6 +67,7 @@ Issue 按涉及的主机系统带有三个标签：`macOS 主机`、`Windows 主
 | 输入法与按键转发 | `ui/src/remote-input.js` | `desktop/NativeInput.swift`、`MacKeyboard.swift` | `desktop/windows/NativeInput.cs` | `desktop/linux/native-input.h` |
 | 剪贴板 | `internal/workbench/shared_clipboard.go` | `desktop/Cage.swift` | `desktop/windows/SharedClipboard.cs` | `cage-desktop.c` |
 | 应用更新 | `internal/appupdate`、`cmd/cage/update_native.go` | `desktop/Updates.swift`、`UpdateInstaller.swift` | `AppUpdater.cs`、`UpdateInstaller.cs`、`UpdateRecovery.cs` | `internal/appupdate/package_linux.go` |
+| SSH 远程工作台（按远端系统选择，三个连接端共用） | `ui/src/remote-hosts.jsx`、`internal/remotehost` | `mac_deploy.go`、`mac_workbench.sh`、`mac_install.sh`、`internal/appupdate/mac_installer.go` | `connector.go` 连接已部署服务 | `deploy.go`、`deploy/cloud` |
 | 安装、卸载与打包 | — | `scripts/build-app.sh`、`package-macos.sh` | `packaging/windows/Cage.nsi`、`installation-files.ps1` | `scripts/build-linux.sh`、`package-linux.sh`、`packaging/linux` |
 | 终端 | `internal/workbench/terminal*.go` | `terminal_unix.go` | `terminal_windows.go`（ConPTY） | `terminal_unix.go` |
 | 打开本机文件、通知与询问 | `internal/workbench/desktop_file_open.go`、`internal/desktop` | `desktop_file_open_unix.go` | `desktop_file_open_windows.go` | `desktop_file_open_unix.go` |

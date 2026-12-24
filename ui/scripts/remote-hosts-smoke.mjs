@@ -70,7 +70,7 @@ try {
   const user = page.getByLabel("SSH 用户名", { exact: true });
   const userPosition = await user.boundingBox();
   await system.press("Enter");
-  const mac = page.getByRole("option", { name: "macOS（已安装 Cage）" });
+  const mac = page.getByRole("option", { name: "macOS", exact: true });
   await mac.waitFor();
   assert.deepEqual(await user.boundingBox(), userPosition);
   await system.press("ArrowDown");
@@ -147,6 +147,46 @@ try {
   assert.deepEqual(cancelled, { connection_id: pending.connection_id });
   await page.unroute("**/api/client/context");
   await page.unroute("**/api/client/disconnect");
+  // The first click opens the Mac package details. Only the dialog can
+  // authorize this particular installation, never a generic Linux deploy.
+  const savedHost = saved.hosts[0];
+  const changeSystem = async platform => {
+    const response = await page.request.put(origin + "/api/client/hosts/" + savedHost.id, {
+      headers: { Origin: origin }, data: { ...savedHost, platform },
+    });
+    assert.ok(response.ok());
+  };
+  await changeSystem("darwin");
+  const offer = { install: true, target: "~/Applications/Cage.app", arch: "amd64", version: "1.2.3", bytes: 10485760, confirmation: "test-offer" };
+  let approved;
+  await page.route("**/api/client/context", async route => {
+    const response = await route.fetch();
+    const context = await response.json();
+    if (!approved) context.connection = { host_id: savedHost.id, state: "failed", error_code: "mac_install_required", mac: offer };
+    await route.fulfill({ response, json: context });
+  });
+  await page.route("**/api/client/connect", async route => {
+    approved = route.request().postDataJSON();
+    await route.fulfill({ json: {} });
+  });
+  await page.reload();
+  const deploy = sidebar.getByRole("button", { name: "部署并连接" });
+  await deploy.click();
+  const prompt = page.getByRole("dialog", { name: "在远程 Mac 上安装 Cage？" });
+  const details = await prompt.innerText();
+  for (const field of ["cage-test@127.0.0.1:9", "Intel", "1.2.3", "10 MiB", "2 GiB", offer.target]) assert.ok(details.includes(field), field);
+  await prompt.getByRole("button", { name: "取消" }).click();
+  assert.equal(approved, undefined);
+  await deploy.click();
+  await prompt.getByRole("button", { name: "部署并连接" }).click();
+  await sidebar.getByRole("button", { name: "连接此主机" }).waitFor();
+  assert.equal(approved.mac_confirmation, offer.confirmation);
+  assert.equal(approved.host_id, savedHost.id);
+  assert.equal(approved.deploy, false);
+  await page.unroute("**/api/client/context");
+  await page.unroute("**/api/client/connect");
+  await changeSystem("linux");
+  await page.reload();
   await page.getByRole("button", { name: "连接此主机" }).click();
   await page.getByText("SSH 密钥不存在或文件权限不安全", { exact: true }).waitFor();
   assert.equal(await page.getByRole("complementary", { name: "SSH 主机", exact: true }).count(), 1, "failed remote connection must retain host management");
@@ -188,7 +228,7 @@ try {
   await page.getByText("还没有远程主机", { exact: true }).waitFor();
   assert.deepEqual(JSON.parse(await readFile(join(profile, "remote-hosts.json"), "utf8")).hosts, []);
   assert.deepEqual(errors, []);
-  const result = { ok: true, scope: "真实本地 cage-client 服务和 Chromium；独立临时配置；连接失败路径", checks: ["refresh-after-external-agent-create", "refresh-after-external-host-edit", "thin-client-no-local-account", "host-crud-and-persistence", "inline-dropdown-layout", "keyboard-choice", "mobile-layout", "upload-progress-and-explicit-cancellation", "connection-error-no-local-fallback", "remove-cancel-and-confirm"], notTested: ["真实云端服务器连接与容器工作负载", "macOS、Windows、Linux 原生窗口交互"], pageErrors: errors };
+  const result = { ok: true, scope: "真实本地 cage-client 服务和 Chromium；独立临时配置；连接失败路径", checks: ["refresh-after-external-agent-create", "refresh-after-external-host-edit", "thin-client-no-local-account", "host-crud-and-persistence", "inline-dropdown-layout", "keyboard-choice", "mobile-layout", "upload-progress-and-explicit-cancellation", "mac-install-confirmation", "connection-error-no-local-fallback", "remove-cancel-and-confirm"], notTested: ["真实云端服务器连接与容器工作负载", "macOS、Windows、Linux 原生窗口交互"], pageErrors: errors };
   await writeFile(join(artifacts, "result.json"), JSON.stringify(result, null, 2));
   console.log(JSON.stringify({ ...result, artifacts }));
 } catch (error) {

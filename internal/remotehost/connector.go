@@ -55,12 +55,17 @@ func ServerEntryCommand(p HostProfile) (string, error) {
 	if p.Platform == "darwin" && p.Executable == "cage" {
 		// SSH does not normally include the app's Resources directory in PATH.
 		// Prefer the SSH user's installation over the system-wide copy.
-		setup = `bin="$HOME/Applications/Cage.app/Contents/Resources/cage"; [ -x "$bin" ] || bin=/Applications/Cage.app/Contents/Resources/cage; `
+		setup = macDefaultExecutable + `[ "$location" != missing ] || exit 1; `
 		executable = `"$bin"`
 	}
 	command := executable + " server-entry --json"
 	if p.ConfigPath != "" {
 		command = "env CLAUDE_CAGE_CONFIG=" + shellQuote(p.ConfigPath) + " " + command
+		if p.Platform == "darwin" {
+			// Older server-entry builds select by directory only. The read-only
+			// agent also verifies the filename against the running controller.
+			setup += "env CLAUDE_CAGE_CONFIG=" + shellQuote(p.ConfigPath) + " " + executable + " agent call account.status >/dev/null || exit 1; "
+		}
 	}
 	return setup + "exec " + command, nil
 }
@@ -241,14 +246,14 @@ func connect(lifetime context.Context, p HostProfile, secrets ConnectSecrets, ph
 		return nil, failure("ssh_timeout", "SSH 认证超时")
 	}
 	timeout := 2 * time.Minute
-	if secrets.Deploy {
+	if secrets.Deploy || secrets.MacConfirmation != "" {
 		timeout = 90 * time.Minute
 	}
 	ready, cancelReady := context.WithTimeout(lifetime, timeout)
 	defer cancelReady()
 	stopReady := context.AfterFunc(ready, func() { client.Close() })
 	defer stopReady()
-	output, err := cloudEntry(ready, client, p, secrets.Deploy, phase)
+	output, err := cloudEntry(ready, client, p, secrets, phase)
 	if err != nil {
 		return nil, err
 	}

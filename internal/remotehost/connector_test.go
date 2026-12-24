@@ -412,10 +412,14 @@ func TestCloudEntryChecksControlBeforeRunningCage(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	envConfig := filepath.Join(profileDir, "env.json")
 	explicitConfig := dir + "/missing/../existing 'profile'/renamed.json"
+	if err := os.WriteFile(filepath.Clean(explicitConfig), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CLAUDE_CAGE_CONFIG", envConfig)
 	for _, tc := range []struct{ name, platform, config, want string }{
 		{"empty profile", "linux", filepath.Join(dir, "fresh", "config.json"), ""},
 		{"empty Mac profile", "darwin", filepath.Join(dir, "fresh", "config.json"), ""},
+		{"wrong Mac config in running directory", "darwin", filepath.Join(profileDir, "wrong.json"), ""},
 		{"existing with explicit path", "linux", explicitConfig, explicitConfig},
 		{"existing from login environment", "linux", "", envConfig},
 		{"existing Mac profile", "darwin", explicitConfig, explicitConfig},
