@@ -131,7 +131,11 @@ async function scenario(withRelays, single = false) {
               label: "测试导入账号",
               cookies: "restored",
               cookie_count: 1,
-              network: "selected",
+              network: accountCalls === 1 ? "selected" : "kept",
+              imported_exit: accountCalls === 1 ? {
+                name: "SOCKS5 · MY", address: "198.51.100.24:10800",
+                ip: single ? undefined : "203.0.113.90",
+              } : undefined,
             };
           } else result = { cancelled: true };
           return route.fulfill({
@@ -323,6 +327,13 @@ async function scenario(withRelays, single = false) {
       .getByRole("button", { name: withRelays ? "覆盖并重启" : "导入账号数据", exact: true })
       .click();
     await frame.getByText(/已恢复 1 条浏览器 Cookie/).waitFor();
+    assert.equal(await frame.locator("#exitNode").innerText(), "SOCKS5 · MY · 198.51.100.24:10800");
+    assert.equal(await frame.locator("#exitIP").isVisible(), !single);
+    if (!single) assert.equal(await frame.locator("#exitIP").innerText(), "203.0.113.90");
+    if (withRelays && process.env.CAGE_IMPORT_SCREENSHOT_DIR)
+      await frame.locator("#done").screenshot({
+        path: join(process.env.CAGE_IMPORT_SCREENSHOT_DIR, `${process.env.CAGE_TEST_BROWSER || "chromium"}-result.png`),
+      });
     assert.equal(accountCalls, 1);
     assert.equal(deviceCalls, withRelays ? 1 : 0);
     assert.equal(proxy.selected, exit);
@@ -335,6 +346,22 @@ async function scenario(withRelays, single = false) {
           ]
         : [{ node_id: e }, { node_id: exit }],
     );
+    if (!withRelays && !single) {
+      // Reuse the same iframe and route, but decline the second package's exit.
+      await frame.getByRole("button", { name: "继续导入" }).click();
+      await frame.getByRole("button", { name: "选择环境包" }).click();
+      await frame.getByRole("heading", { name: "选择导入方式" }).waitFor();
+      await frame.locator('[value="account"]').check();
+      await frame.locator("#useExit").uncheck();
+      await frame.getByRole("button", { name: "下一步：配置网络" }).click();
+      await next.click({ timeout: 8000 });
+      await frame.getByRole("button", { name: "导入账号数据", exact: true }).click();
+      await frame.getByText(/已保留当前网络/).waitFor();
+      assert.equal(await frame.locator("#exitSummary").isVisible(), false);
+      assert.equal(await frame.locator("#exitNode").textContent(), "");
+      assert.equal(await frame.locator("#exitIP").textContent(), "");
+      assert.equal(localCalls, 1);
+    }
     assert.deepEqual(errors, []);
     console.log(
       JSON.stringify({
