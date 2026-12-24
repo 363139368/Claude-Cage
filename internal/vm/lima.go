@@ -912,6 +912,12 @@ func (l *Lima) Start(ctx context.Context, name string, log io.Writer) error {
 			ctx = instance.WithWatchHostAgentTimeout(ctx, FirstBootMaxWait)
 			ctx = instance.WithWatchHostAgentIdleTimeout(ctx, FirstBootIdleWait)
 		}
+		if name == vmname.Building && os.Getenv(cage.ConfigEnv) != "" {
+			if _, err := os.Stat(filepath.Join(inst.Dir, filenames.Disk)); os.IsNotExist(err) {
+				release := useCloneImageCache(filepath.Dir(os.Getenv(cage.ConfigEnv)), inst.Config.Images)
+				defer release()
+			}
+		}
 		err := instance.StartWithPaths(ctx, inst, false, progress, "", guestAgent)
 		return vmStartError(err, inst, started)
 	})
