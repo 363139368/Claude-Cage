@@ -1,0 +1,41 @@
+name: Build Unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: mobile/bindings/go.mod
+
+      - name: Install UI dependencies
+        run: npm ci --prefix ui
+
+      - name: Build unsigned iOS app
+        run: bash mobile/build.sh ios
+
+      - name: Package IPA
+        run: |
+          mkdir -p dist/Payload
+          cp -R mobile/.build/ios/products/Debug-iphoneos/CageMobile.app dist/Payload/
+          cd dist
+          zip -r ../CageMobile-unsigned.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CageMobile-unsigned-ipa
+          path: CageMobile-unsigned.ipa
