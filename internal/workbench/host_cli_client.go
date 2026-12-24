@@ -23,6 +23,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cagecmd"
 	"github.com/Lee-xeo/Claude-Cage/internal/desktopclient"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
+	"github.com/Lee-xeo/Claude-Cage/internal/storagepath"
 )
 
 // Terminals is absent from services that predate it.
@@ -135,12 +136,17 @@ func launchHostCLIDesktop(config string, windowOnly bool) error {
 		}
 		command = "/usr/bin/open"
 		args = []string{"-a", bundle}
+		if _, clone := storagepath.ReadClone(filepath.Dir(config)); clone {
+			// LaunchServices normally reactivates any window of this bundle,
+			// ignoring the requested profile. The clone brings its own window forward.
+			args = append(args, "-n")
+		}
 		for _, entry := range launchEnv {
 			args = append(args, "--env", entry)
 		}
 	case "windows":
 		command = filepath.Join(filepath.Dir(dir), "Cage.exe")
-	default:
+	case "linux":
 		command = filepath.Join(dir, "cage-desktop")
 		if _, err = os.Stat(command); err != nil {
 			command = "/usr/bin/cage-desktop"
@@ -149,9 +155,22 @@ func launchHostCLIDesktop(config string, windowOnly bool) error {
 	if _, err = os.Stat(command); err != nil {
 		return errors.New("无法找到随 Cage 安装的桌面窗口")
 	}
+	if runtime.GOOS == "darwin" {
+		// open returns as soon as LaunchServices accepts or rejects the launch.
+		return exec.Command(command, args...).Run()
+	}
 	return desktopclient.StartDetached(desktopclient.WindowVisible, func() *exec.Cmd {
 		cmd := exec.Command(command, args...)
-		cmd.Env = append(workloadEnv(), launchEnv...)
+		cmd.Dir = os.TempDir()
+		env := slices.DeleteFunc(workloadChildEnv(), func(entry string) bool {
+			key, _, _ := strings.Cut(entry, "=")
+			switch strings.ToUpper(key) {
+			case "CAGE_DESKTOP_OWNER_PID", "CAGE_UPDATE_CONFIRMATION", "CAGE_UPDATE_CALLER_PID", "AGENT_VM_STATE_DIR", "AGENT_VM_LIMA_HOME", "CAGE_LIMA_CACHE_DIR", "CAGE_LOGICAL_LIMA_HOME", "LIMA_TEMPLATES_PATH":
+				return true
+			}
+			return false
+		})
+		cmd.Env = append(env, launchEnv...)
 		return cmd
 	})
 }

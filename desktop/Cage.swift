@@ -1,4 +1,5 @@
 import Cocoa
+import CryptoKit
 import LocalAuthentication
 import WebKit
 import UniformTypeIdentifiers
@@ -47,7 +48,44 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private var appUpdater: CageAppUpdater!
     private var desktopUpdateLock: CageUpdateLock?
 
+    private var cloneLock: CageUpdateLock?
+    private var cloneStore: UUID?
+    private var appTitle = "Cage"
+    private var appearanceKey: String { "cage.windowAppearance" + (cloneStore?.uuidString ?? "") }
+
+    // open -n is required to start a second copy of this bundle. Keep one
+    // window per clone and wake it even when minimized. The lock is released
+    // by the kernel if this application exits unexpectedly.
+    private func claimCloneWindow() throws -> Bool {
+        let root = CageProfile.configURL().deletingLastPathComponent().resolvingSymlinksInPath()
+        guard FileManager.default.fileExists(atPath: root.appendingPathComponent("clone.json").path) else { return true }
+        let hash = SHA256.hash(data: Data(root.path.utf8))
+        let id = hash.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        cloneStore = id
+        let wake = Notification.Name("Cage.Focus." + id.uuidString)
+        let center = DistributedNotificationCenter.default()
+        do {
+            cloneLock = try CageUpdateLock(directory: root)
+        } catch is CageUpdateBusy {
+            center.postNotificationName(wake, object: nil, userInfo: nil, deliverImmediately: true)
+            return false
+        }
+        center.addObserver(self, selector: #selector(wakeClone(_:)), name: wake, object: nil)
+        return true
+    }
+
+    @objc private func wakeClone(_ notification: Notification) { focusWindow() }
+    private func focusWindow() {
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            publishWindowVisibility()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     private struct DesktopEntry {
+        let cloneName: String
         let status: String
         let url: URL?
         let message: String
@@ -112,6 +150,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         let app = NSApplication.shared
         let delegate = CageApp()
         do {
+            guard try delegate.claimCloneWindow() else { return }
             delegate.desktopUpdateLock = try CageUpdateLock(directory: Bundle.main.bundleURL, shared: true)
             if UUID(uuidString: ProcessInfo.processInfo.environment["CAGE_UPDATE_CONFIRMATION"] ?? "") == nil {
                 try CageUpdateLock.checkInstaller(for: Bundle.main.bundleURL)
@@ -137,7 +176,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         return withExtendedLifetime(auth) { dispatchMain() }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let appearance = UserDefaults.standard.dictionary(forKey: "cage.windowAppearance") ?? [:]
+        let appearance = UserDefaults.standard.dictionary(forKey: appearanceKey) ?? [:]
         let mode = appearance["mode"] as? String ?? "system"
         NSApp.appearance = mode == "system" ? nil : NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
         makeMenus()
@@ -148,8 +187,9 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         window.minSize = NSSize(width: 820, height: 580)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        let restoredFrame = window.setFrameUsingName("CageMainWindow")
-        window.setFrameAutosaveName("CageMainWindow")
+        let frameKey = "CageMainWindow" + (cloneStore?.uuidString ?? "")
+        let restoredFrame = window.setFrameUsingName(frameKey)
+        window.setFrameAutosaveName(frameKey)
         if !restoredFrame {
             window.center()
         }
@@ -323,7 +363,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             previous.removeFromSuperview()
         }
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = cloneStore.map { WKWebsiteDataStore(forIdentifier: $0) } ?? .default()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cage")
         config.userContentController.addUserScript(WKUserScript(source: "window.cageNativeIMEAvailable = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let fresh = WKWebView(frame: .zero, configuration: config)
@@ -375,6 +415,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                 let data = output.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 let result = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any]
+                let cloneName = result?["clone_name"] as? String ?? ""
                 let status = result?["status"] as? String ?? ""
                 let message = result?["message"] as? String ?? ""
                 if status == "error" && !message.isEmpty { throw DesktopFailure.reported(message) }
@@ -386,11 +427,11 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                     throw DesktopFailure.code(data.isEmpty ? "stdout=empty" : "stdout=invalid-json")
                 }
                 if status == "upgrade_pending" {
-                    DispatchQueue.main.async { completion(.success(DesktopEntry(status:status, url:nil, message:message.isEmpty ? "工作台未能启动，请重试连接。" : message))) }
+                    DispatchQueue.main.async { completion(.success(DesktopEntry(cloneName:cloneName, status:status, url:nil, message:message.isEmpty ? "工作台未能启动，请重试连接。" : message))) }
                     return
                 }
                 guard let raw = result?["url"] as? String, let url = URL(string: raw), url.scheme == "http", url.host == "localhost", url.port != nil, url.fragment?.isEmpty == false else { throw DesktopFailure.code("stdout=invalid-entry") }
-                DispatchQueue.main.async { completion(.success(DesktopEntry(status:status, url:url, message:""))) }
+                DispatchQueue.main.async { completion(.success(DesktopEntry(cloneName:cloneName, status:status, url:url, message:""))) }
             } catch {
                 let failure = error as? DesktopFailure ?? .code("launch=\((error as NSError).code)")
                 DispatchQueue.main.async { completion(.failure(failure)) }
@@ -409,8 +450,8 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             case .success(let entry):
                 self.controllerNeedsUpdate = entry.status != "ready"
                 self.completeUpdateMenu.isHidden = !self.controllerNeedsUpdate
-                let appTitle = "Cage"
-                self.window.title = self.controllerNeedsUpdate ? CageLanguage.text("Cage（更新待完成）") : appTitle
+                self.appTitle = entry.cloneName.isEmpty ? "Cage" : "Cage · " + entry.cloneName
+                self.window.title = self.controllerNeedsUpdate ? CageLanguage.text("Cage（更新待完成）") : self.appTitle
                 if let url = entry.url { self.expectedPort = url.port!; self.webView.load(URLRequest(url: url)) }
                 else { self.displayError(entry.message); self.completeUpdateButton.isHidden = false; self.existingEnvironmentButton.isHidden = false }
             case .failure(.reported(let message)):
@@ -637,12 +678,12 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             retry.title = CageLanguage.text("重试连接")
             existingEnvironmentButton.title = CageLanguage.text("打开现有环境保存文件")
             completeUpdateButton.title = CageLanguage.text("保存后停止环境并完成更新")
-            window.title = controllerNeedsUpdate ? CageLanguage.text("Cage（更新待完成）") : "Cage"
+            window.title = controllerNeedsUpdate ? CageLanguage.text("Cage（更新待完成）") : appTitle
             replyHandler(true, nil)
         case "appearance":
             guard let mode = body["mode"] as? String, ["system", "light", "dark"].contains(mode), let background = body["background"] as? String, background.range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) != nil else { replyHandler(nil,"外观参数无效"); return }
             let value: [String:Any] = ["mode":mode,"background":background,"translucent":body["translucent"] as? Bool ?? false]
-            UserDefaults.standard.set(value, forKey: "cage.windowAppearance")
+            UserDefaults.standard.set(value, forKey: appearanceKey)
             applyAppearance(value)
             replyHandler(true,nil)
         case "clipboardRead": replyHandler(NSPasteboard.general.string(forType:.string) ?? "",nil)
@@ -851,12 +892,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         case "showNotification":
             deliverNotification(body: body, reply: replyHandler)
         case "focusWindow":
-            if window != nil {
-                if window.isMiniaturized { window.deminiaturize(nil) }
-                window.makeKeyAndOrderFront(nil)
-            }
-            NSApp.activate(ignoringOtherApps: true)
-            publishWindowVisibility()
+            focusWindow()
             replyHandler(true, nil)
         case "openNotificationSettings":
             if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {

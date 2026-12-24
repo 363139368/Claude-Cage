@@ -182,13 +182,17 @@ func ServeDesktop(fullConfigPath string) error {
 	return desktopclient.WithListener(desktopclient.DesktopConfigPath(fullConfigPath), func(l *desktopclient.Listener) error { return serve(l, fullConfigPath) })
 }
 
+func newPreferences() Preferences {
+	return Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, ProjectFileCache: true, HostPluginsOff: desktopclient.HostCommandsPlugin}
+}
+
 func serve(l *desktopclient.Listener, fullConfigPath string) (returned error) {
 	profile, configPath, exe := l.Profile, l.ConfigPath, l.Executable
 	if err := diagnostics.New(profile).ImportLegacy(profile); err != nil {
 		diagnostics.Log("warn", "diagnostics", "legacy log import failed: "+err.Error())
 	}
 	var err error
-	s := &Server{profile: profile, configPath: configPath, exe: exe, origin: l.Origin, token: l.Token, session: l.Session, preferences: Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, ProjectFileCache: true}}
+	s := &Server{profile: profile, configPath: configPath, exe: exe, origin: l.Origin, token: l.Token, session: l.Session, preferences: newPreferences()}
 	s.desktopEntry = fullConfigPath != ""
 	s.appUpdateConfigPath = configPath
 	if fullConfigPath != "" {
@@ -224,9 +228,8 @@ func serve(l *desktopclient.Listener, fullConfigPath string) (returned error) {
 		if b, e := os.ReadFile(filepath.Join(profile, "workbench.json")); e == nil {
 			// Existing profiles without this field used manual language settings.
 			s.preferences.AutoLanguage = false
+			s.preferences.HostPluginsOff = ""
 			_ = json.Unmarshal(b, &s.preferences)
-		} else if os.IsNotExist(e) {
-			s.preferences.HostPluginsOff = desktopclient.HostCommandsPlugin
 		}
 		if !s.storageRecoveryStatus().Required {
 			if err = s.prepareEnvironment(); err != nil {
@@ -306,6 +309,8 @@ func (s *Server) handler() http.Handler {
 		mux.HandleFunc("POST /api/desktop-local/trusted-login", s.localTrustedLogin)
 		mux.HandleFunc("POST /api/desktop-local/{action}", s.desktopLocalControl)
 	}
+	mux.HandleFunc("GET /api/app-clones", s.appClones)
+	mux.HandleFunc("POST /api/app-clones", s.appClones)
 	mux.HandleFunc("GET /api/status", s.status)
 	mux.HandleFunc("GET /api/host-cli", s.hostCLI)
 	mux.HandleFunc("GET /api/environment/initialization", s.initialization)

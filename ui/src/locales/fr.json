@@ -3810,5 +3810,13 @@
   "网络已就绪，可以继续导入账号数据。": "Le réseau est prêt. Vous pouvez poursuivre l’importation des données du compte.",
   "请先配置并应用网络，通过检查后再继续。": "Configurez et appliquez le réseau, puis continuez après une vérification réussie.",
   "返回导入预览": "Revenir à l’aperçu de l’importation",
-  "下一步：导入账号数据": "Suivant : importer les données du compte"
+  "下一步：导入账号数据": "Suivant : importer les données du compte",
+  "应用分身": "Clones de l’application",
+  "分身 {0}": "Clone {0}",
+  "创建并打开": "Créer et ouvrir",
+  "复制当前代理配置": "Copier les paramètres actuels du proxy",
+  "新窗口使用独立的账号和磁盘，复用可用的系统镜像。关闭后可在这里重新打开。": "La nouvelle fenêtre a ses propres comptes et son propre disque. Elle réutilise l’image système disponible. Vous pouvez la rouvrir ici.",
+  "包含订阅链接、节点凭据和线路。请在分身中确认并应用，后续修改互不影响。": "Inclut les liens d’abonnement, les identifiants des nœuds et les itinéraires. Confirmez et appliquez dans le clone. Les modifications ultérieures sont indépendantes.",
+  "此分身名称已使用，请换一个名称": "Ce nom est déjà pris. Choisissez-en un autre.",
+  "分身已保留，未能打开窗口。请从列表重新打开。": "Clone enregistré, mais la fenêtre ne s’est pas ouverte. Rouvrez-la depuis la liste."
 }
